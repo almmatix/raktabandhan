@@ -52,22 +52,27 @@ abstract final class NativeCall {
   /// Those the phone has yet to report as ended.
   static final _ending = <String, Completer<void>>{};
 
-  /// While Android opens, or lets go of, the call it was last told about.
-  /// It can't end one it is still opening; and asked for the next while it
-  /// still has the last, it puts "end your other call?" over our page.
-  static Future<void>? _settled;
-  static String? _opening, _waiting;
+  /// The last thing asked of Android's call list, while it is still at it, and
+  /// the call that waits to be started.
+  static Future<void>? _last;
+  static String? _waiting;
 
-  static void _settle(String id, {required bool there}) {
-    final before = _settled;
-    late final Future<void> settled;
-    _settled = settled = () async {
+  /// One at a time, in the order asked: Android can't end a call it is still
+  /// opening, and asked for the next while it still has the last, it puts "end
+  /// your other call?" over our page. [ask] says whether it asked anything; the
+  /// next one then waits until the phone has call [id], or has let go of it.
+  static Future<void> _inTurn(String id, {required bool there, required Future<bool> Function() ask}) {
+    final before = _last;
+    late final Future<void> mine;
+    return _last = mine = () async {
       await before;
-      // Some phones never take an app's call: don't wait for good.
-      for (var i = 0; i < 20 && await alive(id) != there; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (await ask()) {
+        // Some phones never take an app's call: don't wait for good.
+        for (var i = 0; i < 20 && await alive(id) != there; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
       }
-      if (identical(_settled, settled)) _settled = null;
+      if (identical(_last, mine)) _last = null;
     }();
   }
 
@@ -199,14 +204,14 @@ abstract final class NativeCall {
     _waiting = id;
     // It rang outside the app until now: the end of that is not a "Hang up".
     await _ending[id]?.future.timeout(const Duration(seconds: 1), onTimeout: () {});
-    await _settled;
-    if (_waiting != id) return; // hung up meanwhile
-    _waiting = null;
-    _opening = id;
-    _closedHere.remove(id); // its "Hang up" counts from now on
-    _settle(id, there: true); // before asking for it: "Hang up" may come in between
-    await _quietly(() => FlutterCallkitIncoming.startCall(_params(id, name, line: 'Voice call in progress')));
-    await _hearButtons();
+    await _inTurn(id, there: true, ask: () async {
+      if (_waiting != id) return false; // hung up meanwhile
+      _waiting = null;
+      _closedHere.remove(id); // its "Hang up" counts from now on
+      await _quietly(() => FlutterCallkitIncoming.startCall(_params(id, name, line: 'Voice call in progress')));
+      await _hearButtons();
+      return true;
+    });
   }
 
   /// Both people can hear each other: the notification starts its clock.
@@ -221,12 +226,14 @@ abstract final class NativeCall {
     IsolateNameServer.removePortNameMapping(_ringing(id));
     if (_waiting == id) _waiting = null;
     final ending = _ending[id] = Completer<void>();
-    if (_opening == id) await _settled;
-    final open = await _find(id) != null;
-    await _quietly(() => FlutterCallkitIncoming.endCall(id));
-    _settle(id, there: false);
+    var open = false;
+    await _inTurn(id, there: false, ask: () async {
+      open = await _find(id) != null;
+      await _quietly(() => FlutterCallkitIncoming.endCall(id));
+      if (!open && !ending.isCompleted) ending.complete();
+      return true;
+    });
     if (open) return; // the phone reports it ended
-    if (!ending.isCompleted) ending.complete();
     await Future<void>.delayed(const Duration(seconds: 1));
     if (_closedHere.contains(id)) await _quietly(() => FlutterCallkitIncoming.endCall(id));
   }

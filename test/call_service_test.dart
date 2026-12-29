@@ -183,13 +183,14 @@ void main() {
       return null;
     });
     await tester.runAsync(() async {
-      for (final id in ['r1/a', 'r1/b', 'r1/c']) {
-        final starting = NativeCall.start(id, 'Asha');
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-        await Future.wait([starting, NativeCall.end(id)]);
+      // As the app does it: nobody waits for the last one before the next.
+      for (final (id, talk) in [('r1/a', 50), ('r1/b', 500), ('r1/c', 50)]) {
+        NativeCall.start(id, 'Asha').ignore();
+        await Future<void>.delayed(Duration(milliseconds: talk));
+        NativeCall.end(id).ignore();
       }
       await NativeCall.start('r1/d', 'Asha');
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await Future<void>.delayed(const Duration(milliseconds: 1500)); // it is told once more to end those it didn't have
     });
     debugDefaultTargetPlatformOverride = null;
     expect(asked, isFalse);

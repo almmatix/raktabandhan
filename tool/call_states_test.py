@@ -15,7 +15,7 @@ headless Chrome with a fake microphone (`lab_other`). Local Firebase emulators o
 The emulators have no FCM, so push() hands the phone the same message the server would send.
 Not covered: Bluetooth, the earpiece, and makers that close apps on their own. Those need real phones.
 """
-import contextlib, datetime, functools, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, traceback, urllib.error, urllib.request
+import contextlib, datetime, functools, glob, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, traceback, urllib.error, urllib.request
 
 SDK = os.environ.get('ANDROID_HOME') or os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Android', 'Sdk')
 ADB = os.environ.get('ADB') or os.path.join(SDK, 'platform-tools', 'adb')
@@ -203,7 +203,7 @@ def tap_page(label):
     sh(f'input tap {int(w * (0.82 if label == "Answer" else 0.18))} {int(h * 0.865)}')
 
 RED = lambda r, g, b: abs(r - 244) < 6 and abs(g - 67) < 6 and abs(b - 54) < 6  # the "Hang up" button
-GREEN = lambda r, g, b: g > r + 70 and g > b + 50  # the small round icon at the start of the call's notification
+GREEN = lambda r, g, b: r < 40 and 90 < g < 170 and b < 100 and g > b + 40  # the small round icon at the start of the call's notification; not the lighter microphone sign at the top
 def spot(picture, colour, least):
     """The middle of what has that colour in a picture, if there is enough of it."""
     from PIL import Image
@@ -217,7 +217,7 @@ def tap_note(hang_up=False):
     while True:
         sh('cmd statusbar expand-notifications'); time.sleep(1.5); shot('ongoing_note')
         if sdk() >= 34: break
-        red, icon = spot('ongoing_note', RED, 5000), spot('ongoing_note', GREEN, 500)
+        red, icon = spot('ongoing_note', RED, 5000), spot('ongoing_note', GREEN, 500); icon = icon and icon[0] < 220 and icon  # else the green of another app's icon: the shade isn't open yet
         if red: return sh(f'input tap {red[0]} {red[1] - (0 if hang_up else 170)}')  # the name is above it
         if icon and not hang_up: return sh(f'input tap {icon[0] + 200} {icon[1] + 80}')
         if icon: sh(f'input swipe {icon[0] + 200} {icon[1]} {icon[0] + 200} {icon[1] + 500} 400')  # folded
@@ -258,7 +258,7 @@ def mic():
 def on_phone():
     """The calls Android itself knows of. One left there keeps the phone in call mode and makes the next call ask "end your…?"."""
     x = sh('dumpsys telecom'); i = x.find('mCalls:')
-    return re.findall(r'Call id=TC@\d+, state=(\w+)', x[i:x.find('mCallAudioManager:', i)])
+    return re.findall(r'TC@\d+, (?:state=)?([A-Z_]+)', x[i:x.find('mCallAudioManager:', i)])  # Android 10 writes "[TC@3, ACTIVE"
 
 def refused(name, on=True):
     """The person has said no to this permission for good: the app can't even ask again. Or, [on] false, yes."""
@@ -277,13 +277,24 @@ def notifications(on):
     if is_on() != on: sh(f'input tap {int(re.findall(r"(\d+)x", sh("wm size"))[-1]) - 110} {y}')
     until(lambda: is_on() == on, 6, 'the switch to move'); home()
 
+@functools.lru_cache
+def set_ringer_number():
+    """The number of setRingerModeInternal in IAudioService. Android 13 has it at 35, 36, 37 or 40 depending on the build, so there it is read from the phone's own file."""
+    if sdk() != 33: return {29: 27, 30: 32, 31: 33, 34: 42}[sdk()]
+    jar = os.path.join(tempfile.mkdtemp(), 'framework.jar'); adb('pull', '/system/framework/framework.jar', jar, timeout=120)
+    dump = subprocess.Popen([sorted(glob.glob(f'{SDK}/build-tools/*/dexdump*'))[-1], jar], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    here = False
+    for line in dump.stdout:
+        if b"'TRANSACTION_setRingerModeInternal'" in line: here = True
+        elif here and b'value' in line: dump.kill(); return int(line.split(b':')[1])
+    raise AssertionError('setRingerModeInternal is not in framework.jar')
 def ringer(mode):
     """As the volume buttons do it: the outer setting would turn on Do Not Disturb too."""
     done = lambda: f'mode (internal) = {mode}' in sh('dumpsys audio')
     sh(f'cmd audio set-ringer-mode {mode}'); time.sleep(0.5)
     if done(): return
-    number = {29: 27, 30: 32, 31: 33, 33: 37, 34: 42}[sdk()]  # setRingerModeInternal in that version's IAudioService.aidl: these phones may lack the command
-    sh(f'service call audio {number} i32 {["SILENT", "VIBRATE", "NORMAL"].index(mode)} s16 android'); until(done, 3, f'the ringer to be {mode}')
+    # these phones may lack the command
+    sh(f'service call audio {set_ringer_number()} i32 {["SILENT", "VIBRATE", "NORMAL"].index(mode)} s16 android'); until(done, 3, f'the ringer to be {mode}')
 
 def push(kind, call, rid=REQ, caller=OTHER, name='Priya Sharma', late=0, **x):
     """[late]: seconds it spent on its way, because the phone was offline or asleep."""
@@ -558,12 +569,12 @@ def hang_up_from_notification():
     opened(); dial(); tap('Accept', 10); both_talk(); home(); time.sleep(1); tap_note(hang_up=True)
     both_ended('hungUp', 'hungUp'); sh('cmd statusbar collapse'); until(lambda: not notes(), 4, 'the notification to go')
 
-@check
 def task():
     """The app's place in the list of recent apps."""
     x = next(l for l in sh('dumpsys activity activities').splitlines() if re.search(r'\* Task(Record)?\{.*' + re.escape(PKG), l))
     return re.search(r'StackId=(\d+)' if sdk() < 30 else r'#(\d+)', x)[1]
 
+@check
 def swiped_away_while_talking():
     """Swiping the app away hangs up: the other person hears it end and no notification stays."""
     opened(); c = dial(); tap('Accept', 10); both_talk(); key('APP_SWITCH')
@@ -683,11 +694,17 @@ def wrong_clock():
 def normal_call_during():
     """A normal phone call comes in and is answered: ours goes on hold, never both at once. Whoever ends that call, ours is back by itself, with both voices."""
     opened(); dial(); tap('Accept', 10); both_talk()
+    def normal_call():
+        for again in range(4):
+            adb('emu', 'gsm', 'call', '5551234'); time.sleep(3 + again); shot('sim_ringing')
+            if sdk() > 29: key(5)
+            else: sh('input tap %d %d' % spot('sim_ringing', GREEN, 5000))  # "Answer": the call key goes past Android 10's own rule that the other call is held first
+            try: return until(lambda: sorted(on_phone()) == ['ACTIVE', 'ON_HOLD'], 6, 'one call to be on and one on hold')
+            except AssertionError:
+                if again == 3 or '5551234' in adb('emu', 'gsm', 'list'): adb('emu', 'gsm', 'cancel', '5551234'); raise  # else it rings through every check after this
+                print('    the simulated network dropped the normal call as it was answered: once more'); until(lambda: on_phone() == ['ACTIVE'], 6, 'ours to go on')
     for who in ('they', 'we'):
-        adb('emu', 'gsm', 'call', '5551234'); time.sleep(3); shot('sim_ringing')
-        if sdk() > 29: key(5)
-        else: tap('Answer')  # the call key goes past Android 10's own rule that the other call is held first
-        until(lambda: sorted(on_phone()) == ['ACTIVE', 'ON_HOLD'], 6, 'one call to be on and one on hold'); until(lambda: state(OTHER)['hold'] == 'true', 4, 'the other person to be told of the hold'); time.sleep(2); shot('sim_answered')
+        normal_call(); until(lambda: state(OTHER)['hold'] == 'true', 4, 'the other person to be told of the hold'); time.sleep(2); shot('sim_answered')
         adb('emu', 'gsm', 'cancel', '5551234') if who == 'they' else key(6)
         if who == 'we' and sdk() == 34: until(lambda: on_phone() == ['ON_HOLD'], 6, 'the other call to be over'); shot('sim_resume'); tap('Resume')  # the one version that neither gives it back nor tells us
         until(lambda: on_phone() == ['ACTIVE'], 6, f'our call to be back after {who} hung up'); until(lambda: state(OTHER)['hold'] == 'false', 6, 'the other person to be told that it goes on')
@@ -841,6 +858,7 @@ def main(words):
     sh(f'svc power stayon true; locksettings set-pin {PIN}; settings put global window_animation_scale 0; settings put global transition_animation_scale 0'); adb('emu', 'geo', 'fix', '80.27', '13.08')
     sh('settings put system vibrate_when_ringing 1; settings put system ring_vibration_intensity 2')  # the person's own choice, off at first before Android 12 and on some simulated 12s
     sh('settings put global wifi_scan_always_enabled 1')  # else Google's "turn on device location" covers the app whenever Wi-Fi is off
+    unknown = [w for w in words if not any(w in name for name in CHECKS)]; assert not unknown, f'no such check: {unknown}'
     seed(); serve(); failed = []; before = hangs(); hung = False
     try:
         with browser():

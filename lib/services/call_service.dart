@@ -297,8 +297,16 @@ class ActiveCall extends ChangeNotifier {
     return telling;
   }
 
-  Future<void> _tell(String status, [DocumentReference<Map<String, dynamic>>? ref]) =>
-      (ref ?? _ref).update({'status': status, 'ended_at': FieldValue.serverTimestamp()}).catchError((_) {});
+  Future<void> _tell(String status, [DocumentReference<Map<String, dynamic>>? ref]) async {
+    final call = ref ?? _ref;
+    try {
+      await call.update({'status': status, 'ended_at': FieldValue.serverTimestamp()});
+    } catch (_) {
+      // Answered as the caller gave up: without this the other phone would
+      // stay on "Connecting…" until its time runs out.
+      if (status == 'missed') await _tell('ended', call);
+    }
+  }
 
   /// After [wait], tells the other phone and ends the call.
   void _limit(Duration wait, String? status, CallEnd end) {
@@ -462,12 +470,12 @@ class ActiveCall extends ChangeNotifier {
       throw const _Stop();
     }
     _accepted = true;
-    // On a good network the sound is up before the server's reply is.
-    if (!wasConnected) {
-      _limit(callConnectTimeout, 'ended', CallEnd.lost);
-      _setPhase(CallPhase.connecting);
-    }
+    _limit(callConnectTimeout, 'ended', CallEnd.lost);
+    _setPhase(CallPhase.connecting);
     _sendCandidates();
+    // Not before the call is ours: this account's other phone may be answering
+    // too, and a caller reached by both mixes them up and hears neither.
+    _hearCandidates();
   }
 
   /// Both people tapped Call and theirs stands: this call becomes the answer
@@ -590,18 +598,22 @@ class ActiveCall extends ChangeNotifier {
     if (sdp == null || pc == null || sdp == _remoteSdp) return false;
     _remoteSdp = sdp;
     await pc.setRemoteDescription(RTCSessionDescription(sdp, (description! as Map)['type'] as String?));
-    // Only now: WebRTC drops addresses that arrive before the description.
-    if (!_hearing && identical(pc, _pc)) {
-      _hearing = true;
-      _subs.add(_ref.collection(_isCaller ? 'callee_candidates' : 'caller_candidates').snapshots().listen((snap) {
-        for (final change in snap.docChanges) {
-          final c = change.doc.data();
-          if (change.type != DocumentChangeType.added || c == null) continue;
-          _pc?.addCandidate(RTCIceCandidate(c['candidate'] as String?, c['sdpMid'] as String?, c['sdpMLineIndex'] as int?)).ignore();
-        }
-      }, onError: (_) {}));
-    }
+    if (_isCaller && identical(pc, _pc)) _hearCandidates();
     return true;
+  }
+
+  /// The other side's network addresses: from here on the two phones look for
+  /// each other. After [_hear]: WebRTC drops addresses that arrive before it.
+  void _hearCandidates() {
+    if (_hearing) return;
+    _hearing = true;
+    _subs.add(_ref.collection(_isCaller ? 'callee_candidates' : 'caller_candidates').snapshots().listen((snap) {
+      for (final change in snap.docChanges) {
+        final c = change.doc.data();
+        if (change.type != DocumentChangeType.added || c == null) continue;
+        _pc?.addCandidate(RTCIceCandidate(c['candidate'] as String?, c['sdpMid'] as String?, c['sdpMLineIndex'] as int?)).ignore();
+      }
+    }, onError: (_) {}));
   }
 
   void _send(RTCIceCandidate candidate) => _ref
