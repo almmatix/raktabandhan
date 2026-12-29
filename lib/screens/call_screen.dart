@@ -411,12 +411,15 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              _RoundControl(
-                icon: call.muted ? RbGlyph.micOff : RbGlyph.mic,
-                label: call.muted ? 'Unmute' : 'Mute',
-                active: call.muted,
-                onTap: _over ? null : call.toggleMute,
-              ),
+              if (call.onHold && !_over)
+                _RoundControl(icon: RbGlyph.phone, label: 'Resume', active: true, onTap: () => NativeCall.resume(call.nativeId))
+              else
+                _RoundControl(
+                  icon: call.muted ? RbGlyph.micOff : RbGlyph.mic,
+                  label: call.muted ? 'Unmute' : 'Mute',
+                  active: call.muted,
+                  onTap: _over ? null : call.toggleMute,
+                ),
               Semantics(
                 toggled: call.speakerOn,
                 child: _RoundControl(icon: RbGlyph.speaker, label: 'Speaker', active: call.speakerOn, onTap: _over ? null : call.toggleSpeaker),

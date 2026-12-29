@@ -61,35 +61,54 @@ jobs:
           path: lab
           retention-days: 3
 
+
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.0'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
   journeys:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - id: want
+        run: if grep -q journey_test .github/phone-checks.json; then echo yes=1 >> "$GITHUB_OUTPUT"; fi
       - id: built
+        if: steps.want.outputs.yes
         uses: actions/cache@v4
         with:
           path: lab
           key: journeys-${{ hashFiles('lib/**', 'android/**', 'assets/**', 'integration_test/**', 'pubspec.*') }}-1
-      - if: steps.built.outputs.cache-hit != 'true'
+      - if: steps.want.outputs.yes && steps.built.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - if: steps.built.outputs.cache-hit != 'true'
+      - if: steps.want.outputs.yes && steps.built.outputs.cache-hit != 'true'
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           flutter-version: '3.47.0'
           cache: true
-      - if: steps.built.outputs.cache-hit != 'true'
+      - if: steps.want.outputs.yes && steps.built.outputs.cache-hit != 'true'
         run: |
           mkdir -p lab/journeys
           for j in every_page account_flow app_flow requester_flow engagement_flow; do
             flutter build apk --debug --target-platform android-x64 -t integration_test/${j}_test.dart --dart-define=USE_EMULATORS=true --dart-define=EDGE_URL=
             cp build/app/outputs/flutter-apk/app-debug.apk lab/journeys/$j.apk
           done
-      - uses: actions/upload-artifact@v4
+      - if: steps.want.outputs.yes
+        uses: actions/upload-artifact@v4
         with:
           name: journeys
           path: lab

@@ -219,6 +219,10 @@ abstract final class NativeCall {
   static Future<void> show({required bool live, bool onScreen = false, bool near = false, String? tone}) =>
       _quietly(() => _activity.invokeMethod('state', {'live': live, 'onScreen': onScreen, 'near': near, 'tone': tone}));
 
+  /// Takes the call off hold by hand. Android 14 doesn't do it, nor tell
+  /// us, once this person has hung up the other call themselves.
+  static Future<void> resume(String id) => _quietly(() => _activity.invokeMethod('resume', id));
+
   /// While it rings inside the app.
   static Future<void> vibrate(bool on) => _quietly(() => _activity.invokeMethod('vibrate', on));
 

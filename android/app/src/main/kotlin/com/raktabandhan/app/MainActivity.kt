@@ -119,6 +119,11 @@ class MainActivity : FlutterActivity() {
             // False once Telecom ended the call itself: hung up from a headset
             // or car, or replaced by a normal phone call.
             "alive" -> result.success(CallkitConnection.find(call.arguments as String) != null)
+            // "Resume" on the call page: Android puts the other call on hold.
+            "resume" -> {
+                CallkitConnection.find(call.arguments as String)?.takeIf { it.state == Connection.STATE_HOLDING }?.onUnhold()
+                result.success(null)
+            }
             "health" -> result.success(
                 mapOf(
                     "mic" to (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),

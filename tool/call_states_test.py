@@ -517,7 +517,10 @@ def answer_as_they_give_up():
         until(lambda: talks() or phone_rings() and RINGING in notes(), 20, f'the second call to ring or connect ({away.__name__}, {late}, {gap}, busy phone {busy_phone})'); time.sleep(2)
         assert not (state(ME).get('rings') == 'true' and RINGING in notes()), 'it rings in the app and outside at once'
         if not talks():  # Android shows no full-screen call over an app that is on the screen: then a card on the lock screen opens it
-            if not page_open(): tap('Rakta Bandhan voice call')
+            for _ in range(5):  # on a slow phone the page itself is still on its way
+                if page_open(): break
+                time.sleep(1)
+            else: tap('Rakta Bandhan voice call')
             page_up()
         assert status(b) in ('ringing', 'accepted'), f'the second call became {status(b)}'
         tell(OTHER, 'hangup'); push('call_ended', b, status='missed'); until(lambda: not page_open(), 8, 'the ringing page to close'); all_off()
@@ -673,6 +676,7 @@ def normal_call_during():
         adb('emu', 'gsm', 'call', '5551234'); time.sleep(3); shot('sim_ringing'); key(5)
         until(lambda: sorted(on_phone()) == ['ACTIVE', 'ON_HOLD'], 6, 'one call to be on and one on hold'); until(lambda: state(OTHER)['hold'] == 'true', 4, 'the other person to be told of the hold'); time.sleep(2); shot('sim_answered')
         adb('emu', 'gsm', 'cancel', '5551234') if who == 'they' else key(6)
+        if who == 'we' and sdk() == 34: until(lambda: on_phone() == ['ON_HOLD'], 6, 'the other call to be over'); shot('sim_resume'); tap('Resume')  # the one version that neither gives it back nor tells us
         until(lambda: on_phone() == ['ACTIVE'], 6, f'our call to be back after {who} hung up'); until(lambda: state(OTHER)['hold'] == 'false', 6, 'the other person to be told that it goes on')
         until(lambda: mic() == 'live', 5, f'the microphone to be on again after {who} hung up'); both_talk(); shot(f'sim_after_{who}')
     tell(ME, 'hangup'); both_ended()
@@ -709,14 +713,15 @@ def two_phones():
         tell(OTHER, 'hangup'); both_ended('hungUp', 'hungUp')
         def talking(u): return (state(u)['call'], state(u)['phase']) == (c, 'active')
         def out(u): s = state(u); return s['live'] == s['rings'] == 'false' and (s['call'] != c or s['end'] == 'elsewhere')  # another call id: it had stopped ringing before the tap
-        c = dial(); find('Accept', 8); until(lambda: state(SECOND)['rings'] == 'true', 6, 'the second phone to ring'); tell(SECOND, 'answer')  # no race: only that these two can hold a call
+        both_ring = lambda: until(lambda: state(ME)['rings'] == state(SECOND)['rings'] == 'true', 10, 'both phones to ring')  # not read off the screen: with two browsers on one machine that froze the simulated phone
+        c = dial(); both_ring(); tell(SECOND, 'answer')  # no race: only that these two can hold a call
         until(lambda: phase(OTHER) == 'active' and talking(SECOND), 15, 'the second phone to be connected'); until(lambda: out(ME), 6, 'the first phone to stop'); time.sleep(6)
         assert phase(OTHER) == 'active' and talking(SECOND), 'the second phone and the caller lose each other without any race'
         tell(OTHER, 'hangup'); until(lambda: not talking(SECOND), 8, 'the call to end')
-        early, late, winners = 0, 4, set()
+        early, late, winners = -4, 4, set()  # below 0 the second phone goes first
         for _ in range(6):  # closes in on the head start at which both answers reach the server together
-            wait = (early + late) / 2; c = dial(); find('Accept', 8); until(lambda: state(SECOND)['rings'] == 'true', 6, 'the second phone to ring')
-            ts = [threading.Timer(w, tell, args=(u, 'answer')) for u, w in ((ME, 0), (SECOND, wait))]
+            wait = (early + late) / 2; c = dial(); both_ring()
+            ts = [threading.Timer(w, tell, args=(u, 'answer')) for u, w in ((ME, max(0, -wait)), (SECOND, max(0, wait)))]
             for t in ts: t.start()
             for t in ts: t.join()
             until(lambda: phase(OTHER) == 'active' and talking(ME) != talking(SECOND), 20, 'one phone in the call and the other out of it')
@@ -820,7 +825,7 @@ def main(words):
     sh(f'pm clear {PKG}')  # a saved sign-in is worthless once the Auth emulator has restarted
     for p in ('POST_NOTIFICATIONS', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'): sh(f'pm grant {PKG} android.permission.{p}')
     sh(f'svc power stayon true; locksettings set-pin {PIN}; settings put global window_animation_scale 0; settings put global transition_animation_scale 0'); adb('emu', 'geo', 'fix', '80.27', '13.08')
-    sh('settings put system vibrate_when_ringing 1')  # the person's own choice before Android 12, off at first
+    sh('settings put system vibrate_when_ringing 1; settings put system ring_vibration_intensity 2')  # the person's own choice, off at first before Android 12 and on some simulated 12s
     sh('settings put global wifi_scan_always_enabled 1')  # else Google's "turn on device location" covers the app whenever Wi-Fi is off
     seed(); serve(); failed = []; before = hangs(); hung = False
     try:

@@ -48,7 +48,7 @@ passed() { grep -qE "^PASS +$1 \(" "$out/results.txt"; }
 fails() { grep -cE "^FAIL +$1 \(" "$out/results.txt"; }
 left() { for c in "$@"; do passed "$c" || [ "$(fails "$c")" -ge 2 ] || echo -n "$c "; done; }
 
-: > "$out/results.txt"; round=0 frozen=0
+: > "$out/results.txt"; round=0 frozen=0 broke=
 for _ in $(seq 120); do grep -q "All emulators ready" "$out/server.log" && break; sleep 2; done
 grep -q "All emulators ready" "$out/server.log" || { echo "THE TEST SERVER DID NOT START"; tail -30 "$out/server.log"; exit 1; }
 while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt 14 ] && [ $SECONDS -lt 4500 ]; do
@@ -58,11 +58,11 @@ while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt 14 ] && [ $SECONDS -lt 4
   adb logcat -v time '*:I' > "$out/logcat_$round.txt" 2>&1 & log=$!  # as it goes: a frozen phone can't be asked afterwards
   # shellcheck disable=SC2086
   timeout -k 10 $((5400 - SECONDS)) python3 "tool/$script.py" $todo 2>&1 | grep --line-buffered -v "Broken pipe" | tee "$out/round.txt" | tee -a "$out/results.txt"
-  [ "$(to 15 shell echo alive 2>/dev/null | tr -d '\r')" = alive ] && ! grep -q "^FROZE" "$out/round.txt" || { frozen=$((frozen + 1)); echo "THE SIMULATED PHONE FROZE"; why_frozen; }
+  counts='ANR in com.raktabandhan.app|Process: com.raktabandhan.app'; [ "$(to 15 shell echo alive 2>/dev/null | tr -d '\r')" = alive ] && ! grep -q "^FROZE" "$out/round.txt" || { counts='Process: com.raktabandhan.app'; frozen=$((frozen + 1)); echo "THE SIMULATED PHONE FROZE"; why_frozen; }
   kill $log 2>/dev/null
+  broke+=$(grep -ahE "$counts" "$out/logcat_$round.txt" | sort | uniq -c)  # on a frozen phone every app stops answering, ours too: only a crash counts then
 done
 missing=$(for c in "$@"; do passed "$c" || echo -n "$c "; done); again=$(for c in "$@"; do [ "$(fails "$c")" = 0 ] || echo -n "$c "; done)
-broke=$(grep -ahE "ANR in com.raktabandhan.app|Process: com.raktabandhan.app" "$out"/logcat_*.txt | sort | uniq -c)
 { echo "### Android API $api, $script: $(($# - $(wc -w <<< "$missing"))) of $# passed"; [ -z "$again" ] || echo "- Failed at least once: $again"; [ -z "$missing" ] || echo "- **Not passed: $missing**"
   [ $frozen = 0 ] || echo "- The simulated phone froze $frozen times and was started again"; [ -z "$broke" ] || echo "- **The app crashed or froze:** $broke"; } | tee -a "$out/summary.md" "${GITHUB_STEP_SUMMARY:-/dev/null}"
 [ -z "$missing$broke" ]
