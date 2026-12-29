@@ -18,6 +18,8 @@ if [ -n "${EMULATOR_BUILD:-}" ]; then
   curl -fsS -m 300 -o /tmp/emulator.zip "https://dl.google.com/android/repository/emulator-linux_x64-$EMULATOR_BUILD.zip" && mv "$sdk/emulator" /tmp/newest_emulator && unzip -q /tmp/emulator.zip -d "$sdk" || { echo "NO EMULATOR $EMULATOR_BUILD"; exit 1; }
   cp /tmp/newest_emulator/package.xml "$sdk/emulator/"
 fi
+gpu=${GPU:-swiftshader_indirect}
+if [ "$gpu" = host ]; then Xvfb :99 -screen 0 1280x2400x24 +extension GLX > "$out/xvfb.log" 2>&1 & export DISPLAY=:99; fi  # this machine has no graphics card: Mesa draws
 echo no | avdmanager create avd --force -n lab -k "$image" -d pixel_5 > /dev/null || exit 1
 
 # Every word to the phone has a time limit: a frozen one never answers.
@@ -29,7 +31,7 @@ phone_off() {
 }
 phone_on() {  # <seconds to settle>
   phone_off
-  { emulator -avd lab -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader_indirect; echo "THE SIMULATED PHONE ENDED, code $?"; } > "$out/emulator_$round.log" 2>&1 &
+  { emulator -avd lab -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu "$gpu"; echo "THE SIMULATED PHONE ENDED, code $?"; } > "$out/emulator_$round.log" 2>&1 &
   for _ in $(seq 100); do [ "$(to 10 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
   [ "$(to 10 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "THE PHONE DID NOT START"; tail -20 "$out/emulator_$round.log"; return 1; }
   to 30 root > /dev/null; sleep 3; to 60 wait-for-device; to 30 shell locksettings clear --old 1234 > /dev/null 2>&1
@@ -51,7 +53,7 @@ left() { for c in "$@"; do passed "$c" || [ "$(fails "$c")" -ge 2 ] || echo -n "
 : > "$out/results.txt"; round=0 frozen=0 broke=
 for _ in $(seq 120); do grep -q "All emulators ready" "$out/server.log" && break; sleep 2; done
 grep -q "All emulators ready" "$out/server.log" || { echo "THE TEST SERVER DID NOT START"; tail -30 "$out/server.log"; exit 1; }
-while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt 14 ] && [ $SECONDS -lt 4500 ]; do
+while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt "${ROUNDS:-14}" ] && [ $SECONDS -lt 4500 ]; do
   round=$((round + 1)); [ $round = 1 ] || { echo "ROUND $round, on a fresh start: $todo"; for f in "$out"/shots/FAIL_*; do [ -f "$f" ] && mv "$f" "${f/FAIL_/try$((round - 1))_FAIL_}"; done; }
   phone_on 60 || continue  # a new phone is busy with itself at first
   [ $round != 1 ] || echo "the live server from this phone: $(to 10 shell ping -c1 -W2 firestore.googleapis.com 2>&1 | head -1)"

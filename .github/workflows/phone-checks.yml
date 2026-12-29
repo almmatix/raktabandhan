@@ -143,7 +143,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           printf 'SMTP_URL=emulator-no-mail\nREVIEW_CODE=246810\n' > functions/.secret.local
           # Four that don't need each other, at the same time.
-          (sudo apt-get update -q && sudo apt-get install -qy libpulse0 libgl1) & a=$!
+          (sudo apt-get update -q && sudo apt-get install -qy libpulse0 libgl1 xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libgles2 mesa-vulkan-drivers) & a=$!
           pip install --break-system-packages pillow & b=$!
           npm install --global firebase-tools@15 & c=$!
           (cd functions && npm ci && npm run build) & d=$!
@@ -154,6 +154,8 @@ jobs:
         env:
           FUNCTIONS_DISCOVERY_TIMEOUT: '120'
           EMULATOR_BUILD: ${{ matrix.group.emulator }}
+          GPU: ${{ matrix.group.gpu }}
+          ROUNDS: ${{ matrix.group.rounds }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
