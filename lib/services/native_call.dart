@@ -52,6 +52,23 @@ abstract final class NativeCall {
   /// Those the phone has yet to report as ended.
   static final _ending = <String, Completer<void>>{};
 
+  /// Done once Android has opened, or let go of, the call it was last told
+  /// about. It can't end one it is still opening; and asked for the next while
+  /// it still has the last, it puts "end your other call?" over our page.
+  static Future<void> _settled = Future.value();
+  static String? _opening, _waiting;
+
+  static void _settle(String id, {required bool there}) {
+    final before = _settled;
+    _settled = () async {
+      await before;
+      // Some phones never take an app's call: don't wait for good.
+      for (var i = 0; i < 20 && await alive(id) != there; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }();
+  }
+
   /// Calls answered on the native ringing page while the app was running.
   static Stream<IncomingCall> get answered => _answered.stream;
 
@@ -176,9 +193,16 @@ abstract final class NativeCall {
   /// the app. Once per call, as soon as the microphone is open: Android only
   /// then lets it stay on in the background.
   static Future<void> start(String id, String name) async {
+    if (!supported) return;
+    _waiting = id;
     // It rang outside the app until now: the end of that is not a "Hang up".
     await _ending[id]?.future.timeout(const Duration(seconds: 1), onTimeout: () {});
+    await _settled;
+    if (_waiting != id) return; // hung up meanwhile
+    _waiting = null;
+    _opening = id;
     _closedHere.remove(id); // its "Hang up" counts from now on
+    _settle(id, there: true); // before asking for it: "Hang up" may come in between
     await _quietly(() => FlutterCallkitIncoming.startCall(_params(id, name, line: 'Voice call in progress')));
     await _hearButtons();
   }
@@ -193,9 +217,12 @@ abstract final class NativeCall {
     if (!supported) return;
     _closedHere.add(id);
     IsolateNameServer.removePortNameMapping(_ringing(id));
+    if (_waiting == id) _waiting = null;
     final ending = _ending[id] = Completer<void>();
+    if (_opening == id) await _settled;
     final open = await _find(id) != null;
     await _quietly(() => FlutterCallkitIncoming.endCall(id));
+    _settle(id, there: false);
     if (open) return; // the phone reports it ended
     if (!ending.isCompleted) ending.complete();
     await Future<void>.delayed(const Duration(seconds: 1));

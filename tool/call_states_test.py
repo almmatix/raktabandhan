@@ -202,24 +202,26 @@ def tap_page(label):
     if sh('settings get secure navigation_mode') == '0': h -= 48 * int(re.findall(r'\d+', sh('wm density'))[-1]) // 160  # the bar with three buttons
     sh(f'input tap {int(w * (0.82 if label == "Answer" else 0.18))} {int(h * 0.865)}')
 
-def red_button(picture):
-    """The middle of the red button in a picture, if there is one."""
+RED = lambda r, g, b: abs(r - 244) < 6 and abs(g - 67) < 6 and abs(b - 54) < 6  # the "Hang up" button
+GREEN = lambda r, g, b: g > r + 70 and g > b + 50  # the small round icon at the start of the call's notification
+def spot(picture, colour, least):
+    """The middle of what has that colour in a picture, if there is enough of it."""
     from PIL import Image
     im = Image.open(f'{SHOTS}/{picture}.png').convert('RGB'); w = im.width
-    hit = [(i % w, i // w) for i, c in enumerate(im.getdata()) if abs(c[0] - 244) < 6 and abs(c[1] - 67) < 6 and abs(c[2] - 54) < 6]
-    return len(hit) > 5000 and (sum(x for x, _ in hit) // len(hit), sum(y for _, y in hit) // len(hit))
+    hit = [(i % w, i // w) for i, c in enumerate(im.getdata()) if colour(*c)]
+    return len(hit) > least and (sum(x for x, _ in hit) // len(hit), sum(y for _, y in hit) // len(hit))
 
 def tap_note(hang_up=False):
     """The ongoing-call notification, or its Hang Up button. From Android 14 by its place: its running clock keeps the shade from being read."""
-    sh('cmd statusbar expand-notifications'); time.sleep(1.5); shot('ongoing_note')
-    if sdk() < 34:
-        red = red_button('ongoing_note')
-        if not red:  # folded, so without its clock: it can be read
-            x, y = find('Priya Sharma')
-            if not hang_up: return sh(f'input tap {x} {y}')
-            sh(f'input swipe {x} {y} {x} {y + 500} 400'); time.sleep(1); shot('ongoing_note_open'); red = red_button('ongoing_note_open')
-        assert red, 'no "Hang up" on the notification'
-        return sh(f'input tap {red[0]} {red[1] - (0 if hang_up else 170)}')  # the name is above it
+    end = time.time() + 12
+    while True:
+        sh('cmd statusbar expand-notifications'); time.sleep(1.5); shot('ongoing_note')
+        if sdk() >= 34: break
+        red, icon = spot('ongoing_note', RED, 5000), spot('ongoing_note', GREEN, 500)
+        if red: return sh(f'input tap {red[0]} {red[1] - (0 if hang_up else 170)}')  # the name is above it
+        if icon and not hang_up: return sh(f'input tap {icon[0] + 200} {icon[1] + 80}')
+        if icon: sh(f'input swipe {icon[0] + 200} {icon[1]} {icon[0] + 200} {icon[1] + 500} 400')  # folded
+        assert time.time() < end, 'the notification of the call, with "Hang up", is not to be seen'
     w, h = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1])
     sh(f'input tap {w // 2} {int(h * (0.353 if hang_up else 0.3))}')
 
@@ -280,7 +282,7 @@ def ringer(mode):
     done = lambda: f'mode (internal) = {mode}' in sh('dumpsys audio')
     sh(f'cmd audio set-ringer-mode {mode}'); time.sleep(0.5)
     if done(): return
-    number = {29: 27, 30: 32, 31: 33, 33: 35, 34: 42}[sdk()]  # setRingerModeInternal in that version's IAudioService.aidl: these phones may lack the command
+    number = {29: 27, 30: 32, 31: 33, 33: 37, 34: 42}[sdk()]  # setRingerModeInternal in that version's IAudioService.aidl: these phones may lack the command
     sh(f'service call audio {number} i32 {["SILENT", "VIBRATE", "NORMAL"].index(mode)} s16 android'); until(done, 3, f'the ringer to be {mode}')
 
 def push(kind, call, rid=REQ, caller=OTHER, name='Priya Sharma', late=0, **x):
@@ -557,11 +559,20 @@ def hang_up_from_notification():
     both_ended('hungUp', 'hungUp'); sh('cmd statusbar collapse'); until(lambda: not notes(), 4, 'the notification to go')
 
 @check
+def task():
+    """The app's place in the list of recent apps."""
+    x = next(l for l in sh('dumpsys activity activities').splitlines() if re.search(r'\* Task(Record)?\{.*' + re.escape(PKG), l))
+    return re.search(r'StackId=(\d+)' if sdk() < 30 else r'#(\d+)', x)[1]
+
 def swiped_away_while_talking():
     """Swiping the app away hangs up: the other person hears it end and no notification stays."""
     opened(); c = dial(); tap('Accept', 10); both_talk(); key('APP_SWITCH')
-    pace = iter((150, 300, 600) * 9)
-    def away(): time.sleep(1.5); sh(f'input swipe 540 1200 540 100 {next(pace)}'); return not notes()  # lost while the list still slides in, or when too quick for a slow phone
+    pace = iter((150, 300, 600, 150, 300) + (0,) * 20)
+    def away():  # a swipe is lost while the list still slides in, or when too quick for a slow phone
+        time.sleep(1.5); ms = next(pace)
+        if ms: sh(f'input swipe 540 1200 540 100 {ms}')
+        else: print('    removed by command, as the swipe does it:', sh(f'am stack remove {task()}'))
+        return not notes()
     until(away, 25, 'the app to be swiped away'); until(lambda: phase(OTHER) == 'ended', 12, 'the other person to hear it end'); print('    other side:', state(OTHER)['end'], '| document', status(c))
     until(lambda: not notes(), 6, 'the notification to go'); home()
 
@@ -673,7 +684,9 @@ def normal_call_during():
     """A normal phone call comes in and is answered: ours goes on hold, never both at once. Whoever ends that call, ours is back by itself, with both voices."""
     opened(); dial(); tap('Accept', 10); both_talk()
     for who in ('they', 'we'):
-        adb('emu', 'gsm', 'call', '5551234'); time.sleep(3); shot('sim_ringing'); key(5)
+        adb('emu', 'gsm', 'call', '5551234'); time.sleep(3); shot('sim_ringing')
+        if sdk() > 29: key(5)
+        else: tap('Answer')  # the call key goes past Android 10's own rule that the other call is held first
         until(lambda: sorted(on_phone()) == ['ACTIVE', 'ON_HOLD'], 6, 'one call to be on and one on hold'); until(lambda: state(OTHER)['hold'] == 'true', 4, 'the other person to be told of the hold'); time.sleep(2); shot('sim_answered')
         adb('emu', 'gsm', 'cancel', '5551234') if who == 'they' else key(6)
         if who == 'we' and sdk() == 34: until(lambda: on_phone() == ['ON_HOLD'], 6, 'the other call to be over'); shot('sim_resume'); tap('Resume')  # the one version that neither gives it back nor tells us
@@ -686,6 +699,7 @@ def silent_mode():
     """On vibrate the phone only vibrates, on silent it does neither, with the app open or closed. The call shows all the same, and Answer works."""
     try:
         for mode, shakes in (('VIBRATE', True), ('SILENT', False)):
+            if shakes and 'mHasVibrator=false' in sh('dumpsys audio'): continue  # the simulated Android 10: such a phone has no vibrate mode
             ringer(mode); opened(); dial(); find('Accept', 8)
             assert sounds() <= {'6'} and vibrates() == shakes, f'{mode}, open: sounds {sounds()}, vibrates {vibrates()}'  # '6': Android mutes ringtones itself
             tap('Accept'); both_talk(); assert not vibrates(); tell(ME, 'hangup'); both_ended()
@@ -733,11 +747,11 @@ def two_phones():
 
 @check
 def notifications_refused():
-    """Notifications refused: Android 13+ still shows a call's banner, but without a sound; before that, nothing until the app is opened. Answer works, and the chat says why it doesn't ring."""
+    """Notifications refused: Android 14+ still shows a call's banner, but without a sound; before that, nothing until the app is opened. Answer works, and the chat says why it doesn't ring."""
     notifications(False)
     try:
         opened(); closed(); c = dial(); push('call', c)
-        if sdk() < 33: time.sleep(8); shot('notifications_refused_nothing'); assert silent(), 'it rings: then the note in the chat is wrong'; sh(f'am start -n {PKG}/.MainActivity'); tap('Accept', 25)
+        if sdk() < 34: time.sleep(8); shot('notifications_refused_nothing'); assert silent(), 'it rings: then the note in the chat is wrong'; sh(f'am start -n {PKG}/.MainActivity'); tap('Accept', 25)
         else:
             until(lambda: RINGING in notes(), 12, 'the banner'); time.sleep(0.7); shot('notifications_refused_banner')
             assert not phone_rings(), 'it rings: then the note in the chat is wrong'; tap('Answer')

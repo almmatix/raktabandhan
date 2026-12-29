@@ -138,7 +138,7 @@ void main() {
     try {
       const plugin = MethodChannel('flutter_callkit_incoming'), events = 'flutter_callkit_incoming_events', id = 'r1/c1';
       final messenger = tester.binding.defaultBinaryMessenger, told = <String>[];
-      messenger.setMockMethodCallHandler(const MethodChannel('rakta_bandhan/calls'), (_) async => null);
+      messenger.setMockMethodCallHandler(const MethodChannel('rakta_bandhan/calls'), (call) async => call.method == 'alive' ? told.contains('startCall') : null);
       messenger.setMockMethodCallHandler(const MethodChannel(events), (_) async => null);
       messenger.setMockMethodCallHandler(plugin, (call) async {
         told.add(call.method);
@@ -154,9 +154,47 @@ void main() {
           const StandardMethodCodec().encodeSuccessEnvelope({'event': 'com.hiennv.flutter_callkit_incoming.ACTION_CALL_ENDED', 'body': {'id': id}}), (_) {});
       await starting;
       expect(told, contains('startCall'));
+      await tester.pump(const Duration(milliseconds: 200)); // it looks once more whether Android has it
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWidgets('hung up while Android is still opening it: the call is ended once it can be, and only then comes the next', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    // As a phone does it: a call takes a moment to open, can't be ended before
+    // that, and the next one placed meanwhile brings up "end your other call?".
+    final placed = <String>[], open = <String>{};
+    var asked = false;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('rakta_bandhan/calls'), (call) async => call.method == 'alive' ? open.contains(call.arguments) : null);
+    messenger.setMockMethodCallHandler(const MethodChannel('flutter_callkit_incoming'), (call) async {
+      final id = call.arguments is Map ? (call.arguments as Map)['id'] as String? : null;
+      switch (call.method) {
+        case 'activeCalls':
+          return [for (final id in placed) {'id': id}];
+        case 'startCall':
+          if (placed.isNotEmpty) asked = true;
+          placed.add(id!);
+          Future<void>.delayed(const Duration(milliseconds: 250), () => open.add(id));
+        case 'endCall':
+          if (open.remove(id)) placed.remove(id);
+      }
+      return null;
+    });
+    await tester.runAsync(() async {
+      for (final id in ['r1/a', 'r1/b', 'r1/c']) {
+        final starting = NativeCall.start(id, 'Asha');
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await Future.wait([starting, NativeCall.end(id)]);
+      }
+      await NativeCall.start('r1/d', 'Asha');
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    debugDefaultTargetPlatformOverride = null;
+    expect(asked, isFalse);
+    expect(placed, ['r1/d']);
+    expect(open, {'r1/d'});
   });
 
   test('the phone is checked for what would stop a call, most serious first', () {

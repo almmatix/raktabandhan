@@ -231,12 +231,12 @@ def find_without_location():
 
 @check
 def google_question_refused():
-    """Wi-Fi off and "No thanks" to Google's "turn on device location": GPS alone still finds the phone, and Google doesn't ask at the next start."""
+    """Wi-Fi off and, after a good while, "No thanks" to Google's "turn on device location": GPS alone still finds the phone, and Google doesn't ask at the next start."""
     quiet_start(); free(THIRD); update(f'donors/{ME}', {'lat': 12.97, 'lng': 77.59, 'geohash': 'tdr1v957d'})  # home is Bengaluru, the phone and the donor are in Chennai
     def asks(): return next((t for t in screen() if t.lower() == 'no thanks'), None)  # older Google services write it in capitals
     google['answer'] = False; sh('settings put global wifi_scan_always_enabled 0; svc wifi disable'); time.sleep(3)
     try:
-        sh(f'am start -n {PKG}/.MainActivity'); tap(until(asks, 40, 'the question of Google')); opened(); tap('Find'); says('Meena', 30); shot('gps_alone')
+        sh(f'am start -n {PKG}/.MainActivity'); until(asks, 40, 'the question of Google'); time.sleep(14); tap(asks()); opened(); tap('Find'); says('Meena', 30); shot('gps_alone')
         closed(); opened(); end = time.time() + 12
         while time.time() < end: assert not asks(), 'Google asks again'; time.sleep(1)
         tap('Find'); says('Meena', 15)

@@ -1818,16 +1818,21 @@ class Backend {
   static const _plainGpsKey = 'rb_plain_gps';
 
   /// With Wi-Fi off, Google's location service asks to switch more on ("turn
-  /// on device location") each time. After one "No thanks" the phone's own
-  /// location service is used, which works with GPS alone and never asks.
+  /// on device location") each time. After one "No thanks", also one that
+  /// comes when [timeout] is over, the phone's own location service is used,
+  /// which works with GPS alone and never asks.
   Future<Position> _position(Duration timeout) async {
     final prefs = await SharedPreferences.getInstance();
     final plain = AndroidSettings(accuracy: LocationAccuracy.high, timeLimit: timeout, forceLocationManager: true);
     if (prefs.getBool(_plainGpsKey) ?? false) return Geolocator.getCurrentPosition(locationSettings: plain);
+    final asked = Geolocator.getCurrentPosition(
+        locationSettings: LocationSettings(accuracy: LocationAccuracy.high, timeLimit: timeout + const Duration(minutes: 1)));
+    asked.then<void>((_) {}, onError: (Object e) async {
+      if (e is LocationServiceDisabledException) await prefs.setBool(_plainGpsKey, true);
+    }).ignore();
     try {
-      return await Geolocator.getCurrentPosition(locationSettings: LocationSettings(accuracy: LocationAccuracy.high, timeLimit: timeout));
+      return await asked.timeout(timeout);
     } on LocationServiceDisabledException {
-      await prefs.setBool(_plainGpsKey, true);
       return Geolocator.getCurrentPosition(locationSettings: plain);
     }
   }
