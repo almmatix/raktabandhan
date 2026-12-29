@@ -52,20 +52,22 @@ abstract final class NativeCall {
   /// Those the phone has yet to report as ended.
   static final _ending = <String, Completer<void>>{};
 
-  /// Done once Android has opened, or let go of, the call it was last told
-  /// about. It can't end one it is still opening; and asked for the next while
-  /// it still has the last, it puts "end your other call?" over our page.
-  static Future<void> _settled = Future.value();
+  /// While Android opens, or lets go of, the call it was last told about.
+  /// It can't end one it is still opening; and asked for the next while it
+  /// still has the last, it puts "end your other call?" over our page.
+  static Future<void>? _settled;
   static String? _opening, _waiting;
 
   static void _settle(String id, {required bool there}) {
     final before = _settled;
-    _settled = () async {
+    late final Future<void> settled;
+    _settled = settled = () async {
       await before;
       // Some phones never take an app's call: don't wait for good.
       for (var i = 0; i < 20 && await alive(id) != there; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
+      if (identical(_settled, settled)) _settled = null;
     }();
   }
 
