@@ -4,6 +4,7 @@
 // are really gone.
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -25,6 +26,16 @@ void main() {
     expect(await fsGet('usernames/$username'), isNotNull, reason: 'the username is claimed');
     expect(await fsGet('donors_public/$uid'), isNotNull, reason: 'the public listing exists');
 
+    // Where their alerts are sent: this phone.
+    Future<String?> savedAddress() async => fsString(await fsGet('donors/$uid'), 'fcm_token');
+    final registered = DateTime.now().add(const Duration(seconds: 40));
+    while (DateTime.now().isBefore(registered) && await savedAddress() == null) {
+      await pumpFor(t, const Duration(seconds: 1));
+    }
+    final address = await savedAddress();
+    expect(address, isNotNull, reason: 'their alerts come to this phone');
+    expect(await FirebaseMessaging.instance.getToken(), address);
+
     // Log out from Settings, then sign back in with a new code.
     await tapWhenReady(t, find.text('My Page'));
     await scrollAndTap(t, find.text('Settings, your data & account'));
@@ -34,7 +45,9 @@ void main() {
     await tapWhenReady(t, find.widgetWithText(TextButton, 'Log out'));
     await waitFor(t, find.text('Send me a code'), why: 'login screen after log out');
     expect(FirebaseAuth.instance.currentUser, isNull);
-    expect((await fsGet('donors/$uid'))?['fields']?['fcm_token'], isNull, reason: 'their alerts no longer come to this phone');
+    // The address is cancelled with Google. The profile may keep it: by now it
+    // could be the one of their new phone (PushService.unregisterDevice).
+    expect(await FirebaseMessaging.instance.getToken(), isNot(address), reason: 'their alerts no longer come to this phone');
 
     final code = await askForCode(t, email);
     await t.enterText(find.byType(TextField).first, code == '000000' ? '111111' : '000000');

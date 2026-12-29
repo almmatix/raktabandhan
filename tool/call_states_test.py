@@ -141,6 +141,11 @@ def awake(): return 'mWakefulness=Awake' in sh('dumpsys power')
 def shot(name):
     os.makedirs(SHOTS, exist_ok=True)
     with open(f'{SHOTS}/{name}.png', 'wb') as f: f.write(adb('exec-out', 'screencap', '-p', raw=True))
+def heard(name):
+    """The phone's own lists of sounds and vibrations: whether it was silent, or this file misread it."""
+    try:
+        with open(f'{SHOTS}/{name}.txt', 'w', encoding='utf-8') as f: f.write(sh(f'pidof {PKG}; dumpsys media.audio_flinger; dumpsys audio; dumpsys vibrator_manager'))
+    except subprocess.TimeoutExpired: pass
 def online(on):
     word = 'enable' if on else 'disable'
     sh(f'svc wifi {word}; svc data {word}')
@@ -219,9 +224,9 @@ def tap_note(hang_up=False):
     sh(f'input tap {w // 2} {int(h * (0.353 if hang_up else 0.3))}')
 
 def sounds():
-    """What the app plays right now: '6' a ringtone, '2' a voice call (AudioFlinger's usage column)."""
+    """What the app plays right now: '6' a ringtone, '2' a voice call (AudioFlinger's usage column). Android 16 writes the process as "pid/ uid"."""
     p = pid()
-    return set(re.findall(r'\n\s+\d+\s+yes\s+%s\s+\d+\s+\d+\s+\S+\s+\S+\s+\S+\s+\S+\s+\d+\s+\S+\s+(\w+)' % p, sh('dumpsys media.audio_flinger'))) if p else set()
+    return set(re.findall(r'\n\s+\d+\s+yes\s+%s(?:/\s*\d+)?\s+\d+\s+\d+\s+\S+\s+\S+\s+\S+\s+\S+\s+\d+\s+\S+\s+(\w+)' % p, sh('dumpsys media.audio_flinger'))) if p else set()
 
 def phone_rings():
     """The phone's own ringtone, from the ringing page or banner."""
@@ -790,7 +795,7 @@ def main(words):
                 t = time.time()
                 try: reset(); f(); until(lambda: not on_phone(), 8, "Android's own list of calls to be empty"); print(f'PASS  {name} ({time.time() - t:.0f}s): {f.__doc__}')
                 except Exception as e:
-                    failed.append(name); shot('FAIL_' + name); at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
+                    failed.append(name); shot('FAIL_' + name); heard('FAIL_' + name); at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
                     print(f'FAIL  {name} ({time.time() - t:.0f}s): {f.__doc__}\n      {type(e).__name__}: {e}', *(f'\n      line {s.lineno}: {s.line[:200]}' for s in at))
                     try: print('      states:', {u: state(u) for u in (ME, OTHER, SECOND)}, 'calls:', {k: {a: v.get(a) for a in ('status', 'created_at', 'answered_at', 'ended_at')} for k, v in calls().items()})
                     except Exception as x: print('      no states:', x)

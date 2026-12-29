@@ -33,7 +33,7 @@ grep -q "All emulators ready" "$out/server.log" || { echo "THE TEST SERVER DID N
 phone 60  # a new phone is busy with itself at first
 echo "the live server from this phone: $(adb shell ping -c1 -W2 firestore.googleapis.com 2>&1 | head -1)"
 run "$@"; again=$(missing "$@")
-[ -z "$again" ] || { echo "AGAIN, on a fresh start: $again"; for f in "$out"/shots/FAIL_*.png; do [ -f "$f" ] && mv "$f" "${f/FAIL_/first_FAIL_}"; done; phone 60; run $again; }
+[ -z "$again" ] || { echo "AGAIN, on a fresh start: $again"; for f in "$out"/shots/FAIL_*; do [ -f "$f" ] && mv "$f" "${f/FAIL_/first_FAIL_}"; done; phone 60; run $again; }
 left=$(missing "$@"); broke=$(grep -ahE "ANR in com.raktabandhan.app|Process: com.raktabandhan.app" "$out"/logcat_*.txt | sort | uniq -c)
 { echo "### Android API $api, $script: $(($# - $(wc -w <<< "$left"))) of $# passed"; [ -z "$again" ] || echo "- Needed a second try: $again"; [ -z "$left" ] || echo "- **Not passed: $left**"; [ -z "$broke" ] || echo "- **The app crashed or froze:** $broke"; } | tee -a "$out/summary.md" "${GITHUB_STEP_SUMMARY:-/dev/null}"
 [ -z "$left$broke" ]
