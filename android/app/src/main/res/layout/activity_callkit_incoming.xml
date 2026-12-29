@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Replaces the ringing page of flutter_callkit_incoming 3.1.6 (same file name, same ids):
-     Answer is our AnswerButton, and both buttons have a name for screen readers.
+     the buttons are our AnswerButton and DeclineButton, and have a name for screen readers.
      Compare with the plugin's own file when it is upgraded. -->
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -130,7 +130,7 @@
                     app:ripple_radius="@dimen/base_margin_x1_5"
                     app:ripple_scale="4.5">
 
-                    <ImageView
+                    <com.raktabandhan.app.DeclineButton
                         android:id="@+id/ivDeclineCall"
                         android:layout_width="@dimen/size_button"
                         android:layout_height="@dimen/size_button"

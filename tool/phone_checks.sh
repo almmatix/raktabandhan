@@ -2,8 +2,8 @@
 # Starts the local Firebase emulators and a simulated Pixel 5 on a Linux machine, then runs checks on it. Used by .github/workflows/phone-checks.yml.
 #   bash tool/phone_checks.sh <android api> <call_states_test | app_states_test | journey_test> <check>...
 # Needs lab/lab.apk and lab/web, or lab/journeys (built there). A check that fails gets one more try on a freshly started phone, and the summary says so.
-# The simulated phone sometimes freezes whole (it stops answering adb): then it is started again and goes on with what is left. That says nothing about
-# the app and doesn't count as a try. EMULATOR_GPU: how it draws (swiftshader, swangle, lavapipe). EMULATOR_FLAGS: more flags for it.
+# The simulated phone's own program sometimes crashes: then it is started again and goes on with what is left. That says nothing about the app and doesn't
+# count as a try. The newest one (37.3.10, December 2026) crashed every few minutes; EMULATOR_BUILD takes an older one: 13025442 = 35.4.9, 13823996 = 36.1.9.
 set -u
 api=$1 script=$2; shift 2
 sdk="${ANDROID_HOME:?}"; image="system-images;android-$api;google_apis;x86_64"; out=build/phone_checks; mkdir -p "$out"
@@ -14,6 +14,10 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # el
 firebase emulators:start --project rakta-bandhan-india --only auth,firestore,functions > "$out/server.log" 2>&1 &
 yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1
 sdkmanager "$image" emulator platform-tools > "$out/sdk.log" 2>&1 || { tail -5 "$out/sdk.log"; exit 1; }
+if [ -n "${EMULATOR_BUILD:-}" ]; then
+  curl -fsS -m 300 -o /tmp/emulator.zip "https://dl.google.com/android/repository/emulator-linux_x64-$EMULATOR_BUILD.zip" && mv "$sdk/emulator" /tmp/newest_emulator && unzip -q /tmp/emulator.zip -d "$sdk" || { echo "NO EMULATOR $EMULATOR_BUILD"; exit 1; }
+  cp /tmp/newest_emulator/package.xml "$sdk/emulator/"
+fi
 echo no | avdmanager create avd --force -n lab -k "$image" -d pixel_5 > /dev/null || exit 1
 
 # Every word to the phone has a time limit: a frozen one never answers.
@@ -25,8 +29,7 @@ phone_off() {
 }
 phone_on() {  # <seconds to settle>
   phone_off
-  # shellcheck disable=SC2086
-  { emulator -avd lab -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu "${EMULATOR_GPU:-swiftshader}" ${EMULATOR_FLAGS:-}; echo "THE SIMULATED PHONE ENDED, code $?"; } > "$out/emulator_$round.log" 2>&1 &
+  { emulator -avd lab -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader_indirect; echo "THE SIMULATED PHONE ENDED, code $?"; } > "$out/emulator_$round.log" 2>&1 &
   for _ in $(seq 100); do [ "$(to 10 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
   [ "$(to 10 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "THE PHONE DID NOT START"; tail -20 "$out/emulator_$round.log"; return 1; }
   to 30 root > /dev/null; sleep 3; to 60 wait-for-device; to 30 shell locksettings clear --old 1234 > /dev/null 2>&1
@@ -48,7 +51,7 @@ left() { for c in "$@"; do passed "$c" || [ "$(fails "$c")" -ge 2 ] || echo -n "
 : > "$out/results.txt"; round=0 frozen=0
 for _ in $(seq 120); do grep -q "All emulators ready" "$out/server.log" && break; sleep 2; done
 grep -q "All emulators ready" "$out/server.log" || { echo "THE TEST SERVER DID NOT START"; tail -30 "$out/server.log"; exit 1; }
-while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt 9 ] && [ $SECONDS -lt 4500 ]; do
+while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt 14 ] && [ $SECONDS -lt 4500 ]; do
   round=$((round + 1)); [ $round = 1 ] || { echo "ROUND $round, on a fresh start: $todo"; for f in "$out"/shots/FAIL_*; do [ -f "$f" ] && mv "$f" "${f/FAIL_/try$((round - 1))_FAIL_}"; done; }
   phone_on 60 || continue  # a new phone is busy with itself at first
   [ $round != 1 ] || echo "the live server from this phone: $(to 10 shell ping -c1 -W2 firestore.googleapis.com 2>&1 | head -1)"

@@ -8,6 +8,7 @@ import android.util.AttributeSet
 import android.widget.ImageView
 import com.hiennv.flutter_callkit_incoming.CallkitConstants
 import com.hiennv.flutter_callkit_incoming.CallkitEventCallback
+import com.hiennv.flutter_callkit_incoming.CallkitIncomingBroadcastReceiver
 import com.hiennv.flutter_callkit_incoming.CallkitNotificationService
 import com.hiennv.flutter_callkit_incoming.FlutterCallkitIncomingPlugin
 import com.hiennv.flutter_callkit_incoming.TransparentActivity
@@ -54,6 +55,18 @@ class AnswerButton(context: Context, attrs: AttributeSet) : ImageView(context, a
         CallkitNotificationService.startServiceWithAction(page, CallkitConstants.ACTION_CALL_ACCEPT, call)
         page.startActivity(TransparentActivity.getIntent(page, CallkitConstants.ACTION_CALL_ACCEPT, call))
         page.finish()
+        return true
+    }
+}
+
+/** Decline on the same page: as the plugin's own click, but by [App.sendBroadcast], so that a busy phone doesn't ring on after it. */
+@SuppressLint("AppCompatCustomView")
+class DeclineButton(context: Context, attrs: AttributeSet) : ImageView(context, attrs) {
+    override fun performClick(): Boolean {
+        val page = context as Activity
+        val call = page.intent.getBundleExtra(CallkitConstants.EXTRA_CALLKIT_INCOMING_DATA)
+        page.applicationContext.sendBroadcast(CallkitIncomingBroadcastReceiver.getIntentDecline(page, call))
+        page.finishAndRemoveTask()
         return true
     }
 }

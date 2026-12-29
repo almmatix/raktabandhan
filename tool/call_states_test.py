@@ -287,7 +287,7 @@ def push(kind, call, rid=REQ, caller=OTHER, name='Priya Sharma', late=0, **x):
     """[late]: seconds it spent on its way, because the phone was offline or asleep."""
     data = {'google.message_id': f'0:{time.time_ns()}', 'google.sent_time': int((time.time() - late) * 1000), 'google.delivered_priority': 'high', 'google.original_priority': 'high', 'from': '469374681836',
             'type': kind, 'requestId': rid, 'callId': call, 'callerUid': caller, 'callerName': name, **x}
-    sh(f'cmd deviceidle tempwhitelist -d 20000 {PKG} >/dev/null; am broadcast -a com.google.android.c2dm.intent.RECEIVE -p {PKG} '
+    sh(f'cmd deviceidle tempwhitelist -d 20000 {PKG} >/dev/null; am broadcast -f 0x10000000 -a com.google.android.c2dm.intent.RECEIVE -p {PKG} '
        + ' '.join(f'--es {k} "{v}"' for k, v in data.items()))
 
 def all_off():
@@ -385,6 +385,36 @@ def closed_caller_gives_up():
     """App closed: the ringing stops as soon as the caller gives up."""
     opened(); closed(); c = dial(); rings_outside(c); tell(OTHER, 'hangup'); push('call_ended', c, status='missed')
     until(silent, 4, 'silence'); assert status(c) == 'missed', status(c)
+
+@contextlib.contextmanager
+def slow_queue():
+    """Android 10 to 13 hand most messages between apps over one by one, and one slow app holds up all others: after a restart, during a Play services update. It lets go after 60 s."""
+    slow, pkg = 'com.android.providers.calendar/.CalendarReceiver', 'com.android.providers.calendar'
+    sh(f'am broadcast -n {slow} -a lab.wake'); sh(f'kill -STOP $(pidof {pkg})')
+    try:
+        sh(f'am broadcast -n {slow} -a lab.wait >/dev/null 2>&1 &'); time.sleep(1); t = time.time(); yield t
+        print(f'    done in {time.time() - t:.0f}s'); assert time.time() - t < 55, 'too slow to say anything: Android had let go by then'
+    finally: sh(f'kill -CONT $(pidof {pkg}); am force-stop {pkg}')
+
+@check
+def busy_phone():
+    """Android busy with other apps' messages, app closed: a call rings, connects and ends at once all the same."""
+    opened(); closed()
+    with slow_queue() as t:
+        c = dial(); rings_outside(c); print(f'    rings {time.time() - t:.1f}s after the call'); tap('Answer'); both_talk(); until(lambda: ONGOING in notes(), 5, 'the notification of the call')
+        tell(OTHER, 'hangup'); both_ended('hungUp', 'hungUp'); all_off()
+
+@check
+def busy_phone_buttons():
+    """Android busy with other apps' messages: Decline on the banner and on the locked phone, and "Hang up" on the notification, work at once."""
+    opened(); closed()
+    with slow_queue():
+        c = dial(); rings_outside(c); time.sleep(0.7); tap('Decline'); until(silent, 4, 'silence after Decline on the banner'); until(lambda: phase(OTHER) == 'ended', 12, 'the caller to be told')
+    lock()
+    with slow_queue():
+        c = dial(); rings_outside(c); tap_page('Decline'); until(silent, 4, 'silence after Decline on the locked phone'); until(lambda: phase(OTHER) == 'ended', 12, 'the caller to be told')
+    unlock(); opened(); dial(); tap('Accept', 10); both_talk(); home(); time.sleep(1)
+    with slow_queue(): tap_note(hang_up=True); both_ended('hungUp', 'hungUp', 6); sh('cmd statusbar collapse')
 
 @check
 def closed_nobody_answers():
@@ -527,8 +557,9 @@ def hang_up_from_notification():
 def swiped_away_while_talking():
     """Swiping the app away hangs up: the other person hears it end and no notification stays."""
     opened(); c = dial(); tap('Accept', 10); both_talk(); key('APP_SWITCH')
-    def away(): time.sleep(1.5); sh('input swipe 540 1200 540 100 150'); return not notes()  # a swipe while the list still slides in is lost
-    until(away, 12, 'the app to be swiped away'); until(lambda: phase(OTHER) == 'ended', 12, 'the other person to hear it end'); print('    other side:', state(OTHER)['end'], '| document', status(c))
+    pace = iter((150, 300, 600) * 9)
+    def away(): time.sleep(1.5); sh(f'input swipe 540 1200 540 100 {next(pace)}'); return not notes()  # lost while the list still slides in, or when too quick for a slow phone
+    until(away, 25, 'the app to be swiped away'); until(lambda: phase(OTHER) == 'ended', 12, 'the other person to hear it end'); print('    other side:', state(OTHER)['end'], '| document', status(c))
     until(lambda: not notes(), 6, 'the notification to go'); home()
 
 @check
@@ -678,6 +709,10 @@ def two_phones():
         tell(OTHER, 'hangup'); both_ended('hungUp', 'hungUp')
         def talking(u): return (state(u)['call'], state(u)['phase']) == (c, 'active')
         def out(u): s = state(u); return s['live'] == s['rings'] == 'false' and (s['call'] != c or s['end'] == 'elsewhere')  # another call id: it had stopped ringing before the tap
+        c = dial(); find('Accept', 8); until(lambda: state(SECOND)['rings'] == 'true', 6, 'the second phone to ring'); tell(SECOND, 'answer')  # no race: only that these two can hold a call
+        until(lambda: phase(OTHER) == 'active' and talking(SECOND), 15, 'the second phone to be connected'); until(lambda: out(ME), 6, 'the first phone to stop'); time.sleep(6)
+        assert phase(OTHER) == 'active' and talking(SECOND), 'the second phone and the caller lose each other without any race'
+        tell(OTHER, 'hangup'); until(lambda: not talking(SECOND), 8, 'the call to end')
         early, late, winners = 0, 4, set()
         for _ in range(6):  # closes in on the head start at which both answers reach the server together
             wait = (early + late) / 2; c = dial(); find('Accept', 8); until(lambda: state(SECOND)['rings'] == 'true', 6, 'the second phone to ring')

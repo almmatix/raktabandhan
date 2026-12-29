@@ -1,6 +1,7 @@
 package com.raktabandhan.app
 
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -21,6 +22,17 @@ class App : Application(), CallkitEventCallback {
     override fun onCreate() {
         super.onCreate()
         FlutterCallkitIncomingPlugin.registerEventCallback(this)
+    }
+
+    /**
+     * The plugin tells itself "ring", "connected" and "ended" by broadcast. Up
+     * to Android 13 those wait behind every other app's, one by one: just after
+     * a restart, or during a Play services update, a closed app didn't ring at
+     * all. This puts them in the queue for what the person is waiting for.
+     */
+    override fun sendBroadcast(intent: Intent) {
+        if (intent.`package` == packageName) intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        super.sendBroadcast(intent)
     }
 
     override fun onCallEvent(event: CallkitEventCallback.CallEvent, callData: Bundle) {
