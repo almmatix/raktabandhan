@@ -17,6 +17,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
 const host = '10.0.2.2';
@@ -164,6 +165,10 @@ String? fsString(Map<String, dynamic>? doc, String field) => doc?['fields']?[fie
 
 // ------------------------------------------------------------------- sign-up
 
+/// The run in which every permission question is refused (journey_test.py, deny).
+Future<bool> refusesPermissions() async =>
+    const [LocationPermission.denied, LocationPermission.deniedForever].contains(await Geolocator.checkPermission());
+
 /// From the sign-in page to the page where the code is typed. Returns the code,
 /// read back from the emulator (login.ts, dev_code): no email is sent there.
 Future<String> askForCode(WidgetTester t, String email) async {
@@ -197,6 +202,12 @@ Future<String> signUpAndRegister(
   await snap(t, '03d_consent');
   await tapWhenReady(t, find.byType(Checkbox));
   await tapWhenReady(t, find.text('I agree, continue'));
+  if (await refusesPermissions()) {
+    // The app explains first; the host then refuses the phone's own question.
+    await waitFor(t, find.text('Allow location access'), why: 'why the app asks for the location');
+    await snap(t, '03a_why_location');
+    await tapWhenReady(t, find.text('Continue'));
+  }
   await waitFor(t, find.text('Full name'), why: 'registration');
 
   // Register near Chennai Central (the host fixes the GPS; fall back to the

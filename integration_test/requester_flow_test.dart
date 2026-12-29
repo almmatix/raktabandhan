@@ -46,7 +46,15 @@ void main() {
     await waitFor(t, find.text('Who needs blood?'), why: 'new request form');
     await tapWhenReady(t, find.text('A+'));
     await tapWhenReady(t, find.text('Urgent'));
-    // The location fills in from GPS; the button enables once it has.
+    final refuses = await refusesPermissions();
+    if (refuses) {
+      // No GPS: the hospital is put on the map by hand.
+      await tapWhenReady(t, find.text('Pin exact spot on map'));
+      await waitFor(t, find.text('Use this location'), why: 'the map to pin the hospital on');
+      await pumpFor(t, const Duration(seconds: 3));
+      await tapWhenReady(t, find.text('Use this location'));
+    }
+    // Else the location fills in from GPS; the button enables once it has.
     final submit = find.widgetWithText(ElevatedButton, 'Alert nearby donors');
     final ready = DateTime.now().add(const Duration(seconds: 40));
     while (DateTime.now().isBefore(ready) && (submit.evaluate().isEmpty || t.widget<ElevatedButton>(submit).onPressed == null)) {
@@ -120,20 +128,27 @@ void main() {
 
     // 4. Call: the ringing call document must be accepted by the rules.
     await tapWhenReady(t, find.text('Call in app'));
-    List<Map<String, dynamic>> calls = const [];
-    final ringing = DateTime.now().add(const Duration(seconds: 40));
-    while (DateTime.now().isBefore(ringing) && calls.isEmpty) {
-      await pumpFor(t, const Duration(seconds: 1));
-      calls = await fsList('$reqPath/calls');
+    if (refuses) {
+      await waitFor(t, find.text('Microphone is off'), why: 'the reason there is no call');
+      await snap(t, '24b_no_microphone');
+      expect(await fsList('$reqPath/calls'), isEmpty, reason: 'the donor is not rung by somebody they could not hear');
+      await tapWhenReady(t, find.text('Close'));
+    } else {
+      List<Map<String, dynamic>> calls = const [];
+      final ringing = DateTime.now().add(const Duration(seconds: 40));
+      while (DateTime.now().isBefore(ringing) && calls.isEmpty) {
+        await pumpFor(t, const Duration(seconds: 1));
+        calls = await fsList('$reqPath/calls');
+      }
+      await snap(t, '24b_calling');
+      expect(calls, hasLength(1), reason: 'the app created one call document');
+      expect(fsString(calls.single, 'caller_uid'), me);
+      expect(fsString(calls.single, 'callee_uid'), _donorUid);
+      expect(fsString(calls.single, 'status'), 'ringing');
+      await CallService.instance.active?.hangUp();
+      await pumpFor(t, const Duration(seconds: 3));
+      expect(fsString((await fsList('$reqPath/calls')).single, 'status'), 'missed', reason: 'cancelled before anyone answered');
     }
-    await snap(t, '24b_calling');
-    expect(calls, hasLength(1), reason: 'the app created one call document');
-    expect(fsString(calls.single, 'caller_uid'), me);
-    expect(fsString(calls.single, 'callee_uid'), _donorUid);
-    expect(fsString(calls.single, 'status'), 'ringing');
-    await CallService.instance.active?.hangUp();
-    await pumpFor(t, const Duration(seconds: 3));
-    expect(fsString((await fsList('$reqPath/calls')).single, 'status'), 'missed', reason: 'cancelled before anyone answered');
     await waitFor(t, find.text('Mark donation received'), why: 'back on the tracking screen after the call');
 
     // 5. The requester confirms first; the request stays open until the donor does too.
