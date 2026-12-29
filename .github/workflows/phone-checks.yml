@@ -1,6 +1,6 @@
 name: Phone checks
 
-# tool/call_states_test.py and tool/app_states_test.py on simulated phones: one machine for each Android version and group
+# tool/call_states_test.py, app_states_test.py and journey_test.py on simulated phones: one machine for each Android version and group
 # of checks in .github/phone-checks.json. A push to `testing` starts it (GitHub offers the button only for files on master).
 # No secrets, test data only: the app is built for the local Firebase emulators, and the live addresses are blocked too.
 
@@ -61,8 +61,42 @@ jobs:
           path: lab
           retention-days: 3
 
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: lab
+          key: journeys-${{ hashFiles('lib/**', 'android/**', 'assets/**', 'integration_test/**', 'pubspec.*') }}-1
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.0'
+          cache: true
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p lab/journeys
+          for j in every_page account_flow app_flow requester_flow engagement_flow; do
+            flutter build apk --debug --target-platform android-x64 -t integration_test/${j}_test.dart --dart-define=USE_EMULATORS=true --dart-define=EDGE_URL=
+            cp build/app/outputs/flutter-apk/app-debug.apk lab/journeys/$j.apk
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: journeys
+          path: lab
+          retention-days: 3
+
   phone:
-    needs: build
+    needs: [build, journeys]
     name: Android API ${{ matrix.android }}, ${{ matrix.group.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 100
@@ -74,7 +108,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: lab
+          name: ${{ matrix.group.script == 'journey_test' && 'journeys' || 'lab' }}
           path: lab
       - uses: actions/setup-java@v4
         with:
