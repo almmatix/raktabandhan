@@ -709,6 +709,8 @@ def normal_call_during():
                 print('    the simulated network dropped the normal call as it was answered: once more'); until(lambda: on_phone() == ['ACTIVE'], 6, 'ours to go on')
     try:
         for who in ('they', 'we'):
+            if who == 'we' and sdk() == 29:  # its phone app shows no banner for a second normal call while ours is still on
+                tell(ME, 'hangup'); both_ended(); all_off(); sh('am force-stop com.android.dialer'); time.sleep(2); dial(); tap('Accept', 10); both_talk()
             normal_call(); until(lambda: state(OTHER)['hold'] == 'true', 4, 'the other person to be told of the hold'); shot('sim_answered')
             end = time.time() + 6  # the call plugin took ours back 2 seconds later, over the normal one
             while time.time() < end: assert sorted(on_phone()) == ['ACTIVE', 'ON_HOLD'] and ours_on_phone() == ['ON_HOLD'], f'our call took over the normal one: {phone_list()[:600]}'; time.sleep(0.5)

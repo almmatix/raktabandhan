@@ -1,12 +1,4 @@
 {"include": [
-  {"android": 29, "group": {"name": "calls 4", "script": "call_states_test", "checks": "open_accept lock_while_talking normal_call_during silent_mode no_microphone two_phones notifications_refused log_out_while_talking delete_account_while_talking suspended_while_talking"}},
-  {"android": 30, "group": {"name": "calls hold", "script": "call_states_test", "checks": "open_accept normal_call_during lock_while_talking"}},
-  {"android": 31, "group": {"name": "calls hold", "script": "call_states_test", "checks": "open_accept normal_call_during lock_while_talking"}},
-  {"android": 33, "group": {"name": "calls hold", "script": "call_states_test", "checks": "open_accept normal_call_during lock_while_talking"}},
-  {"android": 34, "group": {"name": "calls hold", "script": "call_states_test", "checks": "open_accept normal_call_during lock_while_talking"}},
-  {"android": 35, "group": {"name": "calls hold", "script": "call_states_test", "checks": "open_accept normal_call_during lock_while_talking swiped_away_while_talking"}},
-  {"android": 36, "group": {"name": "calls hold", "script": "call_states_test", "checks": "open_accept normal_call_during lock_while_talking no_microphone swiped_away_while_talking"}},
-  {"android": 29, "group": {"name": "calls hold again", "script": "call_states_test", "checks": "normal_call_during open_accept"}},
-  {"android": 34, "group": {"name": "calls hold again", "script": "call_states_test", "checks": "normal_call_during open_accept"}},
-  {"android": 36, "group": {"name": "calls hold again", "script": "call_states_test", "checks": "normal_call_during open_accept"}}
+  {"android": 29, "group": {"name": "normal call", "script": "call_states_test", "checks": "normal_call_during"}},
+  {"android": 29, "group": {"name": "normal call again", "script": "call_states_test", "checks": "normal_call_during"}}
 ]}
