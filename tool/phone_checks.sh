@@ -7,16 +7,17 @@ api=$1 script=$2; shift 2
 sdk="${ANDROID_HOME:?}"; image="system-images;android-$api;google_apis;x86_64"; out=build/phone_checks; mkdir -p "$out"
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH" PYTHONUNBUFFERED=1
 export CHROME="${CHROME:-/usr/bin/google-chrome}" CALL_LAB_WEB=lab/web CALL_LAB_SHOTS="$out/shots" ANDROID_SERIAL=emulator-5554
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # else avdmanager and emulator use different folders on GitHub
 
 firebase emulators:start --project rakta-bandhan-india --only auth,firestore,functions > "$out/server.log" 2>&1 &
 yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1
 sdkmanager "$image" emulator platform-tools > "$out/sdk.log" 2>&1 || { tail -5 "$out/sdk.log"; exit 1; }
 echo no | avdmanager create avd --force -n lab -k "$image" -d pixel_5 > /dev/null || exit 1
 
-booted() { for _ in $(seq 150); do [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return; sleep 2; done; echo "THE PHONE DID NOT START"; tail -20 "$out/emulator.log"; exit 1; }
+booted() { for _ in $(seq 150); do kill -0 "$phone_pid" 2>/dev/null || break; [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return; sleep 2; done; echo "THE PHONE DID NOT START"; tail -20 "$out/emulator.log"; exit 1; }
 phone() {
   adb emu kill > /dev/null 2>&1; for _ in $(seq 30); do adb devices | grep -q emulator-5554 || break; sleep 1; done; sleep 3
-  emulator -avd lab -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader_indirect > "$out/emulator.log" 2>&1 &
+  emulator -avd lab -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader > "$out/emulator.log" 2>&1 & phone_pid=$!
   booted; adb root > /dev/null; sleep 3; adb wait-for-device; adb shell locksettings clear --old 1234 > /dev/null 2>&1
   adb install -r lab/lab.apk | tail -1; adb logcat -G 16M
   # A stopped run leaves its "no internet" or its silent mode behind.
