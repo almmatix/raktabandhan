@@ -257,8 +257,9 @@ def mic():
 
 def on_phone():
     """The calls Android itself knows of. One left there keeps the phone in call mode and makes the next call ask "end your…?"."""
-    x = sh('dumpsys telecom'); i = x.find('mCalls:')
-    return re.findall(r'TC@\d+, (?:state=)?([A-Z_]+)', x[i:x.find('mCallAudioManager:', i)])  # Android 10 writes "[TC@3, ACTIVE"
+    return re.findall(r'TC@\d+, (?:state=)?([A-Z_]+)', phone_list())  # Android 10 writes "[TC@3, ACTIVE"
+def phone_list(): x = sh('dumpsys telecom'); i = x.find('mCalls:'); return x[i:x.find('mCallAudioManager:', i)]
+def ours_on_phone(): return re.findall(r'TC@\d+, (?:state=)?([A-Z_]+)[^\[]*?' + re.escape(PKG), phone_list())
 
 def refused(name, on=True):
     """The person has said no to this permission for good: the app can't even ask again. Or, [on] false, yes."""
@@ -571,20 +572,23 @@ def hang_up_from_notification():
 
 def task():
     """The app's place in the list of recent apps."""
-    x = next(l for l in sh('dumpsys activity activities').splitlines() if re.search(r'\* Task(Record)?\{.*' + re.escape(PKG), l))
-    return re.search(r'StackId=(\d+)' if sdk() < 30 else r'#(\d+)', x)[1]
+    x = [l for l in sh('dumpsys activity activities').splitlines() if re.search(r'\* Task(Record)?\{.*' + re.escape(PKG), l)]
+    return x and re.search(r'StackId=(\d+)' if sdk() < 30 else r'#(\d+)', x[0])[1]
 
 @check
 def swiped_away_while_talking():
     """Swiping the app away hangs up: the other person hears it end and no notification stays."""
-    opened(); c = dial(); tap('Accept', 10); both_talk(); key('APP_SWITCH')
-    pace = iter((150, 300, 600, 150, 300) + (0,) * 20)
+    opened(); c = dial(); tap('Accept', 10); both_talk()
+    ways = iter((150, 300, 'clear', 600, 'clear') + (0,) * 40)
     def away():  # a swipe is lost while the list still slides in, or when too quick for a slow phone
-        time.sleep(1.5); ms = next(pace)
-        if ms: sh(f'input swipe 540 1200 540 100 {ms}')
-        else: print('    removed by command, as the swipe does it:', sh(f'am stack remove {task()}'))
-        return not notes()
-    until(away, 25, 'the app to be swiped away'); until(lambda: phase(OTHER) == 'ended', 12, 'the other person to hear it end'); print('    other side:', state(OTHER)['end'], '| document', status(c))
+        if 'MainActivity' in top(): key('APP_SWITCH')
+        time.sleep(1.5); how = next(ways)
+        if how == 'clear': sh('input swipe 300 1200 950 1200 300'); time.sleep(1.5); sh('input tap 222 1158')  # "Clear all", left of the last app
+        elif how: sh(f'input swipe 540 1200 540 100 {how}')
+        elif x := task(): home(); time.sleep(1.5); print('    removed by command, as the swipe does it:', sh(f'am stack remove {x}'))  # home first: the open list holds on to the app
+        try: until(lambda: not notes(), 2.5, ''); print('    gone after:', how or 'the command'); return True
+        except AssertionError: return False
+    until(away, 60, 'the app to be swiped away'); until(lambda: phase(OTHER) == 'ended', 12, 'the other person to hear it end'); print('    other side:', state(OTHER)['end'], '| document', status(c))
     until(lambda: not notes(), 6, 'the notification to go'); home()
 
 @check
@@ -698,17 +702,26 @@ def normal_call_during():
         for again in range(4):
             adb('emu', 'gsm', 'call', '5551234'); time.sleep(3 + again); shot('sim_ringing')
             if sdk() > 29: key(5)
-            else: sh('input tap %d %d' % spot('sim_ringing', GREEN, 5000))  # "Answer": the call key goes past Android 10's own rule that the other call is held first
+            else: sh('input tap %d %d' % until(lambda: shot('sim_ringing') or spot('sim_ringing', GREEN, 5000), 15, 'the banner of the normal call'))  # "Answer": the call key goes past Android 10's own rule that the other call is held first
             try: return until(lambda: sorted(on_phone()) == ['ACTIVE', 'ON_HOLD'], 6, 'one call to be on and one on hold')
             except AssertionError:
-                if again == 3 or '5551234' in adb('emu', 'gsm', 'list'): adb('emu', 'gsm', 'cancel', '5551234'); raise  # else it rings through every check after this
+                if again == 3 or '5551234' in adb('emu', 'gsm', 'list'): raise
                 print('    the simulated network dropped the normal call as it was answered: once more'); until(lambda: on_phone() == ['ACTIVE'], 6, 'ours to go on')
-    for who in ('they', 'we'):
-        normal_call(); until(lambda: state(OTHER)['hold'] == 'true', 4, 'the other person to be told of the hold'); time.sleep(2); shot('sim_answered')
-        adb('emu', 'gsm', 'cancel', '5551234') if who == 'they' else key(6)
-        if who == 'we' and sdk() == 34: until(lambda: on_phone() == ['ON_HOLD'], 6, 'the other call to be over'); shot('sim_resume'); tap('Resume')  # the one version that neither gives it back nor tells us
-        until(lambda: on_phone() == ['ACTIVE'], 6, f'our call to be back after {who} hung up'); until(lambda: state(OTHER)['hold'] == 'false', 6, 'the other person to be told that it goes on')
-        until(lambda: mic() == 'live', 5, f'the microphone to be on again after {who} hung up'); both_talk(); shot(f'sim_after_{who}')
+    try:
+        for who in ('they', 'we'):
+            normal_call(); until(lambda: state(OTHER)['hold'] == 'true', 4, 'the other person to be told of the hold'); shot('sim_answered')
+            end = time.time() + 6  # the call plugin took ours back 2 seconds later, over the normal one
+            while time.time() < end: assert sorted(on_phone()) == ['ACTIVE', 'ON_HOLD'] and ours_on_phone() == ['ON_HOLD'], f'our call took over the normal one: {phone_list()[:600]}'; time.sleep(0.5)
+            adb('emu', 'gsm', 'cancel', '5551234') if who == 'they' else key(6)
+            until(lambda: len(on_phone()) == 1, 6, 'the other call to be over')
+            try: until(lambda: on_phone() == ['ACTIVE'], 5, f'our call to be back after {who} hung up')
+            except AssertionError:
+                if who == 'they': raise
+                shot('sim_resume'); tap('Resume'); print('    back by hand')  # Android 14 neither gives it back nor tells us, nor does any version that never showed the normal call
+                until(lambda: on_phone() == ['ACTIVE'], 6, 'our call to be back after "Resume"')
+            until(lambda: state(OTHER)['hold'] == 'false', 6, 'the other person to be told that it goes on')
+            until(lambda: mic() == 'live', 5, f'the microphone to be on again after {who} hung up'); both_talk(); shot(f'sim_after_{who}')
+    finally: adb('emu', 'gsm', 'cancel', '5551234')  # else it rings through every check after this
     tell(ME, 'hangup'); both_ended()
 
 @check

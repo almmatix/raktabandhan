@@ -16,6 +16,8 @@ import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.Vibrator
 import android.telecom.Connection
@@ -36,6 +38,8 @@ class MainActivity : FlutterActivity() {
     private var tone: ToneGenerator? = null
     private var toneName: String? = null
     private var earLock: PowerManager.WakeLock? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var normalCallSeen = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Android closed the app to save memory and restores it with the intent
@@ -83,6 +87,7 @@ class MainActivity : FlutterActivity() {
         setTone(null)
         setNear(false)
         setVibrating(false)
+        main.removeCallbacks(holdWatch)
         super.onDestroy()
     }
 
@@ -174,13 +179,44 @@ class MainActivity : FlutterActivity() {
     /**
      * When a normal phone call ends, Telecom takes ours off hold, but if the
      * other person hung up only when ours can't be held by hand: so it says
-     * that for as long as it is on hold. (The call plugin, 3.1.6, waits for
-     * Android to leave its phone-call sound mode instead, but up to Android 12
-     * that stays on until our call is back.)
+     * that for as long as it is on hold.
      */
-    private fun letTelecomResume() = getDataActiveCalls(this).mapNotNull { CallkitConnection.find(it.id) }.forEach {
-        val byHand = Connection.CAPABILITY_SUPPORT_HOLD
-        it.connectionCapabilities = it.connectionCapabilities.run { if (it.state == Connection.STATE_HOLDING) and(byHand.inv()) else or(byHand) }
+    private fun letTelecomResume() {
+        ourCalls().forEach {
+            val byHand = Connection.CAPABILITY_SUPPORT_HOLD
+            it.connectionCapabilities = it.connectionCapabilities.run { if (it.state == Connection.STATE_HOLDING) and(byHand.inv()) else or(byHand) }
+        }
+        main.removeCallbacks(holdWatch)
+        holdWatch.run()
+    }
+
+    private fun ourCalls() = getDataActiveCalls(this).mapNotNull { CallkitConnection.find(it.id) }
+
+    /**
+     * From Android 15 Telecom leaves ours on hold when this person hung up the
+     * normal call: then it comes back once the phone's "in a normal call" sound
+     * mode, seen before, is gone. The call plugin (3.1.6) does that too, but
+     * also when Android never set that mode: two seconds after the person
+     * answered, it put their normal call on hold. So its own watch is stopped;
+     * without the mode there is the Resume button.
+     */
+    private val holdWatch = object : Runnable {
+        override fun run() {
+            val held = ourCalls().filter { it.state == Connection.STATE_HOLDING }
+            if (held.isEmpty()) {
+                normalCallSeen = false
+                return
+            }
+            held.forEach {
+                runCatching { CallkitConnection::class.java.getDeclaredMethod("stopResumeWatcher").apply { isAccessible = true }.invoke(it) }
+            }
+            when (getSystemService(AudioManager::class.java).mode) {
+                AudioManager.MODE_IN_CALL -> normalCallSeen = true
+                AudioManager.MODE_RINGTONE -> Unit // the next one rings
+                else -> if (normalCallSeen) held.forEach { it.onUnhold() }
+            }
+            main.postDelayed(this, 500)
+        }
     }
 
     /** Screen off while the phone is at the ear, as in a normal call. */
