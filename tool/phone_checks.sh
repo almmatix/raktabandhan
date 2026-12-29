@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Starts the local Firebase emulators and a simulated Pixel 5 on a Linux machine, then runs checks on it. Used by .github/workflows/phone-checks.yml.
 #   bash tool/phone_checks.sh <android api> <call_states_test | app_states_test | journey_test> <check>...
-# Needs lab/lab.apk and lab/web, or lab/journeys (built there). What doesn't pass runs once more on a freshly started phone, and the summary says so.
+# Needs lab/lab.apk and lab/web, or lab/journeys (built there). A check that fails gets one more try on a freshly started phone, and the summary says so.
+# The simulated phone sometimes freezes whole (it stops answering adb): then it is started again and goes on with what is left. That says nothing about
+# the app and doesn't count as a try. EMULATOR_GPU: how it draws (swiftshader, swangle, lavapipe). EMULATOR_FLAGS: more flags for it.
 set -u
 api=$1 script=$2; shift 2
 sdk="${ANDROID_HOME:?}"; image="system-images;android-$api;google_apis;x86_64"; out=build/phone_checks; mkdir -p "$out"
@@ -14,26 +16,50 @@ yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1
 sdkmanager "$image" emulator platform-tools > "$out/sdk.log" 2>&1 || { tail -5 "$out/sdk.log"; exit 1; }
 echo no | avdmanager create avd --force -n lab -k "$image" -d pixel_5 > /dev/null || exit 1
 
-booted() { for _ in $(seq 150); do kill -0 "$phone_pid" 2>/dev/null || break; [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && return; sleep 2; done; echo "THE PHONE DID NOT START"; tail -20 "$out/emulator.log"; exit 1; }
-phone() {
-  adb emu kill > /dev/null 2>&1; for _ in $(seq 30); do adb devices | grep -q emulator-5554 || break; sleep 1; done; sleep 3
-  emulator -avd lab -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu swiftshader > "$out/emulator.log" 2>&1 & phone_pid=$!
-  booted; adb root > /dev/null; sleep 3; adb wait-for-device; adb shell locksettings clear --old 1234 > /dev/null 2>&1
-  [ ! -f lab/lab.apk ] || adb install -r lab/lab.apk | tail -1; adb logcat -G 16M
-  # A stopped run leaves its "no internet" or its silent mode behind.
-  adb shell "svc wifi enable; svc data enable; cmd audio set-ringer-mode NORMAL; settings put global auto_time 1; appops set com.raktabandhan.app USE_FULL_SCREEN_INTENT allow; svc power stayon true; input keyevent 224; wm dismiss-keyguard" > /dev/null 2>&1
-  sleep "$1"; echo "phone on, Android $(adb shell getprop ro.build.version.release)"
+# Every word to the phone has a time limit: a frozen one never answers.
+to() { local secs=$1; shift; timeout -k 5 "$secs" adb "$@"; }
+qemu() { pgrep -f 'qemu-system.*lab' | head -1; }
+phone_off() {
+  to 10 emu kill > /dev/null 2>&1; for _ in $(seq 20); do [ -n "$(qemu)" ] || break; sleep 1; done
+  pkill -9 -f 'qemu-system.*lab'; to 10 kill-server > /dev/null 2>&1; rm -rf "${ANDROID_AVD_HOME:?}"/lab.avd/*.lock; sleep 2
 }
-run() { python3 "tool/$script.py" "$@" 2>&1 | grep --line-buffered -v "Broken pipe" | tee -a "$out/results.txt"; round=$((round + 1)); adb logcat -d -v time > "$out/logcat_$round.txt"; }
-missing() { for c in "$@"; do grep -qE "^PASS +$c \(" "$out/results.txt" || echo -n "$c "; done; }
+phone_on() {  # <seconds to settle>
+  phone_off
+  # shellcheck disable=SC2086
+  { emulator -avd lab -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 -gpu "${EMULATOR_GPU:-swiftshader}" ${EMULATOR_FLAGS:-}; echo "THE SIMULATED PHONE ENDED, code $?"; } > "$out/emulator_$round.log" 2>&1 &
+  for _ in $(seq 100); do [ "$(to 10 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+  [ "$(to 10 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "THE PHONE DID NOT START"; tail -20 "$out/emulator_$round.log"; return 1; }
+  to 30 root > /dev/null; sleep 3; to 60 wait-for-device; to 30 shell locksettings clear --old 1234 > /dev/null 2>&1
+  [ ! -f lab/lab.apk ] || to 180 install -r lab/lab.apk | tail -1; to 20 logcat -G 16M
+  # A stopped run leaves its "no internet" or its silent mode behind.
+  to 60 shell "svc wifi enable; svc data enable; cmd audio set-ringer-mode NORMAL; settings put global auto_time 1; appops set com.raktabandhan.app USE_FULL_SCREEN_INTENT allow; svc power stayon true; input keyevent 224; wm dismiss-keyguard" > /dev/null 2>&1
+  sleep "$1"; echo "phone on, Android $(to 20 shell getprop ro.build.version.release)"
+}
+# Once: what the simulated phone itself was doing when it froze.
+why_frozen() {
+  [ ! -f "$out/frozen.txt" ] || return
+  { date; free -m; uptime; tail -3 "$out/emulator_$round.log"; sudo dmesg | tail -15; p=$(qemu)
+    if [ -z "$p" ]; then echo "its program is gone"; else top -H -b -n1 -p "$p" | head -40; command -v gdb > /dev/null || sudo apt-get install -qy gdb > /dev/null; sudo timeout 90 gdb -p "$p" -batch -ex 'thread apply all bt 22'; fi; } > "$out/frozen.txt" 2>&1
+}
+passed() { grep -qE "^PASS +$1 \(" "$out/results.txt"; }
+fails() { grep -cE "^FAIL +$1 \(" "$out/results.txt"; }
+left() { for c in "$@"; do passed "$c" || [ "$(fails "$c")" -ge 2 ] || echo -n "$c "; done; }
 
-round=0; : > "$out/results.txt"
+: > "$out/results.txt"; round=0 frozen=0
 for _ in $(seq 120); do grep -q "All emulators ready" "$out/server.log" && break; sleep 2; done
 grep -q "All emulators ready" "$out/server.log" || { echo "THE TEST SERVER DID NOT START"; tail -30 "$out/server.log"; exit 1; }
-phone 60  # a new phone is busy with itself at first
-echo "the live server from this phone: $(adb shell ping -c1 -W2 firestore.googleapis.com 2>&1 | head -1)"
-run "$@"; again=$(missing "$@")
-[ -z "$again" ] || { echo "AGAIN, on a fresh start: $again"; for f in "$out"/shots/FAIL_*; do [ -f "$f" ] && mv "$f" "${f/FAIL_/first_FAIL_}"; done; phone 60; run $again; }
-left=$(missing "$@"); broke=$(grep -ahE "ANR in com.raktabandhan.app|Process: com.raktabandhan.app" "$out"/logcat_*.txt | sort | uniq -c)
-{ echo "### Android API $api, $script: $(($# - $(wc -w <<< "$left"))) of $# passed"; [ -z "$again" ] || echo "- Needed a second try: $again"; [ -z "$left" ] || echo "- **Not passed: $left**"; [ -z "$broke" ] || echo "- **The app crashed or froze:** $broke"; } | tee -a "$out/summary.md" "${GITHUB_STEP_SUMMARY:-/dev/null}"
-[ -z "$left$broke" ]
+while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt 9 ] && [ $SECONDS -lt 4500 ]; do
+  round=$((round + 1)); [ $round = 1 ] || { echo "ROUND $round, on a fresh start: $todo"; for f in "$out"/shots/FAIL_*; do [ -f "$f" ] && mv "$f" "${f/FAIL_/try$((round - 1))_FAIL_}"; done; }
+  phone_on 60 || continue  # a new phone is busy with itself at first
+  [ $round != 1 ] || echo "the live server from this phone: $(to 10 shell ping -c1 -W2 firestore.googleapis.com 2>&1 | head -1)"
+  adb logcat -v time '*:I' > "$out/logcat_$round.txt" 2>&1 & log=$!  # as it goes: a frozen phone can't be asked afterwards
+  # shellcheck disable=SC2086
+  timeout -k 10 $((5400 - SECONDS)) python3 "tool/$script.py" $todo 2>&1 | grep --line-buffered -v "Broken pipe" | tee "$out/round.txt" | tee -a "$out/results.txt"
+  [ "$(to 15 shell echo alive 2>/dev/null | tr -d '\r')" = alive ] && ! grep -q "^FROZE" "$out/round.txt" || { frozen=$((frozen + 1)); echo "THE SIMULATED PHONE FROZE"; why_frozen; }
+  kill $log 2>/dev/null
+done
+missing=$(for c in "$@"; do passed "$c" || echo -n "$c "; done); again=$(for c in "$@"; do [ "$(fails "$c")" = 0 ] || echo -n "$c "; done)
+broke=$(grep -ahE "ANR in com.raktabandhan.app|Process: com.raktabandhan.app" "$out"/logcat_*.txt | sort | uniq -c)
+{ echo "### Android API $api, $script: $(($# - $(wc -w <<< "$missing"))) of $# passed"; [ -z "$again" ] || echo "- Failed at least once: $again"; [ -z "$missing" ] || echo "- **Not passed: $missing**"
+  [ $frozen = 0 ] || echo "- The simulated phone froze $frozen times and was started again"; [ -z "$broke" ] || echo "- **The app crashed or froze:** $broke"; } | tee -a "$out/summary.md" "${GITHUB_STEP_SUMMARY:-/dev/null}"
+[ -z "$missing$broke" ]

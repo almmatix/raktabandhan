@@ -134,6 +134,7 @@ jobs:
       - run: bash tool/phone_checks.sh ${{ matrix.android }} ${{ matrix.group.script }} ${{ matrix.group.checks }}
         env:
           FUNCTIONS_DISCOVERY_TIMEOUT: '120'
+          EMULATOR_GPU: ${{ matrix.group.gpu }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:

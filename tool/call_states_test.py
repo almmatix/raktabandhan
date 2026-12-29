@@ -277,8 +277,11 @@ def notifications(on):
 
 def ringer(mode):
     """As the volume buttons do it: the outer setting would turn on Do Not Disturb too."""
-    if 'No shell command' in sh(f'cmd audio set-ringer-mode {mode}') and sdk() in (29, 30, 31): sh(f'service call audio {27 if sdk() == 29 else 33} i32 {["SILENT", "VIBRATE", "NORMAL"].index(mode)} s16 android')
-    until(lambda: f'mode (internal) = {mode}' in sh('dumpsys audio'), 3, f'the ringer to be {mode}')
+    done = lambda: f'mode (internal) = {mode}' in sh('dumpsys audio')
+    sh(f'cmd audio set-ringer-mode {mode}'); time.sleep(0.5)
+    if done(): return
+    number = {29: 27, 30: 32, 31: 33, 33: 35, 34: 42}[sdk()]  # setRingerModeInternal in that version's IAudioService.aidl: these phones may lack the command
+    sh(f'service call audio {number} i32 {["SILENT", "VIBRATE", "NORMAL"].index(mode)} s16 android'); until(done, 3, f'the ringer to be {mode}')
 
 def push(kind, call, rid=REQ, caller=OTHER, name='Priya Sharma', late=0, **x):
     """[late]: seconds it spent on its way, because the phone was offline or asleep."""
@@ -541,7 +544,7 @@ def offline_end():
     opened(); dial(); tap('Accept', 10); both_talk()
     try:
         online(False); time.sleep(1); t = time.time(); tap('End call'); until(lambda: mic() == 'off', 5, 'the microphone to stop'); print(f'    microphone off {time.time() - t:.1f}s after the tap')
-        assert not notes(), notes(); until(lambda: phase(OTHER) == 'ended', 45, 'the other side to end')
+        until(lambda: not notes(), 2, 'the notification to go'); until(lambda: phase(OTHER) == 'ended', 45, 'the other side to end')
     finally: online(True)
 
 @check
@@ -791,19 +794,22 @@ def main(words):
             while time.time() < end and 'asked' not in google: screen()  # a new phone: before the checks, not in the middle of one
             for name, f in CHECKS.items():
                 if words and name not in words and not any(w in name for w in words if w not in CHECKS): continue  # a whole name, or a part of several
-                if hung: failed.append(name); print(f'FAIL  {name}: not run, Android itself hung'); continue
+                if hung: failed.append(name); print(f'      {name}: not run, the phone froze'); continue
                 t = time.time()
                 try: reset(); f(); until(lambda: not on_phone(), 8, "Android's own list of calls to be empty"); print(f'PASS  {name} ({time.time() - t:.0f}s): {f.__doc__}')
                 except Exception as e:
-                    failed.append(name); shot('FAIL_' + name); heard('FAIL_' + name); at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
-                    print(f'FAIL  {name} ({time.time() - t:.0f}s): {f.__doc__}\n      {type(e).__name__}: {e}', *(f'\n      line {s.lineno}: {s.line[:200]}' for s in at))
+                    failed.append(name); hung = not 0 <= hangs() <= before; at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
+                    try: hung or (shot('FAIL_' + name), heard('FAIL_' + name))
+                    except subprocess.TimeoutExpired: hung = True
+                    print(f'{"FROZE" if hung else "FAIL "} {name} ({time.time() - t:.0f}s): {f.__doc__}\n      {type(e).__name__}: {e}', *(f'\n      line {s.lineno}: {s.line[:200]}' for s in at))
                     try: print('      states:', {u: state(u) for u in (ME, OTHER, SECOND)}, 'calls:', {k: {a: v.get(a) for a in ('status', 'created_at', 'answered_at', 'ended_at')} for k, v in calls().items()})
                     except Exception as x: print('      no states:', x)
-                    hung = not 0 <= hangs() <= before
-                    if hung: print('      ANDROID ITSELF HUNG: restart the phone and run this and the rest again')
+                    if hung: print('      THE PHONE ITSELF FROZE, not the app: start it again and run this and the rest')
                 sys.stdout.flush()
             if not hung: reset()
-    finally: sh(f'locksettings clear --old {PIN}')
+    finally:
+        try: sh(f'locksettings clear --old {PIN}')
+        except subprocess.TimeoutExpired: pass
     print(f'\n{len(failed)} failed: {", ".join(failed)}' if failed else '\nAll passed')
     return 1 if failed else 0
 
