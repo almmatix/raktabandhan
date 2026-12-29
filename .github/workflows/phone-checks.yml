@@ -26,7 +26,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: lab
-          key: lab-${{ hashFiles('lib/**', 'android/**', 'web/**', 'assets/**', 'integration_test/call_lab.dart', 'pubspec.*', '.github/workflows/phone-checks.yml') }}
+          key: lab-${{ hashFiles('lib/**', 'android/**', 'web/**', 'assets/**', 'integration_test/call_lab.dart', 'pubspec.*') }}-1  # one higher when the build step below changes
       - if: steps.built.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
         with:
@@ -68,7 +68,7 @@ jobs:
     timeout-minutes: 100
     strategy:
       fail-fast: false
-      max-parallel: 15
+      max-parallel: 18  # of the 20 this organisation gets, so other checks aren't held up
       matrix: ${{ fromJSON(needs.build.outputs.plan) }}
     steps:
       - uses: actions/checkout@v4
@@ -88,11 +88,13 @@ jobs:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-          sudo apt-get update -q && sudo apt-get install -qy libpulse0 libgl1
-          pip install --break-system-packages pillow
-          npm install --global firebase-tools@15
-          cd functions && npm ci && npm run build
-          printf 'SMTP_URL=emulator-no-mail\nREVIEW_CODE=246810\n' > .secret.local
+          printf 'SMTP_URL=emulator-no-mail\nREVIEW_CODE=246810\n' > functions/.secret.local
+          # Four that don't need each other, at the same time.
+          (sudo apt-get update -q && sudo apt-get install -qy libpulse0 libgl1) & a=$!
+          pip install --break-system-packages pillow & b=$!
+          npm install --global firebase-tools@15 & c=$!
+          (cd functions && npm ci && npm run build) & d=$!
+          for p in $a $b $c $d; do wait $p || exit 1; done
       # The second lock: this machine can't reach the live server at all.
       - run: echo '0.0.0.0 firestore.googleapis.com identitytoolkit.googleapis.com securetoken.googleapis.com firebasestorage.googleapis.com us-central1-rakta-bandhan-india.cloudfunctions.net asia-south1-rakta-bandhan-india.cloudfunctions.net rakta-bandhan-edge.raktabandhan.workers.dev' | sudo tee -a /etc/hosts
       - run: bash tool/phone_checks.sh ${{ matrix.android }} ${{ matrix.group.script }} ${{ matrix.group.checks }}
