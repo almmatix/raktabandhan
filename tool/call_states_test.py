@@ -151,9 +151,16 @@ def unlock():
         sh('wm dismiss-keyguard'); time.sleep(1); sh(f'input text {PIN}'); time.sleep(0.4); key(66)  # works with a call on top of the lock, too
         until(lambda: not locked(), 5, 'the phone to unlock')
 
+google = {'answer': True}  # False while a check is about that question itself
+
 def screen():
     """Every text on the screen, all windows, with the middle of its box. The first place to type is '(input)': Android doesn't tell its hint."""
     x = sh('rm -f /sdcard/u.xml; uiautomator dump --windows /sdcard/u.xml >/dev/null; cat /sdcard/u.xml')
+    if re.search(r'System UI isn.{1,6}t responding', x):  # Android's own status bar on a slow machine, over whatever is open. Our app's own freeze stays on the screen and fails the check
+        w = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); print("    Android's status bar froze: tapped Wait")
+        if w: a, b, c, d = map(int, w.groups()); sh(f'input tap {(a + c) // 2} {(b + d) // 2}'); time.sleep(1); x = sh('uiautomator dump --windows /sdcard/u.xml >/dev/null; cat /sdcard/u.xml')
+    if google['answer'] and 'Location Accuracy' in x and (w := re.search(r'text="Turn on"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)):  # Google asks once on a new phone, over whatever is open
+        a, b, c, d = map(int, w.groups()); sh(f'input tap {(a + c) // 2} {(b + d) // 2}'); print("    Google's question about location accuracy: Turn on"); google['asked'] = True; time.sleep(2); x = sh('uiautomator dump --windows /sdcard/u.xml >/dev/null; cat /sdcard/u.xml')
     out = {}
     for n in re.findall(r'<node [^>]*>', x):
         a = dict(re.findall(r'([\w-]+)="([^"]*)"', n))
@@ -250,22 +257,22 @@ def refused(name, on=True):
     """The person has said no to this permission for good: the app can't even ask again. Or, [on] false, yes."""
     p = f'{PKG} android.permission.{name}'
     if on: sh(f'pm revoke {p}')
-    if 'Unknown command' in sh(f'pm {"set" if on else "clear"}-permission-flags {p} user-fixed') and sdk() in (30, 31):  # no such command there; 2 is user-fixed
-        sh('service call permissionmgr ' + (f'9 s16 android.permission.{name} s16 {PKG}' if sdk() == 30 else f'8 s16 {PKG} s16 android.permission.{name}') + f' i32 2 i32 {2 * on} i32 0 i32 0')
+    if 'Unknown command' in sh(f'pm {"set" if on else "clear"}-permission-flags {p} user-fixed') and sdk() in (29, 30, 31):  # no such command there; 2 is user-fixed
+        sh(f'service call {"package" if sdk() == 29 else "permissionmgr"} ' + (f'{27 if sdk() == 29 else 9} s16 android.permission.{name} s16 {PKG}' if sdk() < 31 else f'8 s16 {PKG} s16 android.permission.{name}') + f' i32 2 i32 {2 * on} i32 0 i32 0')
     if not on: sh(f'pm grant {p}')
     now = re.search(rf'{name}: granted=(\w+)(.*)', sh(f'dumpsys package {PKG}')); assert (now[1], 'USER_FIXED' in now[2]) == (('false', True) if on else ('true', False)), f'{name} could not be set: {now[0]}'
 
 def notifications(on):
     """All of this app's notifications, in the phone's settings: before Android 13 they are no permission."""
     if sdk() >= 33: return refused('POST_NOTIFICATIONS', not on)
-    sh(f'am start -a android.settings.APP_NOTIFICATION_SETTINGS --es android.provider.extra.APP_PACKAGE {PKG}'); _, y = find('All Rakta Bandhan notifications', 12)
+    sh(f'am start -a android.settings.APP_NOTIFICATION_SETTINGS --es android.provider.extra.APP_PACKAGE {PKG}'); _, y = find('All Rakta Bandhan notifications' if sdk() > 29 else 'Show notifications', 12)
     def is_on(): return re.search(r'class="android.widget.Switch"[^>]*checked="(\w+)"', sh('uiautomator dump /sdcard/u.xml >/dev/null; cat /sdcard/u.xml'))[1] == 'true'  # the first switch
     if is_on() != on: sh(f'input tap {int(re.findall(r"(\d+)x", sh("wm size"))[-1]) - 110} {y}')
     until(lambda: is_on() == on, 6, 'the switch to move'); home()
 
 def ringer(mode):
     """As the volume buttons do it: the outer setting would turn on Do Not Disturb too."""
-    if 'No shell command' in sh(f'cmd audio set-ringer-mode {mode}') and sdk() in (30, 31): sh(f'service call audio 33 i32 {["SILENT", "VIBRATE", "NORMAL"].index(mode)} s16 android')
+    if 'No shell command' in sh(f'cmd audio set-ringer-mode {mode}') and sdk() in (29, 30, 31): sh(f'service call audio {27 if sdk() == 29 else 33} i32 {["SILENT", "VIBRATE", "NORMAL"].index(mode)} s16 android')
     until(lambda: f'mode (internal) = {mode}' in sh('dumpsys audio'), 3, f'the ringer to be {mode}')
 
 def push(kind, call, rid=REQ, caller=OTHER, name='Priya Sharma', late=0, **x):
@@ -756,6 +763,7 @@ def reset():
     """Whatever the last check left: calls, ringing, a locked or offline phone."""
     if state(OTHER).get('live') == 'true': tell(OTHER, 'hangup')
     if on_phone(): sh(f'kill -9 {pid()}'); time.sleep(2)  # force-stopped with a call on, the app can't reach Android's call list again before a restart
+    if 'com.google.android.gms/' in top(): key('BACK'); time.sleep(1)  # its question stays on top of the closed app, and opening the app only brings that back
     sh(f'am force-stop {PKG}; cmd statusbar collapse'); online(True); unlock(); seed()
 
 def hangs():
@@ -774,7 +782,8 @@ def main(words):
     seed(); serve(); failed = []; before = hangs(); hung = False
     try:
         with browser():
-            opened(OTHER)
+            opened(OTHER); opened(); end = time.time() + 15
+            while time.time() < end and 'asked' not in google: screen()  # a new phone: before the checks, not in the middle of one
             for name, f in CHECKS.items():
                 if words and name not in words and not any(w in name for w in words if w not in CHECKS): continue  # a whole name, or a part of several
                 if hung: failed.append(name); print(f'FAIL  {name}: not run, Android itself hung'); continue
@@ -783,6 +792,8 @@ def main(words):
                 except Exception as e:
                     failed.append(name); shot('FAIL_' + name); at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
                     print(f'FAIL  {name} ({time.time() - t:.0f}s): {f.__doc__}\n      {type(e).__name__}: {e}', *(f'\n      line {s.lineno}: {s.line[:200]}' for s in at))
+                    try: print('      states:', {u: state(u) for u in (ME, OTHER, SECOND)}, 'calls:', {k: {a: v.get(a) for a in ('status', 'created_at', 'answered_at', 'ended_at')} for k, v in calls().items()})
+                    except Exception as x: print('      no states:', x)
                     hung = not 0 <= hangs() <= before
                     if hung: print('      ANDROID ITSELF HUNG: restart the phone and run this and the rest again')
                 sys.stdout.flush()

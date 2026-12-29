@@ -24,7 +24,7 @@ phone() {
   adb shell "svc wifi enable; svc data enable; cmd audio set-ringer-mode NORMAL; settings put global auto_time 1; appops set com.raktabandhan.app USE_FULL_SCREEN_INTENT allow; svc power stayon true; input keyevent 224; wm dismiss-keyguard" > /dev/null 2>&1
   sleep "$1"; echo "phone on, Android $(adb shell getprop ro.build.version.release)"
 }
-run() { python3 "tool/$script.py" "$@" 2>&1 | grep --line-buffered -v "Broken pipe" | tee -a "$out/results.txt"; adb logcat -d -v time > "$out/logcat_$((++round)).txt"; }
+run() { python3 "tool/$script.py" "$@" 2>&1 | grep --line-buffered -v "Broken pipe" | tee -a "$out/results.txt"; round=$((round + 1)); adb logcat -d -v time > "$out/logcat_$round.txt"; }
 missing() { for c in "$@"; do grep -qE "^PASS +$c \(" "$out/results.txt" || echo -n "$c "; done; }
 
 round=0; : > "$out/results.txt"
@@ -33,7 +33,7 @@ grep -q "All emulators ready" "$out/server.log" || { echo "THE TEST SERVER DID N
 phone 60  # a new phone is busy with itself at first
 echo "the live server from this phone: $(adb shell ping -c1 -W2 firestore.googleapis.com 2>&1 | head -1)"
 run "$@"; again=$(missing "$@")
-[ -z "$again" ] || { echo "AGAIN, on a fresh start: $again"; phone 20; run $again; }
-left=$(missing "$@")
-{ echo "### Android API $api, $script: $(($# - $(wc -w <<< "$left"))) of $# passed"; [ -z "$again" ] || echo "- Needed a second try: $again"; [ -z "$left" ] || echo "- **Not passed: $left**"; } | tee -a "$out/summary.md" "${GITHUB_STEP_SUMMARY:-/dev/null}"
-[ -z "$left" ]
+[ -z "$again" ] || { echo "AGAIN, on a fresh start: $again"; for f in "$out"/shots/FAIL_*.png; do [ -f "$f" ] && mv "$f" "${f/FAIL_/first_FAIL_}"; done; phone 60; run $again; }
+left=$(missing "$@"); broke=$(grep -ahE "ANR in com.raktabandhan.app|Process: com.raktabandhan.app" "$out"/logcat_*.txt | sort | uniq -c)
+{ echo "### Android API $api, $script: $(($# - $(wc -w <<< "$left"))) of $# passed"; [ -z "$again" ] || echo "- Needed a second try: $again"; [ -z "$left" ] || echo "- **Not passed: $left**"; [ -z "$broke" ] || echo "- **The app crashed or froze:** $broke"; } | tee -a "$out/summary.md" "${GITHUB_STEP_SUMMARY:-/dev/null}"
+[ -z "$left$broke" ]
