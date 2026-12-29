@@ -535,15 +535,17 @@ class _ChatScreenState extends State<ChatScreen> {
         ? const ['Please come to the blood bank counter', 'How long will you take?', 'I’ll meet you at the entrance', 'Thank you so much']
         : const ['I’m on my way', 'Which blood bank should I go to?', 'Reached the hospital', 'Running 10 min late'];
     return SizedBox(
-      height: 44,
+      height: 48,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         itemCount: replies.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, i) => Pressable(
           onTap: _sending ? null : () => _send(replies[i]),
+          // Drawn at 36, easy to hit at 48.
           child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 6),
             padding: const EdgeInsets.symmetric(horizontal: 13),
             alignment: Alignment.center,
             decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.warmBorder), borderRadius: BorderRadius.circular(999)),
@@ -587,7 +589,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   isDense: true,
-                  contentPadding: EdgeInsets.symmetric(vertical: 12),
+                  contentPadding: EdgeInsets.symmetric(vertical: 14), // 48 high
                 ),
                 onSubmitted: (_) => _send(),
               ),

@@ -418,7 +418,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             leading,
             const SizedBox(width: 5),
-            Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
+            Flexible(child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg))),
           ],
         ),
       );
@@ -456,7 +456,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           if (saving) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8)),
           // Locked off during the 90-day rest period.
-          RbSwitch(value: isAvailable, onChanged: resting || saving ? null : (v) => _setAvailability(v, healthDeclared: healthDeclared)),
+          RbSwitch(label: 'Available to donate', value: isAvailable, onChanged: resting || saving ? null : (v) => _setAvailability(v, healthDeclared: healthDeclared)),
         ],
       ),
     );

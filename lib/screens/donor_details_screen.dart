@@ -157,18 +157,21 @@ class _DonorDetailsScreenState extends State<DonorDetailsScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  _statTile(
-                    BloodGroupDroplet(label: widget.bloodGroup, size: 34, fontSize: 11.5, serif: true),
-                    'Blood group',
-                  ),
-                  const SizedBox(width: 10),
-                  _statTile(
-                    Text(km == null ? '—' : (km < 10 ? km.toStringAsFixed(1) : '${km.round()}'), style: AppTextStyles.display(fontSize: 24, color: AppColors.ink, height: 1.2)),
-                    km == null ? 'Distance unknown' : 'km away',
-                  ),
-                ],
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _statTile(
+                      BloodGroupDroplet(label: widget.bloodGroup, size: 34, fontSize: 11.5, serif: true),
+                      'Blood group',
+                    ),
+                    const SizedBox(width: 10),
+                    _statTile(
+                      Text(km == null ? '—' : (km < 10 ? km.toStringAsFixed(1) : '${km.round()}'), style: AppTextStyles.display(fontSize: 24, color: AppColors.ink, height: 1.2)),
+                      km == null ? 'Distance unknown' : 'km away',
+                    ),
+                  ],
+                ),
               ),
               const RbSectionLabel('About this donor'),
               RbListGroup(
@@ -216,8 +219,8 @@ class _DonorDetailsScreenState extends State<DonorDetailsScreen> {
   Widget _statTile(Widget value, String label) {
     return Expanded(
       child: Container(
-        height: 92,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        constraints: const BoxConstraints(minHeight: 92),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.warmBorder), borderRadius: BorderRadius.circular(AppTheme.controlRadius)),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,

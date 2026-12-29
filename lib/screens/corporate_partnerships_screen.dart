@@ -62,20 +62,12 @@ class CorporatePartnershipsScreen extends StatelessWidget {
                       style: AppTextStyles.display(fontSize: 16, color: const Color(0xFF3D2523), height: 1.6),
                     ),
                     const SizedBox(height: 24),
-                    GridView.count(
-                      crossAxisCount: 2,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 1.5,
-                      children: [
-                        _sponsorCard(RbGlyph.droplet, AppColors.red100, AppColors.brandRed, 'Sponsor a donation drive'),
-                        _sponsorCard(RbGlyph.plus, AppColors.goldTint, AppColors.goldDeep, 'Sponsor a health initiative'),
-                        _sponsorCard(RbGlyph.certificate, AppColors.orangeTint, AppColors.orangeDeep, 'Sponsor donor recognition'),
-                        _sponsorCard(RbGlyph.community, AppColors.successBg, AppColors.successText, 'Corporate volunteering'),
-                      ],
-                    ),
+                    _sponsorCards(context, [
+                      _sponsorCard(RbGlyph.droplet, AppColors.red100, AppColors.brandRed, 'Sponsor a donation drive'),
+                      _sponsorCard(RbGlyph.plus, AppColors.goldTint, AppColors.goldDeep, 'Sponsor a health initiative'),
+                      _sponsorCard(RbGlyph.certificate, AppColors.orangeTint, AppColors.orangeDeep, 'Sponsor donor recognition'),
+                      _sponsorCard(RbGlyph.community, AppColors.successBg, AppColors.successText, 'Corporate volunteering'),
+                    ]),
                     const SizedBox(height: 18),
                     Container(
                       width: double.infinity,
@@ -93,24 +85,7 @@ class CorporatePartnershipsScreen extends StatelessWidget {
                             'Camp materials, the initiative card in What\'s New, donor certificates and recognition moments. Never over a blood request, and never inside an emergency flow.',
                             style: TextStyle(fontSize: 13.5, height: 1.6, color: Color(0xD9FBEDE6)),
                           ),
-                          const SizedBox(height: 14),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(border: Border.all(color: const Color(0x66E0A030)), borderRadius: BorderRadius.circular(12)),
-                            alignment: Alignment.center,
-                            child: const Text('Sponsor lockup slot · sizes defined in the system', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: Color(0x99FBEDE6))),
-                          ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                      decoration: BoxDecoration(color: AppColors.goldTint, border: const Border(left: BorderSide(color: AppColors.gold, width: 3)), borderRadius: const BorderRadius.horizontal(right: Radius.circular(12))),
-                      child: const Text(
-                        'No real sponsor, tier, price or benefit has been invented — commercial terms and real partner details are yours to define and supply.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.goldDeepest, height: 1.5),
                       ),
                     ),
                     const SizedBox(height: 22),
@@ -125,6 +100,30 @@ class CorporatePartnershipsScreen extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  /// Two in a row, as tall as their words need. Below each other with very
+  /// large text, where a long word doesn't fit in half a small phone.
+  Widget _sponsorCards(BuildContext context, List<Widget> cards) {
+    final inRow = MediaQuery.textScalerOf(context).scale(10) > 13 ? 1 : 2;
+    return Column(
+      children: [
+        for (var i = 0; i < cards.length; i += inRow) ...[
+          if (i > 0) const SizedBox(height: 10),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var j = i; j < i + inRow; j++) ...[
+                  if (j > i) const SizedBox(width: 10),
+                  Expanded(child: cards[j]),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 

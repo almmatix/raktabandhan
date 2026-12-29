@@ -23,8 +23,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   void initState() {
     super.initState();
-    // Opening the feed clears the bell's dot (AppHeader).
-    NotificationsSeen.markSeen();
+    // Opening the feed clears the bell's dot (AppHeader), which can't change
+    // while this page is still being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) => NotificationsSeen.markSeen());
   }
 
   @override

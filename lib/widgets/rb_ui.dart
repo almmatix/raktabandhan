@@ -348,7 +348,8 @@ class RbRow extends StatelessWidget {
     final (bg, fg) = RbChip.colors(destructive ? RbTone.red : tone);
     return InkWell(
       onTap: onTap,
-      child: Padding(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48), // a full finger high
         padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
         child: Row(
           children: [
@@ -388,16 +389,24 @@ class RbRow extends StatelessWidget {
 class RbSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
-  const RbSwitch({super.key, required this.value, this.onChanged});
+
+  /// Its spoken name. Not needed inside an [RbRow], which says its title.
+  final String? label;
+  const RbSwitch({super.key, required this.value, this.onChanged, this.label});
 
   @override
-  Widget build(BuildContext context) => Switch(
-        value: value,
-        activeThumbColor: Colors.white,
-        activeTrackColor: AppColors.brandRed,
-        inactiveThumbColor: AppColors.mutedInk,
-        inactiveTrackColor: AppColors.warmBorder,
-        onChanged: onChanged,
+  Widget build(BuildContext context) => MergeSemantics(
+        child: Semantics(
+          label: label,
+          child: Switch(
+            value: value,
+            activeThumbColor: Colors.white,
+            activeTrackColor: AppColors.brandRed,
+            inactiveThumbColor: AppColors.mutedInk,
+            inactiveTrackColor: AppColors.warmBorder,
+            onChanged: onChanged,
+          ),
+        ),
       );
 }
 
