@@ -47,6 +47,9 @@ await db.doc(`donors_public/${user.uid}`).set({ name: 'Donor' });
 await db.doc(`support_submissions/${user.uid}`).set({ reporter_uid: user.uid, title: 'Help' });
 await db.doc(`support_replies/${user.uid}`).set({ to_uid: user.uid, body: 'Reply' });
 await db.doc('phone_index/smoke').set({ uid: user.uid });
+const theirs = ['community_stories', 'testimonial_submissions', 'testimonials'].map((c) => db.doc(`${c}/${user.uid}`));
+for (const ref of theirs) await ref.set({ author_uid: user.uid, body: 'Mine', name: 'Donor' });
+await db.doc('community_stories/someone-else').set({ author_uid: 'someone-else', body: 'Not mine' });
 await sleep(1500);
 assert.equal((await auth.getUser(user.uid)).disabled, false, 'an ordinary update leaves the account alone');
 
@@ -88,6 +91,8 @@ await waitFor(async () => !(await db.doc(`support_replies/${user.uid}`).get()).e
 assert.equal((await db.doc('phone_index/smoke').get()).exists, false, 'removal frees the confirmed number');
 assert.equal((await db.doc(`support_submissions/${user.uid}`).get()).exists, false);
 assert.equal((await db.doc(`donors_public/${user.uid}`).get()).exists, false);
+for (const ref of theirs) await waitFor(async () => !(await ref.get()).exists, `${ref.path} removed`);
+assert.equal((await db.doc('community_stories/someone-else').get()).exists, true, 'other people’s posts stay');
 console.log('✔ removing a donor removes the sign-in account and the subcollection left behind (the ID photo doc)');
 
 const oldUser = await auth.createUser({ email: `old-${Date.now()}@example.com` });

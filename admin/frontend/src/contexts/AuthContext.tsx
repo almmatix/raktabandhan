@@ -1,8 +1,7 @@
 /**
  * AuthContext — Global admin authentication state.
  *
- * Admin-ness is NOT a custom claim (setting those needs the Admin SDK /
- * Cloud Functions, which Spark can't deploy) — it's the same check the
+ * Admin-ness is NOT a custom claim — it's the same check the
  * Flutter app uses: does an `admins/{uid}` Firestore doc exist for this
  * user? (see firestore.rules' isAdmin() and Backend.isCurrentUserAdmin()
  * in lib/services/backend.dart). Sign in with the same admin account

@@ -28,47 +28,41 @@ class _UrgentAlertToggleState extends State<UrgentAlertToggle> {
   bool _busy = false;
 
   Future<void> _turnOn() async {
-    final go = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const BrandGlyph(icon: RbGlyph.bell, size: 48),
-              const SizedBox(height: 16),
-              const Text('Ring me for urgent requests', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.ink)),
-              const SizedBox(height: 8),
-              const Text(
-                'When someone near you urgently needs a blood group you can give, your phone plays a chime and shows the request full-screen — like a ride request. You decide whether to accept.',
-                style: TextStyle(fontSize: 13.5, color: AppColors.ink2, height: 1.5),
+    final go = await showRbSheet<bool>(
+      context,
+      (sheet) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const BrandGlyph(icon: RbGlyph.bell, size: 48),
+            const SizedBox(height: 16),
+            const Text('Ring me for urgent requests', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.ink)),
+            const SizedBox(height: 8),
+            const Text(
+              'When someone near you urgently needs a blood group you can give, your phone plays a chime and shows the request full-screen — like a ride request. You decide whether to accept.',
+              style: TextStyle(fontSize: 13.5, color: AppColors.ink2, height: 1.5),
+            ),
+            const SizedBox(height: 14),
+            _point(RbGlyph.flame, 'Only urgent and critical requests'),
+            _point(RbGlyph.pin, 'Only near your registered area: within ${alertRadiusKm('urgent').round()} km for urgent, ${alertRadiusKm('critical').round()} km for critical'),
+            _point(RbGlyph.bellOff, 'Never while you’re unavailable or already matched'),
+            _point(RbGlyph.info, 'Rings even when the app is closed, as long as notifications are allowed.'),
+            _point(RbGlyph.clock, 'To hear alerts at night, allow Rakta Bandhan in your phone’s Do Not Disturb exceptions.'),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('Turn on alerts')),
+            ),
+            Center(
+              child: TextButton(
+                onPressed: () => Navigator.pop(sheet, false),
+                style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+                child: const Text('Not now'),
               ),
-              const SizedBox(height: 14),
-              _point(RbGlyph.flame, 'Only urgent and critical requests'),
-              _point(RbGlyph.pin, 'Only near your registered area: within ${alertRadiusKm('urgent').round()} km for urgent, ${alertRadiusKm('critical').round()} km for critical'),
-              _point(RbGlyph.bellOff, 'Never while you’re unavailable or already matched'),
-              _point(RbGlyph.info, 'Rings even when the app is closed, as long as notifications are allowed.'),
-              _point(RbGlyph.clock, 'To hear alerts at night, allow Rakta Bandhan in your phone’s Do Not Disturb exceptions.'),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('Turn on alerts')),
-              ),
-              Center(
-                child: TextButton(
-                  onPressed: () => Navigator.pop(sheet, false),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
-                  child: const Text('Not now'),
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

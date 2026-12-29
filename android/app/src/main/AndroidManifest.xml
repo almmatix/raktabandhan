@@ -14,17 +14,17 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- Incoming in-app calls while the app is closed (flutter_callkit_incoming):
-         a phone-call foreground service while ringing. The plugin also asks for
-         permissions this app doesn't need — removed below so the Play listing
-         and Data safety answers stay minimal:
-         - USE_FULL_SCREEN_INTENT: Play restricts it to apps whose core function
-           is calling/alarms (Android 14+). Without it the call rings as a
-           heads-up notification with Answer / Decline instead of taking over
-           the lock screen.
-         - camera foreground service: calls are audio-only.
-         CALL_PHONE and READ_CALL_LOG are not requested either ("call from your
-         phone" uses the dialer intent, which needs neither). -->
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" tools:node="remove"/>
+         a phone-call foreground service, and a full-screen ringing page on a
+         locked phone. USE_FULL_SCREEN_INTENT must stay requested: Android 14+
+         refuses the plugin's call notification from an app that doesn't ask for
+         it, so the phone rings with no Answer button. On those versions the
+         user (or Play) may still withhold it; the call then arrives as a banner
+         with Answer / Decline. Play Console has a declaration for it
+         (docs/publishing/store-listing.md).
+         CALL_PHONE and READ_CALL_LOG are not requested ("call from your phone"
+         uses the dialer intent, which needs neither), and the plugin's camera
+         foreground service is removed: calls are audio-only. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" tools:node="remove"/>
     <!-- CAMERA: the call plugin adds it for video calls, which this app doesn't
          have. Photos are taken with the phone's own camera app (image_picker),
@@ -45,7 +45,7 @@
          token onto a new phone. -->
     <application
         android:label="Rakta Bandhan"
-        android:name="${applicationName}"
+        android:name=".App"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:requestLegacyExternalStorage="true">
@@ -78,6 +78,14 @@
             android:name="com.hiennv.flutter_callkit_incoming.CallkitNotificationService"
             android:foregroundServiceType="phoneCall|microphone"
             tools:replace="android:foregroundServiceType" />
+        <!-- The call plugin's Answer button passes through this screen. As a
+             single instance it hands over to the app that is already open;
+             otherwise Android starts a second copy, and the two fight over
+             the call. -->
+        <activity
+            android:name="com.hiennv.flutter_callkit_incoming.TransparentActivity"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"/>
         <activity
             android:name=".MainActivity"
             android:exported="true"

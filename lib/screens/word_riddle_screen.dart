@@ -99,7 +99,6 @@ class _WordRiddleScreenState extends State<WordRiddleScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.warmPageBackground,
         elevation: 0,
-        scrolledUnderElevation: 0,
         leading: IconButton(tooltip: 'Back', icon: const RbIcon(RbGlyph.back, color: AppColors.ink), onPressed: () => Navigator.maybePop(context)),
         title: const Text('Word riddles', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.ink)),
         centerTitle: false,
@@ -235,6 +234,7 @@ class _LetterSlots extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: enabled ? focusNode.requestFocus : null,
+      excludeFromSemantics: true, // a screen reader uses the real input
       child: Stack(
         children: [
           Opacity(
@@ -251,6 +251,7 @@ class _LetterSlots extends StatelessWidget {
                 autocorrect: false,
                 enableSuggestions: false,
                 textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(labelText: 'Your answer'), // for a screen reader
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[a-zA-Z]')), LengthLimitingTextInputFormatter(length)],
                 onChanged: (_) => onChanged(),
                 onSubmitted: (_) => onSubmit(),
@@ -258,45 +259,47 @@ class _LetterSlots extends StatelessWidget {
             ),
           ),
           IgnorePointer(
-            child: ListenableBuilder(
-              listenable: Listenable.merge([controller, focusNode]),
-              builder: (context, _) {
-                final text = controller.text.toUpperCase();
-                return LayoutBuilder(
-                  builder: (context, box) {
-                    final w = ((box.maxWidth - (length - 1) * 6) / length).clamp(22.0, 44.0);
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        for (var i = 0; i < length; i++) ...[
-                          if (i > 0) const SizedBox(width: 6),
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 120),
-                            width: w,
-                            height: 48,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: solved ? AppColors.successBg : Colors.white,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: solved
-                                    ? AppColors.successText
-                                    : wrong
-                                        ? AppColors.brandRed
-                                        : (focusNode.hasFocus && i == text.length.clamp(0, length - 1))
-                                            ? AppColors.ink
-                                            : AppColors.warmBorder,
-                                width: focusNode.hasFocus && i == text.length.clamp(0, length - 1) ? 1.6 : 1,
+            child: ExcludeSemantics(
+              child: ListenableBuilder(
+                listenable: Listenable.merge([controller, focusNode]),
+                builder: (context, _) {
+                  final text = controller.text.toUpperCase();
+                  return LayoutBuilder(
+                    builder: (context, box) {
+                      final w = ((box.maxWidth - (length - 1) * 6) / length).clamp(22.0, 44.0);
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          for (var i = 0; i < length; i++) ...[
+                            if (i > 0) const SizedBox(width: 6),
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 120),
+                              width: w,
+                              height: 48,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: solved ? AppColors.successBg : Colors.white,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: solved
+                                      ? AppColors.successText
+                                      : wrong
+                                          ? AppColors.brandRed
+                                          : (focusNode.hasFocus && i == text.length.clamp(0, length - 1))
+                                              ? AppColors.ink
+                                              : AppColors.warmBorder,
+                                  width: focusNode.hasFocus && i == text.length.clamp(0, length - 1) ? 1.6 : 1,
+                                ),
                               ),
+                              child: Text(i < text.length ? text[i] : '', style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)),
                             ),
-                            child: Text(i < text.length ? text[i] : '', style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)),
-                          ),
+                          ],
                         ],
-                      ],
-                    );
-                  },
-                );
-              },
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ),
         ],

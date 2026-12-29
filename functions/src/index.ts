@@ -22,10 +22,12 @@ import { DocumentData, DocumentReference, FieldValue, Timestamp } from 'firebase
 import { Message } from 'firebase-admin/messaging';
 
 import { db, isEmulator, messaging } from './app';
-import { alertOpsOnCritical, reactivateDueDonors, settleQuietMatches, StuckNotice } from './jobs';
-import { eligibleDonor, expiryDue, isQuietHourIST, nextImpact, REQUEST_HOURS, requestLimit } from './lifecycle';
+import { alertOpsOnCritical, expireDueRequests, reactivateDueDonors, settleQuietMatches, StuckNotice } from './jobs';
+import {
+  CALL_WINDOW_MS, callLimitReached, eligibleDonor, isQuietHourIST, nextImpact, REQUEST_HOURS, requestLimit,
+} from './lifecycle';
 
-import { alertRadiusKm, BLOOD_COMPATIBILITY, bloodGroupTopic, cellsCovering, distanceKm } from './geo';
+import { alertCells, alertRadiusKm, BLOOD_COMPATIBILITY, bloodGroupTopic, distanceKm } from './geo';
 import { shortPlace } from './text';
 
 export { REGION } from './app';
@@ -160,6 +162,14 @@ export const onChatMessage = onDocumentCreated('requests/{requestId}/messages/{m
 
 // ─────────────────────────────────────────────────────────────── Calls
 
+/** Over the limit of unanswered calls: the caller is told (`end_reason`), and nobody's phone rings. */
+async function refuseTooManyCalls(call: DocumentReference, callerUid: unknown): Promise<boolean> {
+  const recent = await call.parent.where('created_at', '>=', Timestamp.fromMillis(Date.now() - CALL_WINDOW_MS)).get();
+  if (!callLimitReached(call.id, callerUid, recent.docs.map((d) => ({ id: d.id, ...d.data() })))) return false;
+  await call.update({ status: 'ended', end_reason: 'limit', ended_at: FieldValue.serverTimestamp() });
+  return true;
+}
+
 /**
  * Rings the callee's phone even when the app is closed. Android gets a
  * data-only, high-priority message that the app turns into the native
@@ -167,9 +177,10 @@ export const onChatMessage = onDocumentCreated('requests/{requestId}/messages/{m
  * a closed app for data messages, gets a time-sensitive alert instead.
  */
 export const onCallCreated = onDocumentCreated('requests/{requestId}/calls/{callId}', async (event) => {
-  if (isEmulator) return;
   const call = event.data?.data();
-  if (!call || call.status !== 'ringing') return;
+  if (!event.data || !call || call.status !== 'ringing') return;
+  if (await refuseTooManyCalls(event.data.ref, call.caller_uid)) return;
+  if (isEmulator) return;
   const callee = call.callee_uid as string;
   const token = await tokenFor(callee);
   if (!token) return;
@@ -221,7 +232,8 @@ export const onCallUpdated = onDocumentUpdated('requests/{requestId}/calls/{call
       })
       .catch((e) => logger.warn('call_ended push failed', { code: (e as { code?: string }).code }));
   }
-  if (after.status === 'missed') {
+  // Busy: they were on another call, so they hear about this one now.
+  if (after.status === 'missed' || after.status === 'busy') {
     const callerName = (after.caller_name as string) || 'Someone';
     await sendToUser(callee, {
       title: 'Missed call',
@@ -239,8 +251,9 @@ export const onCallUpdated = onDocumentUpdated('requests/{requestId}/calls/{call
  * Tells compatible, available donors near a new request. Donors who opted
  * in to urgent alerts get the loud channel for urgent/critical requests;
  * everyone else a normal notification, silent overnight for routine ones.
- * Bounded: ≤ 60 donors per ~39×20 km geohash cell, so a request costs at
- * most a few hundred reads. First it refuses a requester over the limit
+ * Bounded: ≤ 60 donors per geohash cell (geo.alertCells), so a request costs
+ * at most a few hundred reads, about 2,000 for a critical one in a crowded
+ * city. First it refuses a requester over the limit
  * (lifecycle.requestLimit) and resets `expires_at` from the server clock.
  */
 export const onRequestCreated = onDocumentCreated('requests/{requestId}', async (event) => {
@@ -291,7 +304,7 @@ export const onRequestCreated = onDocumentCreated('requests/{requestId}', async 
   const radiusKm = alertRadiusKm(req.urgency);
 
   const snaps = await Promise.all(
-    cellsCovering(lat, lng, radiusKm, 4).map((cell) =>
+    alertCells(lat, lng, radiusKm).map((cell) =>
       db
         .collection('donors')
         .where('is_available', '==', true)
@@ -360,6 +373,10 @@ export const onRequestUpdated = onDocumentUpdated('requests/{requestId}', async 
   const jobs: Array<Promise<void>> = [];
   const was = before.status;
   const now = after.status;
+  // The match is over, or one of the two blocked the other. First, because a
+  // reopened request's calls are deleted below.
+  const talkOver = (was === 'matched' && now !== 'matched' && now !== 'fulfilled') || (!before.chat_closed_by && after.chat_closed_by);
+  if (talkOver && event.data) await endLiveCalls(event.data.after.ref);
 
   if (was === 'open' && now === 'matched') {
     jobs.push(sendToUser(after.requester_uid, push(
@@ -378,6 +395,7 @@ export const onRequestUpdated = onDocumentUpdated('requests/{requestId}', async 
     jobs.push(startFreshMatch(event.data.after.ref).then(() => forgetLastMatch(event.data!.after.ref, releasedAt)));
   }
   if (was === 'matched' && now === 'cancelled' && after.matched_donor_id) {
+    jobs.push(freeDonor(after.matched_donor_id, requestId));
     jobs.push(sendToUser(after.matched_donor_id, push(
       'Request cancelled',
       `${requesterName} no longer needs this donation. Thank you for stepping up.`,
@@ -409,6 +427,23 @@ export const onRequestUpdated = onDocumentUpdated('requests/{requestId}', async 
   }
   await Promise.all(jobs);
 });
+
+/**
+ * The requester cancelled, and can't write the donor's profile. A donor whose
+ * lock still points at a finished match would never be alerted again (eligibleDonor).
+ */
+async function freeDonor(donorId: string, requestId: string): Promise<void> {
+  const ref = db.doc(`donors/${donorId}`);
+  await db.runTransaction(async (tx) => {
+    if ((await tx.get(ref)).get('active_request_id') === requestId) tx.update(ref, { active_request_id: null });
+  });
+}
+
+/** Stops a call that is ringing or running, on both phones (onCallUpdated stops a closed app's ringing). */
+async function endLiveCalls(request: DocumentReference): Promise<void> {
+  const live = await request.collection('calls').where('status', 'in', ['ringing', 'accepted']).get();
+  await Promise.all(live.docs.map((d) => d.ref.update({ status: 'ended', ended_at: FieldValue.serverTimestamp() })));
+}
 
 /**
  * A reopened request (the donor backed out, or was released) gets a 6-hour
@@ -525,21 +560,8 @@ async function bumpImpact(): Promise<void> {
  */
 export const expireOldRequests = onSchedule({ schedule: 'every 15 minutes', timeZone: 'Asia/Kolkata' }, async () => {
   const now = Date.now();
-  const snap = await db
-    .collection('requests')
-    .where('status', '==', 'open')
-    .where('expires_at', '<', Timestamp.fromMillis(now))
-    .limit(400)
-    .get();
-  const due = snap.docs.filter((doc) => expiryDue(doc.data(), now));
-  if (due.length > 0) {
-    const batch = db.batch();
-    for (const doc of due) {
-      batch.update(doc.ref, { status: 'expired', expired_at: FieldValue.serverTimestamp() });
-    }
-    await batch.commit();
-    logger.info('expired requests', { count: due.length });
-  }
+  const expired = await expireDueRequests(now);
+  if (expired > 0) logger.info('expired requests', { count: expired });
 
   const alerted = await alertOpsOnCritical(now, (targets, requestId, req) =>
     sendToMany(targets, {

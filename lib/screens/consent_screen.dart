@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/brand_glyph.dart';
 import 'legal_reader_screen.dart';
-import 'turn_on_alerts_screen.dart';
-import 'verifying_screen.dart';
+import 'login_screen.dart';
+import 'registration_screen.dart';
 import '../widgets/rb_icon.dart';
 
 class ConsentScreen extends StatefulWidget {
@@ -17,18 +18,38 @@ class ConsentScreen extends StatefulWidget {
 class _ConsentScreenState extends State<ConsentScreen> {
   bool _agreed = false;
 
-  // Location was already explained and asked on the registration screen;
-  // it isn't asked a second time here.
   void _accept() {
     if (!_agreed) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const TurnOnAlertsScreen(next: VerifyingScreen())),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (context) => const RegistrationScreen()));
+  }
+
+  // The first screen after the sign-in code, with nothing beneath it: a plain
+  // Navigator.pop() would leave a black screen, so going back signs out.
+  bool _backHandled = false;
+  Future<void> _handleBack() async {
+    if (_backHandled) return;
+    _backHandled = true;
+    try {
+      await Backend.instance.signOut();
+    } catch (_) {
+      // Offline (or no Firebase at all, in widget tests) — still leave.
+    }
+    if (!mounted) return;
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const LoginScreen()));
   }
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleBack();
+      },
+      child: _page(),
+    );
+  }
+
+  Widget _page() {
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       appBar: AppBar(
@@ -37,7 +58,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
         leading: IconButton(
           tooltip: 'Back',
           icon: const RbIcon(RbGlyph.back, color: AppColors.textPrimaryWarm),
-          onPressed: () => Navigator.pop(context),
+          onPressed: _handleBack,
         ),
       ),
       body: SafeArea(
@@ -70,29 +91,31 @@ class _ConsentScreenState extends State<ConsentScreen> {
                 'Settings › Delete my account removes your account and personal data.',
               ),
               const SizedBox(height: 20),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _agreed = !_agreed),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Checkbox(
-                        value: _agreed,
-                        onChanged: (val) => setState(() => _agreed = val ?? false),
-                        activeColor: AppColors.primary,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              MergeSemantics(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _agreed = !_agreed),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Checkbox(
+                          value: _agreed,
+                          onChanged: (val) => setState(() => _agreed = val ?? false),
+                          activeColor: AppColors.primary,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    const Expanded(
-                      child: Text(
-                        'I am 18 or older, I agree to the Terms of use and Privacy policy, and I consent to being contacted about blood donation requests.',
-                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
+                      const SizedBox(width: 4),
+                      const Expanded(
+                        child: Text(
+                          'I am 18 or older, I agree to the Terms of use and Privacy policy, and I consent to being contacted about blood donation requests.',
+                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
               Padding(

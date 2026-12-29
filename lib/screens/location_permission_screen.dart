@@ -35,22 +35,23 @@ class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 26.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              StateCard.permission(
-                title: 'Allow location access',
-                message: 'We use your location only to find requests and donors near you. Other people see only an approximate area.',
-                actionLabel: _requesting ? 'Requesting…' : 'Continue',
-                onAction: _continue,
-              ),
-              TextButton(
-                onPressed: _requesting ? null : () => Navigator.pop(context, false),
-                child: const Text('Not now'),
-              ),
-            ],
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 26.0),
+            child: Column(
+              children: [
+                StateCard.permission(
+                  title: 'Allow location access',
+                  message: 'We use your location only to find requests and donors near you. Other people see only an approximate area.',
+                  actionLabel: _requesting ? 'Requesting…' : 'Continue',
+                  onAction: _continue,
+                ),
+                TextButton(
+                  onPressed: _requesting ? null : () => Navigator.pop(context, false),
+                  child: const Text('Not now'),
+                ),
+              ],
+            ),
           ),
         ),
       ),

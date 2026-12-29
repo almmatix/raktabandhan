@@ -6,9 +6,9 @@ import { createRequire } from 'node:module';
 
 process.env.GCLOUD_PROJECT ??= 'demo-rakta-bandhan';
 const require = createRequire(import.meta.url);
-const { Timestamp } = require('firebase-admin/firestore');
+const { DocumentReference, Timestamp } = require('firebase-admin/firestore');
 const { db } = require('../lib/app.js'); // initialises the Admin app once
-const { alertOpsOnCritical, reactivateDueDonors, settleQuietMatches } = require('../lib/jobs.js');
+const { alertOpsOnCritical, expireDueRequests, reactivateDueDonors, settleQuietMatches } = require('../lib/jobs.js');
 
 const past = Timestamp.fromMillis(Date.now() - 86400e3);
 const future = Timestamp.fromMillis(Date.now() + 30 * 86400e3);
@@ -88,6 +88,23 @@ assert.equal((await reqOf('stuck-fresh')).nudged_donor_at, undefined, 'under 2 h
 assert.deepEqual(told.sort(), ['nudge_donor:sd1:stuck-nudge', 'released:sd2:stuck-release']);
 assert.equal(await settleQuietMatches(Date.now(), tell), 0, 'a second run finds nothing to do');
 console.log('✔ settleQuietMatches: nudges once, completes after 48 h, releases or cancels after 24 h, frees the lock');
+
+// Out of time: closed. Accepted between the job's read and its write: the match stands.
+for (const id of ['due', 'due-taken']) {
+  await db.doc(`requests/${id}`).set({ blood_group: 'O+', status: 'open', created_at: ago(7), expires_at: ago(1) });
+}
+await db.doc('requests/slow-clock').set({ blood_group: 'O+', status: 'open', created_at: ago(1), expires_at: ago(0.5) });
+const write = DocumentReference.prototype.update;
+DocumentReference.prototype.update = async function (...args) {
+  if (this.id === 'due-taken') await db.batch().update(this, { status: 'matched', matched_donor_id: 'quick' }).commit();
+  return write.apply(this, args);
+};
+assert.equal(await expireDueRequests(Date.now()), 1);
+DocumentReference.prototype.update = write;
+assert.equal((await reqOf('due')).status, 'expired');
+assert.equal((await reqOf('due-taken')).status, 'matched', 'a donor accepted in the same second');
+assert.equal((await reqOf('slow-clock')).status, 'open', 'a phone whose clock is behind keeps its 6 hours');
+console.log('✔ expireDueRequests: closes what is out of time, never a match made in the same second');
 
 // Critical requests unmatched for 30 minutes page the admins once.
 await db.doc('admins/ops1').set({ role: 'admin' });

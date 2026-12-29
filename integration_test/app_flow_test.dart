@@ -6,12 +6,14 @@
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'package:rakta_bandhan/main.dart' as app;
 import 'package:rakta_bandhan/services/backend.dart' show encodeGeohash;
-import 'package:rakta_bandhan/services/push_service.dart';
+import 'package:rakta_bandhan/services/call_service.dart' show IncomingCall;
+import 'package:rakta_bandhan/services/native_call.dart';
 import 'package:rakta_bandhan/widgets/health_declaration_sheet.dart' show healthDeclarationItems;
 
 import 'support.dart';
@@ -81,7 +83,7 @@ void main() {
     await waitFor(t, find.text('View contact details'), why: 'accept success');
     await snap(t, '06_accepted');
     await tapWhenReady(t, find.text('View contact details'));
-    await waitFor(t, find.text('I’ve donated — confirm'), why: 'match contact screen');
+    await waitFor(t, find.textContaining('needs your help'), why: 'match contact screen');
     await snap(t, '07_match_contact');
 
     // 4. The requester calls — in-app ringing screen while the app is open.
@@ -95,6 +97,9 @@ void main() {
     });
     await waitFor(t, find.text('Incoming voice call'), why: 'in-app incoming call');
     await snap(t, '08_incoming_call_in_app');
+    // Who is calling stays readable above the buttons, on the smallest phone too.
+    expect(t.getBottomLeft(find.text('Priya (test)')).dy,
+        lessThan(t.getTopLeft(find.ancestor(of: find.text('Decline'), matching: find.byType(Column)).first).dy));
     await tapWhenReady(t, find.text('Decline'));
     await pumpFor(t, const Duration(seconds: 2));
     final call = await fsGet('requests/$_reqId/calls/e2e_call_1');
@@ -102,19 +107,16 @@ void main() {
 
     // 5. The native ringing screen used when the app is closed (what the
     //    call push triggers), shown directly here.
-    await PushService.showIncomingCall({
-      'requestId': _reqId,
-      'callId': 'e2e_call_native',
-      'callerUid': _requesterUid,
-      'callerName': 'Priya (test)',
-    });
+    const native = IncomingCall(requestId: _reqId, callId: 'e2e_call_native', callerName: 'Priya (test)');
+    await NativeCall.ring(native);
     await pumpFor(t, const Duration(seconds: 4)); // native activity / heads-up
+    expect((await FlutterCallkitIncoming.activeCalls()).map((c) => c.id), contains(native.nativeId));
     await snap(t, '09_incoming_call_native');
-    await PushService.endNativeCall('e2e_call_native');
+    await NativeCall.end(native.nativeId);
     await pumpFor(t, const Duration(seconds: 2));
 
     // 6. Both sides confirm the donation: the donor first...
-    await tapWhenReady(t, find.text('I’ve donated — confirm'));
+    await scrollAndTap(t, find.text('I’ve donated — confirm'));
     await tapWhenReady(t, find.text('Yes, I donated'));
     await waitFor(t, find.textContaining('Your confirmation is saved'), why: 'donor confirmation saved');
     await snap(t, '10_donor_confirmed');
@@ -144,7 +146,7 @@ void main() {
     await snap(t, '12_profile_cooldown');
     final toggle = t.widget<Switch>(find.byType(Switch).first);
     expect(toggle.onChanged, isNull, reason: 'availability is locked during the rest period');
-    await tapWhenReady(t, find.textContaining('Donation history'));
+    await scrollAndTap(t, find.textContaining('Donation history'));
     await tapWhenReady(t, find.text('View certificate'));
     await waitFor(t, find.text('Certificate of donation'));
     await snap(t, '13_certificate');

@@ -64,7 +64,7 @@ class _DonationHistoryScreenState extends State<DonationHistoryScreen> {
                     icon: const RbIcon(RbGlyph.back, color: AppColors.textPrimaryWarm),
                     onPressed: () => Navigator.pop(context),
                   ),
-                  const Text('Donation history', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                  const Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Donation history', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)))),
                 ],
               ),
             ),

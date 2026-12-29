@@ -17,14 +17,25 @@ class MessageBanner {
   static OverlayEntry? _current;
   static const _visibleFor = Duration(seconds: 4);
 
+  static void _drop() {
+    _current?.remove();
+    _current = null;
+  }
+
+  /// Before a call page opens: an old banner or bar at the bottom would cover
+  /// its buttons.
+  static void clearNotes(BuildContext context) {
+    _drop();
+    ScaffoldMessenger.of(context).clearSnackBars();
+  }
+
   static void show(
     BuildContext context, {
     required String name,
     required String text,
     required VoidCallback onOpen,
   }) {
-    _current?.remove();
-    _current = null;
+    _drop();
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
     HapticFeedback.lightImpact();
@@ -124,12 +135,11 @@ class _BannerState extends State<_Banner> with SingleTickerProviderStateMixin {
                     if ((d.primaryVelocity ?? 0) < -100) _dismiss();
                   },
                   child: Material(
-                    color: Colors.white,
-                    elevation: 0,
-                    borderRadius: BorderRadius.circular(16),
+                    type: MaterialType.transparency,
                     child: Container(
                       padding: const EdgeInsets.fromLTRB(12, 11, 14, 11),
                       decoration: BoxDecoration(
+                        color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: AppColors.warmBorder),
                         boxShadow: const [BoxShadow(color: AppColors.shadowHero, blurRadius: 24, offset: Offset(0, 8))],

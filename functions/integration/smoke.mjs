@@ -151,5 +151,28 @@ await waitFor(async () => ((await oldMessage.get()).exists || (await oldCall.get
 assert.equal((await oldCall.collection('caller_candidates').get()).size, 0, 'call candidates cleared');
 console.log('✔ onRequestUpdated resets a reopened request for the next donor and clears the last chat');
 
+// 7. Calls: the fifth unanswered one in 10 minutes is refused, and a live one ends with the match or a block.
+const talk = db.doc('requests/talk');
+const ring = (id, extra = {}) => talk.collection('calls').doc(id).set({
+  caller_uid: 'r7', callee_uid: 'd7', caller_name: 'R', status: 'ringing', created_at: FieldValue.serverTimestamp(), ...extra,
+});
+const callIs = (id, status) => waitFor(async () => ((await talk.collection('calls').doc(id).get()).get('status') === status ? true : null), `call ${id} ${status}`);
+await talk.set({ requester_uid: 'r7', status: 'matched', matched_donor_id: 'd7', matched_at: Timestamp.now(), created_at: Timestamp.now() });
+for (let i = 1; i <= 4; i++) await ring(`c${i}`, { status: 'missed' });
+await ring('c5');
+await callIs('c5', 'ended');
+assert.equal((await talk.collection('calls').doc('c5').get()).get('end_reason'), 'limit');
+await ring('back', { caller_uid: 'd7', callee_uid: 'r7' });
+await sleep(2000);
+assert.equal((await talk.collection('calls').doc('back').get()).get('status'), 'ringing', 'the other person can still call');
+await talk.update({ chat_closed_by: 'r7' });
+await callIs('back', 'ended');
+await talk.collection('calls').doc('live').set({ caller_uid: 'd7', callee_uid: 'r7', status: 'accepted', answered_at: Timestamp.now(), created_at: Timestamp.now() });
+await db.doc('donors/d7').set({ active_request_id: 'talk' });
+await talk.update({ status: 'cancelled' });
+await callIs('live', 'ended');
+await waitFor(async () => ((await db.doc('donors/d7').get()).get('active_request_id') === null ? true : null), 'the donor is freed');
+console.log('✔ too many calls are refused, and a call ends with a block or a cancelled match, which frees the donor');
+
 console.log('\nAll function smoke checks passed.');
 process.exit(0);

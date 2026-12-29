@@ -79,7 +79,11 @@ export const onDonorDeleted = onDocumentDeleted('donors/{uid}', async (event) =>
   }
   await db.recursiveDelete(db.doc(`donors/${uid}`));
   await db.doc(`donors_public/${uid}`).delete();
-  for (const [collection, field] of [['support_submissions', 'reporter_uid'], ['support_replies', 'to_uid'], ['phone_index', 'uid']]) {
+  for (const [collection, field] of [
+    ['support_submissions', 'reporter_uid'], ['support_replies', 'to_uid'], ['phone_index', 'uid'],
+    // The app and the console delete a post's photo first (Backend.deletePhotosAndPosts).
+    ['community_stories', 'author_uid'], ['testimonial_submissions', 'author_uid'], ['testimonials', 'author_uid'],
+  ]) {
     for (;;) {
       const page = await db.collection(collection).where(field, '==', uid).limit(200).get();
       if (page.empty) break;

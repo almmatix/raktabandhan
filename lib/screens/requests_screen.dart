@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../services/backend.dart';
@@ -43,6 +45,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
   double? _myLat;
   double? _myLng;
   bool _profileLoaded = false;
+  late final StreamSubscription<dynamic> _meSub;
   // Created once, so a rebuild doesn't tear down and re-bill the listeners;
   // recreated by [_resubscribe] because a Firestore stream is finished
   // after an error (a bare setState would retry against a dead stream).
@@ -72,21 +75,29 @@ class _RequestsScreenState extends State<RequestsScreen> {
   @override
   void initState() {
     super.initState();
-    Backend.instance.myDonorDoc().then((snap) {
-      if (!mounted) return;
+    // Followed, not read once: this tab lives as long as the app, and they
+    // may move their area, or have opened the app with no internet.
+    _meSub = Backend.instance.myDonorDocStream().listen((snap) {
       final data = snap.data();
-      final lat = (data?['lat'] as num?)?.toDouble();
-      final lng = (data?['lng'] as num?)?.toDouble();
+      if (data == null) return;
+      final lat = (data['lat'] as num?)?.toDouble();
+      final lng = (data['lng'] as num?)?.toDouble();
+      final group = data['blood_group'] as String?;
+      if (_profileLoaded && lat == _myLat && lng == _myLng && group == _myBloodGroup) return;
       setState(() {
+        if (lat != null && lng != null && (lat != _myLat || lng != _myLng)) _nearbyOpen = _nearStream(lat, lng);
         _profileLoaded = true;
-        _myBloodGroup = data?['blood_group'] as String?;
+        _myBloodGroup = group;
         _myLat = lat;
         _myLng = lng;
-        if (lat != null && lng != null) _nearbyOpen = _nearStream(lat, lng);
       });
-    }).catchError((_) {
-      if (mounted) setState(() => _profileLoaded = true);
-    });
+    }, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _meSub.cancel();
+    super.dispose();
   }
 
   // ------------------------------------------------------------- helpers
@@ -139,13 +150,13 @@ class _RequestsScreenState extends State<RequestsScreen> {
     if (!confirmed || !mounted) return;
     try {
       await Backend.instance.cancelRequest(requestId);
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not cancel this request. Please try again.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not cancel this request. Please try again.'))));
       return;
     }
     if (!mounted) return;
-    _open(CancelConfirmScreen(requestId: requestId));
+    _open(const CancelConfirmScreen());
   }
 
   // ------------------------------------------------------------- build

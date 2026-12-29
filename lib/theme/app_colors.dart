@@ -40,7 +40,7 @@ class AppColors {
   static const Color warmBorder = Color(0xFFEADFCF);
   static const Color warmDivider = Color(0xFFF2E9DC);
   static const Color disabledTint = Color(0xFFC2B2A9);
-  static const Color mutedInk = Color(0xFFA2908A);
+  static const Color mutedInk = Color(0xFF7A6862); // the palest grey for words: 4.5:1 on paper and sand
   static const Color ink2 = Color(0xFF6B534E);
   static const Color ink = Color(0xFF241413);
 

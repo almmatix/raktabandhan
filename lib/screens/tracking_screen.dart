@@ -7,9 +7,11 @@ import '../theme/app_text_styles.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/place_link.dart';
 import '../widgets/rb_ui.dart';
+import '../widgets/call_ready_notice.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/identity_disc.dart';
 import '../widgets/meeting_safely_sheet.dart';
+import '../widgets/replace_screen.dart';
 import '../widgets/step_tracker.dart';
 import 'call_screen.dart';
 import 'cancel_confirm_screen.dart';
@@ -63,7 +65,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
     } catch (e) {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_confirmError(e))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Your confirmation wasn’t saved. Please try again.'))));
     } finally {
       if (mounted) setState(() => _confirming = false);
     }
@@ -81,26 +83,16 @@ class _TrackingScreenState extends State<TrackingScreen> {
     setState(() => _cancelling = true);
     try {
       await Backend.instance.cancelRequest(widget.requestId);
-      if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => CancelConfirmScreen(requestId: widget.requestId)));
+      if (mounted) replaceScreen(context, const CancelConfirmScreen());
     } catch (e) {
       if (!mounted) return;
       setState(() => _cancelling = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not cancel this request. Please try again.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not cancel this request. Please try again.'))));
     }
   }
 
-  Future<void> _call(Map<String, dynamic> request) async {
-    final me = (await Backend.instance.myDonorDoc()).data();
-    if (!mounted) return;
-    await startCallFlow(
-      context,
-      requestId: widget.requestId,
-      peerUid: request['matched_donor_id'] as String? ?? '',
-      peerName: request['matched_donor_name'] as String? ?? 'Your donor',
-      myName: me?['name'] as String? ?? 'Rakta Bandhan user',
-    );
-  }
+  Future<void> _call(Map<String, dynamic> request) =>
+      startCallFlow(context, requestId: widget.requestId, peerName: request['matched_donor_name'] as String? ?? 'Your donor');
 
   @override
   Widget build(BuildContext context) {
@@ -156,7 +148,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
             final isMatched = status == 'matched' || status == 'fulfilled';
             final isFulfilled = status == 'fulfilled';
             final isTerminalBad = status == 'cancelled' || status == 'expired';
-            final canCancel = status == 'open' || status == 'matched';
+            final canCancel = (status == 'open' || status == 'matched') && !Backend.donationConfirmed(data);
             final note = requestOutcomeNote(data, forRequester: true);
             if (status == 'matched' && !_safetyShown) {
               _safetyShown = true;
@@ -169,7 +161,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
               const TrackerStep(label: 'Submitted', sub: 'Request created', status: StepStatus.done, icon: RbGlyph.send),
               TrackerStep(
                 label: 'Searching',
-                sub: isTerminalBad ? (status == 'cancelled' ? 'Cancelled before a donor accepted' : 'No donor accepted in time') : (isMatched ? 'Compatible donors nearby were alerted' : 'Alerting compatible donors nearby'),
+                sub: isTerminalBad ? (status == 'expired' ? 'No donor accepted in time' : donorName == null ? 'Cancelled before a donor accepted' : 'Cancelled') : (isMatched ? 'Compatible donors nearby were alerted' : 'Alerting compatible donors nearby'),
                 status: isTerminalBad ? StepStatus.pending : (isMatched ? StepStatus.done : StepStatus.current),
                 icon: RbGlyph.radar,
               ),
@@ -254,6 +246,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
                             ],
                           ),
                           const SizedBox(height: 14),
+                          if (status == 'matched') CallReadyNotice(name: firstWordOf(donorName)),
                           Row(
                             children: [
                               Expanded(
@@ -310,7 +303,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
                           Text('Donation received', style: AppTextStyles.display(fontSize: 21, color: AppColors.ink)),
                           const SizedBox(height: 4),
                           Text(
-                            'You and ${donorName ?? 'your donor'} both confirmed it. If you’d like, tell others what this meant to you.',
+                            '${note == null ? 'You and ${donorName ?? 'your donor'} both confirmed it. ' : ''}If you’d like, tell others what this meant to you.',
                             style: const TextStyle(fontSize: 13.5, color: AppColors.ink2, height: 1.45),
                           ),
                           const SizedBox(height: 14),
@@ -361,8 +354,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
                     ),
                     const SizedBox(height: 14),
                     ElevatedButton(
-                      onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const CreateRequestScreen())),
-                      child: const Text('Create a new request'),
+                      onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => CreateRequestScreen(like: data))),
+                      child: const Text('Ask again'),
                     ),
                   ] else if (canCancel) ...[
                     const RbSectionLabel('If something changes'),
@@ -412,8 +405,3 @@ class _TrackingScreenState extends State<TrackingScreen> {
     return '${diff.inDays}d ago';
   }
 }
-
-/// Honest failure text for a confirmation that didn't save.
-String _confirmError(Object e) => e is StateError
-    ? e.message
-    : Backend.actionError(e, 'Your confirmation wasn’t saved. Check your connection and try again.');

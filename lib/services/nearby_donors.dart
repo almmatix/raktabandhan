@@ -12,8 +12,7 @@ import 'backend.dart';
 /// within 15 km" search radius. Firestore bills one read per donor returned,
 /// so cost now scales with local density instead of total signups — at
 /// 5,000 signups/month a full scan would be ~30,000 reads per map open by
-/// month six. Stays client-side (no Cloud Function), per the Spark-first
-/// architecture; needs the (is_available, geohash) index.
+/// month six. Needs the (is_available, geohash) index.
 ///
 /// Owned by one screen: create it, listen to [stream] as often as needed
 /// (every new listener immediately gets the latest list), and [dispose] it.

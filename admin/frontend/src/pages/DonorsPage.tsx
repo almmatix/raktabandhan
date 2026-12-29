@@ -1,7 +1,7 @@
 /**
  * DonorsPage — Live donor list with verify, availability, and ban actions.
- * Writes go straight to Firestore (donors + donors_public dual-write) —
- * see hooks/useFirebaseData.ts for why (no admin* Cloud Functions on Spark).
+ * Writes go straight to Firestore (donors + donors_public dual-write),
+ * see hooks/useFirebaseData.ts.
  */
 
 import { useEffect, useState } from 'react';

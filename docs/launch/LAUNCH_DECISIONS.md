@@ -84,10 +84,11 @@ Legend: **Built** = done in the code in this pass · **You** = owner/club action
 ## F. Voice calls
 | ID | Decision | Status |
 |---|---|---|
-| F1, F2, F7, F8, F9 | Real-network and audio-route tests | Test |
+| F1, F7, F8, F9 | Real-network and audio-route tests | Test, on two real phones |
+| F2 | Locked phone: a full page with Answer and Decline. The full-screen permission is requested again (2026-12-25), for incoming calls only | Built and tested on the test phone; two real phones left |
 | F3 | Respect DND; hint in the urgent sheet | Built |
-| F4 | Call glare: answer the incoming ring instead of placing a second call | Built |
-| F5 | ICE restart on network switch | Later (if tests show it) |
+| F4 | Both call each other at once: one call, both in it | Built |
+| F5 | Wi-Fi to mobile data during a call: "Reconnecting…", then sound again | Built |
 | F6 | **Option A:** "Share my number with {name}" in chat | Built |
 | F10 | No call-hour limit in v1; block + report | Built |
 
@@ -144,7 +145,7 @@ Legend: **Built** = done in the code in this pass · **You** = owner/club action
 | J7 | Every suite before every release | Built (see the test results in this pass) |
 | J8 | `npm audit` / `flutter pub outdated` monthly | Later |
 | J9 | Admin site behind strong login + 2-step | You |
-| J10 | Per-user upload cap in the Worker | Later |
+| J10 | Per-user upload cap in the Worker | Built: at most 50 community photos per person; You deploy the Worker |
 
 ## K. Network and devices
 | ID | Decision | Status |

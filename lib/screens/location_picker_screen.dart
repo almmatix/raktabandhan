@@ -43,12 +43,16 @@ class LocationPickerScreen extends StatefulWidget {
   final double? initialLat;
   final double? initialLng;
 
+  /// What the person typed on the form without choosing a place for it.
+  final String initialSearch;
+
   const LocationPickerScreen({
     super.key,
     this.title = 'Set the exact location',
     this.confirmLabel = 'Confirm location',
     this.initialLat,
     this.initialLng,
+    this.initialSearch = '',
   });
 
   static Future<PickedLocation?> open(
@@ -57,10 +61,11 @@ class LocationPickerScreen extends StatefulWidget {
     String confirmLabel = 'Confirm location',
     double? initialLat,
     double? initialLng,
+    String initialSearch = '',
   }) =>
       Navigator.of(context).push<PickedLocation>(MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => LocationPickerScreen(title: title, confirmLabel: confirmLabel, initialLat: initialLat, initialLng: initialLng),
+        builder: (_) => LocationPickerScreen(title: title, confirmLabel: confirmLabel, initialLat: initialLat, initialLng: initialLng, initialSearch: initialSearch),
       ));
 
   @override
@@ -70,7 +75,7 @@ class LocationPickerScreen extends StatefulWidget {
 class _LocationPickerScreenState extends State<LocationPickerScreen> {
   final _map = MapController();
   gm.GoogleMapController? _gmap;
-  final _search = TextEditingController();
+  late final _search = TextEditingController(text: widget.initialSearch);
   Timer? _settle;
   Timer? _searchDebounce;
 
@@ -80,6 +85,10 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   bool _resolving = false;
   bool _locating = false;
   String? _address;
+
+  /// The place chosen from the search: its own name ("Apollo Hospital") stays
+  /// while the pin is on it, instead of the street address found there.
+  PickedLocation? _found;
   List<Map<String, dynamic>> _results = [];
   bool _searching = false;
 
@@ -90,14 +99,16 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       _center = LatLng(widget.initialLat!, widget.initialLng!);
     }
     // Both paths call setState, which isn't allowed until after initState.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final home = _center == null ? await Backend.instance.homePoint() : null;
       if (!mounted) return;
-      if (_center != null) {
+      if (home == null) {
         _resolve(_center!);
       } else {
-        setState(() => _center = LatLng(kDefaultCity.lat, kDefaultCity.lng));
+        setState(() => _center = LatLng(home.lat, home.lng));
         _locate(initial: true);
       }
+      if (widget.initialSearch.isNotEmpty) _onSearchChanged(widget.initialSearch);
     });
   }
 
@@ -111,12 +122,15 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
 
   Future<void> _locate({bool initial = false}) async {
     setState(() => _locating = true);
+    final start = _center!;
     final p = await Backend.instance.preciseLocation();
     if (!mounted) return;
     setState(() => _locating = false);
+    // They searched, or moved the map, while the GPS was looking: theirs counts.
+    if (initial && (_found != null || distanceKm(start.latitude, start.longitude, _center!.latitude, _center!.longitude) > 0.05)) return;
     if (p == null) {
-      // The map already sits on Chennai; say so — never pretend it's them.
-      if (initial && _center != null) _resolve(_center!);
+      // The map stays where it opened; say so — never pretend it's them.
+      if (initial) _resolve(_center!);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Couldn’t get your GPS location. Search for the place, or move the map to it.'),
       ));
@@ -156,7 +170,10 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     final gps = _gps;
     return gm.GoogleMap(
       initialCameraPosition: gm.CameraPosition(target: gm.LatLng(center.latitude, center.longitude), zoom: 17.5),
-      onMapCreated: (c) => _gmap = c,
+      onMapCreated: (c) {
+        _gmap = c;
+        _moveTo(_center!, 17.5); // the pin may have been placed before the map was ready
+      },
       onCameraMove: (pos) => _onCenterMoved(LatLng(pos.target.latitude, pos.target.longitude)),
       myLocationEnabled: gps != null,
       myLocationButtonEnabled: false,
@@ -181,11 +198,21 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   }
 
   Future<void> _resolve(LatLng at) async {
-    setState(() => _resolving = true);
+    final found = _found;
+    if (found != null && const Distance()(LatLng(found.lat, found.lng), at) < 20) {
+      setState(() {
+        _resolving = false;
+        _address = found.label;
+      });
+      return;
+    }
+    setState(() {
+      _resolving = true;
+      _address = null; // the old address isn't this place's
+    });
     final label = await Backend.instance.reverseGeocode(at.latitude, at.longitude);
-    if (!mounted) return;
     // Ignore a slow answer for a spot the user has already moved away from.
-    if (_center != null && (_center!.latitude - at.latitude).abs() > 1e-6) return;
+    if (!mounted || at != _center) return;
     setState(() {
       _resolving = false;
       _address = label;
@@ -195,14 +222,17 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   void _onSearchChanged(String q) {
     _searchDebounce?.cancel();
     if (q.trim().length < 3) {
-      setState(() => _results = []);
+      setState(() {
+        _results = [];
+        _searching = false;
+      });
       return;
     }
     _searchDebounce = Timer(const Duration(milliseconds: 450), () async {
       setState(() => _searching = true);
       final c = _center;
       final results = await Backend.instance.searchAddress(q, near: c == null ? null : (lat: c.latitude, lng: c.longitude));
-      if (!mounted) return;
+      if (!mounted || q != _search.text) return; // they typed on, or chose a place
       setState(() {
         _results = results;
         _searching = false;
@@ -213,13 +243,16 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   void _pickResult(Map<String, dynamic> r) {
     final at = LatLng(r['lat'] as double, r['lng'] as double);
     FocusScope.of(context).unfocus();
+    _searchDebounce?.cancel();
     setState(() {
       _results = [];
+      _searching = false;
       _search.clear();
       _center = at;
-      _address = r['label'] as String;
+      _found = PickedLocation(lat: at.latitude, lng: at.longitude, label: r['label'] as String);
     });
     _moveTo(at, 17.5);
+    _resolve(at);
   }
 
   void _confirm() {
@@ -429,7 +462,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       ],
                       const SizedBox(height: 16),
                       ElevatedButton(
-                        onPressed: center == null || _dragging ? null : _confirm,
+                        onPressed: center == null || _dragging || _resolving ? null : _confirm,
                         child: Text(widget.confirmLabel),
                       ),
                     ],

@@ -5,19 +5,51 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode, kIsWeb;
 import 'package:flutter/painting.dart' show decodeImageFromList;
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart' show XFile;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../firebase_options.dart';
 import 'geo_config.dart';
 import 'live_merge.dart';
 import 'edge.dart';
 import 'photos.dart';
 import 'usernames.dart';
 import 'support_service.dart';
+
+/// Connects this isolate to Firebase: the app itself, or one of the two that
+/// run while it is closed (a push, a tap on the native ringing page).
+Future<void> initFirebase() async {
+  if (Firebase.apps.isNotEmpty) return;
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Local end-to-end testing against the Firebase emulators (debug only):
+  //   flutter run --dart-define=USE_EMULATORS=true
+  if (kDebugMode && const bool.fromEnvironment('USE_EMULATORS')) {
+    await Backend.connectToEmulators(const String.fromEnvironment('EMULATOR_HOST', defaultValue: '10.0.2.2'));
+  } else {
+    unawaited(_activateAppCheck());
+  }
+}
+
+Future<void> _activateAppCheck() async {
+  const siteKey = String.fromEnvironment('RECAPTCHA_SITE_KEY');
+  if (kIsWeb && siteKey.isEmpty) return;
+  try {
+    await FirebaseAppCheck.instance.activate(
+      androidProvider: kDebugMode ? AndroidProvider.debug : AndroidProvider.playIntegrity,
+      appleProvider: kDebugMode ? AppleProvider.debug : AppleProvider.deviceCheck,
+      webProvider: kIsWeb ? ReCaptchaV3Provider(siteKey) : null,
+    );
+  } catch (_) {
+    debugPrint('App Check activation unavailable; startup continues.');
+  }
+}
 
 /// Recipient blood group -> donor groups that can give to it.
 const bloodCompatibility = <String, List<String>>{
@@ -32,6 +64,13 @@ const bloodCompatibility = <String, List<String>>{
 };
 
 const donorCooldownDays = 90;
+
+/// Whole days until a rest ends, for "90 days to go". Counted in hours, so a
+/// server clock a little ahead of this phone doesn't make it 91.
+int restDaysLeft(DateTime until, {DateTime? now}) {
+  final left = until.difference(now ?? DateTime.now());
+  return left.isNegative ? 0 : max(1, (left.inHours / 24).ceil());
+}
 
 /// Where a map opens before (or without) a GPS fix: Chennai Central. Display
 /// only — never stored as anyone's location (see Backend.isFallback).
@@ -62,6 +101,9 @@ const kTermsVersion = '2026-10-28';
 const kActionTimeout = Duration(seconds: 10);
 const kNoConnectionMessage = 'No connection. Try again.';
 
+/// The rules refuse a request or an accept under a name over 100 characters.
+const kMaxNameLength = 60;
+
 /// First word of a name — all that `donors_public` and other donors see.
 String firstWordOf(String name) => name.trim().split(RegExp(r'\s+')).first;
 
@@ -74,7 +116,7 @@ String? requestOutcomeNote(Map<String, dynamic> r, {required bool forRequester})
   if (status == 'cancelled' && cancelReason == 'limit' && forRequester) {
     return 'This request was not sent: you already have active requests, or reached 5 today.';
   }
-  if (status == 'cancelled' && cancelReason == 'banned') return 'This request was closed by the Rakta Bandhan team.';
+  if (status == 'cancelled' && (cancelReason == 'banned' || cancelReason == 'admin')) return 'This request was closed by the Rakta Bandhan team.';
   if (status == 'fulfilled' && r['auto_completed'] != null) return 'Completed automatically after 48 hours with one confirmation.';
   if (status == 'open' && r['auto_released_at'] != null && forRequester) {
     return 'Your donor didn’t confirm in 24 hours, so we reopened your request.';
@@ -219,7 +261,7 @@ List<String> _geohashCellsAround(double lat, double lng, int precision) {
   return cells.toList();
 }
 
-/// A request the rules would refuse, caught before it is sent. The message
+/// Something the rules would refuse, caught before it is sent. The message
 /// is safe to show as is.
 class InvalidRequestException implements Exception {
   final String message;
@@ -244,22 +286,20 @@ class DonorOnCooldownException implements Exception {
 }
 
 /// Thrown when a donor tries to accept a second request while already
-/// matched on another one. `request_detail_screen.dart` checks this
-/// proactively (`_findExistingActiveMatch`) before calling acceptRequest;
-/// this is the transactional backstop for the race that check can't cover.
+/// matched on another one, [requestId].
 class DonorAlreadyMatchedException implements Exception {
-  const DonorAlreadyMatchedException();
+  final String requestId;
+  const DonorAlreadyMatchedException(this.requestId);
   @override
   String toString() => 'You already have an active match. Finish or cancel it first.';
 }
 
 /// Firebase data layer for Rakta Bandhan.
 ///
-/// No Cloud Functions run behind this (Spark plan, see backend/README.md)
-/// — matching, accept-locking, contact reveal, admin verification/ban, and
-/// the 90-day cooldown are all done here, client-side, backed by Firestore
-/// transactions and security rules for the parts that need to stay honest
-/// (see backend/firestore.rules).
+/// Matching, accept-locking, admin verification/ban and the 90-day cooldown
+/// are all done here, client-side, in Firestore transactions, and
+/// backend/firestore.rules keeps them honest. The Cloud Functions
+/// (functions/) send pushes and tidy up afterwards.
 class Backend {
   Backend._();
   static final Backend instance = Backend._();
@@ -306,12 +346,34 @@ class Backend {
       'email': email.trim(),
       'code': code.trim(),
     });
+    leaving = false;
     final cred = await _auth.signInWithCustomToken(result.data['token'] as String);
     _logEvent('login', {'method': 'email_code'});
     return cred.user!;
   }
 
-  Future<void> signOut() => _auth.signOut();
+  /// This app is ending the sign-in itself, so there is nothing to explain
+  /// (LiveEventsHost says why when it ends any other way).
+  bool leaving = false;
+
+  Future<void> signOut() {
+    leaving = true;
+    return _auth.signOut();
+  }
+
+  /// Signs out and returns true if the server no longer has this sign-in: it
+  /// was deleted on another phone or by an admin. The saved session looks
+  /// fine for up to an hour after that.
+  Future<bool> signInGone() async {
+    try {
+      await _auth.currentUser?.reload();
+      return false;
+    } on FirebaseAuthException catch (e) {
+      if (!const ['user-not-found', 'user-disabled', 'user-token-expired'].contains(e.code)) return false;
+      await signOut();
+      return true;
+    }
+  }
 
   /// Last step of account deletion: the sign-in account itself. A function
   /// removes it, because the user has no password to re-enter for Firebase's
@@ -357,6 +419,9 @@ class Backend {
       }
       return message;
     }
+    if (e is TimeoutException || (e is FirebaseException && e.code == 'unavailable')) {
+      return 'No internet connection. Check your network and try again.';
+    }
     final code = e is FirebaseAuthException ? e.code : '';
     return switch (code) {
       'invalid-email' => 'That email address doesn’t look right.',
@@ -392,9 +457,13 @@ class Backend {
   Stream<DocumentSnapshot<Map<String, dynamic>>> myDonorDocStream() =>
       _db.collection('donors').doc(_uid).snapshots();
 
-  /// Live data of one request (null once it no longer exists).
-  Stream<Map<String, dynamic>?> requestStream(String id) =>
-      _db.collection('requests').doc(id).snapshots().map((s) => s.data());
+  /// Live data of one request (null once it no longer exists). A phone that is
+  /// offline and has never seen it gets an error until it is back online: it
+  /// can't say that the request is gone.
+  Stream<Map<String, dynamic>?> requestStream(String id) => _db.collection('requests').doc(id).snapshots().map((s) {
+        if (!s.exists && s.metadata.isFromCache) throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+        return s.data();
+      });
 
   Future<bool> hasProfile() async => (await myDonorDoc()).exists;
 
@@ -561,12 +630,19 @@ class Backend {
         as String?;
   }
 
-  /// Account deletion: the ID image document goes with the profile.
-  Future<void> deleteMyIdProof() async {
-    if (kEdgeUrl.isNotEmpty) {
-      await _edge.deleteMedia('id_proofs/$_uid/proof.jpg');
+  /// Before an account goes: this person's photos and community posts. Only
+  /// they and administrators may delete the files, so the server can't do it
+  /// once the profile is gone. Throws while the photo server is unreachable.
+  Future<void> deletePhotosAndPosts(String uid) async {
+    final photo = (await _db.collection('donors').doc(uid).get()).data()?['photo_path'] as String?;
+    if (kEdgeUrl.isNotEmpty) await _edge.deleteMedia('id_proofs/$uid/proof.jpg');
+    // The owner writes this path: never follow it into someone else's folder.
+    if (photo != null && photo.startsWith('avatars/$uid/')) await _edge.deleteMedia(photo);
+    final posts = await _db.collection('community_stories').where('author_uid', isEqualTo: uid).get();
+    for (final post in posts.docs) {
+      await deleteMyStory(post.id);
     }
-    await _idProofRef(_uid).delete();
+    await _idProofRef(uid).delete();
   }
 
   /// Profile photo on R2 under a random name. Its link is stored only on
@@ -590,25 +666,28 @@ class Backend {
     return url;
   }
 
-  /// Removes the profile photo (file and link). Also used by account deletion.
-  Future<void> removeProfilePhoto({bool keepProfileField = false}) async {
+  /// Removes the profile photo (file and link).
+  Future<void> removeProfilePhoto() async {
     final path = (await myDonorDoc()).data()?['photo_path'] as String?;
     if (path != null) await _edge.deleteMedia(path);
-    if (!keepProfileField) {
-      await _db.collection('donors').doc(_uid).update({
-        'photo_url': FieldValue.delete(),
-        'photo_path': FieldValue.delete(),
-        'photo_updated_at': FieldValue.delete(),
-      });
-    }
+    await _db.collection('donors').doc(_uid).update({
+      'photo_url': FieldValue.delete(),
+      'photo_path': FieldValue.delete(),
+      'photo_updated_at': FieldValue.delete(),
+    });
   }
 
   Future<void> setAvailability(bool available) async {
     // The rules refuse this during the post-donation rest period anyway;
     // checking first gives the UI a clear reason instead of a denied write.
     if (available && onCooldown((await myDonorDoc()).data())) throw const DonorOnCooldownException();
-    await _db.runTransaction((tx) async {
-      tx.update(_db.collection('donors').doc(_uid), {'is_available': available});
+    await act((tx) async {
+      tx.update(_db.collection('donors').doc(_uid), {
+        'is_available': available,
+        // The rest is over. Left in place, its date would switch them on
+        // again after they switch themselves off (maybeReactivate).
+        if (available) 'reactivation_scheduled_at': FieldValue.delete(),
+      });
       tx.update(_db.collection('donors_public').doc(_uid), {
         'is_available': available,
         'updated_at': FieldValue.serverTimestamp(),
@@ -626,7 +705,7 @@ class Backend {
   /// Stored on the private profile so a future Blaze push function can
   /// honour the same preference server-side.
   Future<void> setUrgentAlerts(bool enabled) =>
-      _db.collection('donors').doc(_uid).update({'urgent_alerts': enabled});
+      act((tx) async => tx.update(_db.collection('donors').doc(_uid), {'urgent_alerts': enabled}));
 
   /// FCM device token, for the Blaze-era push functions (urgent alerts,
   /// incoming calls, chat). Owner-only doc, so never visible to others.
@@ -634,9 +713,6 @@ class Backend {
         'fcm_token': token,
         'fcm_token_updated_at': FieldValue.serverTimestamp(),
       });
-
-  /// Sign-out: this phone should stop getting pushes for this account.
-  Future<void> clearPushToken() => _db.collection('donors').doc(_uid).update({'fcm_token': FieldValue.delete()});
 
   /// Client-side stand-in for scheduledReactivation.js — call on profile load.
   Future<void> maybeReactivate() async {
@@ -765,10 +841,7 @@ class Backend {
   ///
   /// The rules accept exactly these keys, 1–10 units, a label of at most
   /// 200 characters and a point inside India; the same limits are checked
-  /// here first with a readable message. Throws [TimeoutException] after
-  /// [kActionTimeout] — the write may still be queued on the phone, which is
-  /// why a retry with the same [requestId] waits for it instead of writing
-  /// again.
+  /// here first with a readable message. Sent now or not at all (see [act]).
   Future<String> createRequest({
     required String bloodGroup,
     required int unitsNeeded,
@@ -784,38 +857,63 @@ class Backend {
     // Geocoder addresses can run long; the start is the part that matters.
     if (label.length > 200) label = label.substring(0, 200);
     final ref = _db.collection('requests').doc(requestId);
-    return _writeRequest(ref, bloodGroup, unitsNeeded, urgency, lat, lng, label, checkQueued: requestId != null).timeout(kActionTimeout);
-  }
-
-  Future<String> _writeRequest(DocumentReference<Map<String, dynamic>> ref, String bloodGroup, int unitsNeeded, String urgency,
-      double lat, double lng, String label, {required bool checkQueued}) async {
-    // Not in the local cache (the get throws) means nothing is queued.
-    final queued = checkQueued &&
-        await ref.get(const GetOptions(source: Source.cache)).then((s) => s.exists, onError: (Object _) => false);
-    if (queued) {
-      await _db.waitForPendingWrites();
+    try {
+      await act((tx) async {
+        final requester = (await tx.get(_db.collection('donors').doc(_uid))).data();
+        final now = DateTime.now();
+        tx.set(ref, {
+          'requester_uid': _uid,
+          'requester_name': requester?['name'] ?? 'Requester',
+          'requester_username': requester?['username'],
+          'blood_group': bloodGroup,
+          'units_needed': unitsNeeded,
+          'urgency': urgency,
+          'location_label': label,
+          'geohash': encodeGeohash(lat, lng),
+          'lat': lat,
+          'lng': lng,
+          'status': 'open',
+          'created_at': FieldValue.serverTimestamp(),
+          'expires_at': Timestamp.fromDate(now.add(const Duration(hours: requestExpiryHours))),
+          'purge_at': Timestamp.fromDate(now.add(const Duration(days: 365))),
+        });
+      });
+    } on FirebaseException catch (e) {
+      // The first try did arrive: the rules don't let a retry write it again.
+      if (e.code != 'permission-denied' || !await _exists(ref)) rethrow;
       return ref.id;
     }
-    final requester = (await myDonorDoc()).data();
-    final now = DateTime.now();
-    await ref.set({
-      'requester_uid': _uid,
-      'requester_name': requester?['name'] ?? 'Requester',
-      'requester_username': requester?['username'],
-      'blood_group': bloodGroup,
-      'units_needed': unitsNeeded,
-      'urgency': urgency,
-      'location_label': label,
-      'geohash': encodeGeohash(lat, lng),
-      'lat': lat,
-      'lng': lng,
-      'status': 'open',
-      'created_at': FieldValue.serverTimestamp(),
-      'expires_at': Timestamp.fromDate(now.add(const Duration(hours: requestExpiryHours))),
-      'purge_at': Timestamp.fromDate(now.add(const Duration(days: 365))),
-    });
     _logEvent('request_created', {'blood_group': bloodGroup, 'urgency': urgency});
     return ref.id;
+  }
+
+  /// False too for a document this person may not read, or that never was.
+  static Future<bool> _exists(DocumentReference<Map<String, dynamic>> ref) =>
+      ref.get(const GetOptions(source: Source.server)).timeout(kActionTimeout).then((s) => s.exists, onError: (Object _) => false);
+
+  /// One change, all of it or nothing, within [kActionTimeout].
+  /// A transaction never waits in the phone's outbox, where it would go
+  /// through hours later; and as the phone repeats a failed one by itself, a
+  /// try that starts after the person was told "no connection" stops here.
+  Future<T> act<T>(Future<T> Function(Transaction tx) change) {
+    final clock = Stopwatch()..start();
+    Object? refusal; // what [change] threw; a browser gives back a shapeless copy
+    Future<T> attempt() => _db.runTransaction((tx) async {
+          refusal = null;
+          if (clock.elapsed >= kActionTimeout) throw TimeoutException(null);
+          try {
+            return await change(tx);
+          } catch (e) {
+            refusal = e;
+            rethrow;
+          }
+        });
+    // The rules also refuse when somebody else was quicker by a moment: a
+    // second look finds the right answer.
+    return attempt()
+        .onError<FirebaseException>((_, _) => attempt(), test: (e) => e.code == 'permission-denied')
+        .timeout(kActionTimeout)
+        .onError((Object e, stack) => Error.throwWithStackTrace(refusal ?? e, stack));
   }
 
   /// Report an open request (H5). Same reports inbox as stories and chats.
@@ -828,14 +926,34 @@ class Backend {
         'created_at': FieldValue.serverTimestamp(),
       });
 
-  /// Wording for a failed request/accept/confirm: the offline message on a
-  /// timeout, [fallback] otherwise.
-  static String actionError(Object e, String fallback) => e is TimeoutException ? kNoConnectionMessage : fallback;
+  /// What to tell the person after a failed action: the reason if it is one
+  /// they can do something about, else [fallback].
+  static String actionError(Object e, String fallback) => switch (e) {
+        InvalidRequestException(:final message) => message,
+        TimeoutException() || FirebaseException(code: 'unavailable') => kNoConnectionMessage,
+        _ => fallback,
+      };
 
-  Future<void> cancelRequest(String requestId) => _db.collection('requests').doc(requestId).update({
-        'status': 'cancelled',
-        'cancelled_at': FieldValue.serverTimestamp(),
+  /// Cancelling twice is fine. Throws [InvalidRequestException] when it is
+  /// too late: expired, completed, or already confirmed by one of the two.
+  Future<void> cancelRequest(String requestId) => act((tx) async {
+        final ref = _db.collection('requests').doc(requestId);
+        final request = (await tx.get(ref)).data();
+        final status = request?['status'];
+        if (status == 'cancelled') return;
+        if (status != 'open' && status != 'matched') throw const InvalidRequestException('This request is already closed.');
+        if (donationConfirmed(request!)) {
+          throw const InvalidRequestException('This donation is already confirmed, so the request can’t be cancelled.');
+        }
+        tx.update(ref, {'status': 'cancelled', 'cancelled_at': FieldValue.serverTimestamp()});
       });
+
+  /// One of the two has said the donation happened: too late to cancel the
+  /// request or give it back.
+  static bool donationConfirmed(Map<String, dynamic> request) =>
+      request['donor_confirmed_at'] != null || request['requester_confirmed_at'] != null;
+
+  final _expiryTried = <String>{};
 
   /// Lazy stand-in for the Blaze-only expireOldRequests scheduled function
   /// — call opportunistically wherever a request doc is already being
@@ -845,12 +963,16 @@ class Backend {
   Future<void> expireIfStale(String requestId, Map<String, dynamic> data) async {
     if (data['status'] != 'open') return;
     final expiresAt = data['expires_at'] as Timestamp?;
-    if (expiresAt == null || expiresAt.toDate().isAfter(DateTime.now())) return;
+    // A minute late, so a clock that is a little fast doesn't waste the try.
+    if (expiresAt == null || expiresAt.toDate().add(const Duration(minutes: 1)).isAfter(DateTime.now())) return;
+    // Once each: this phone's clock may be far off, and then the server says no.
+    if (!_expiryTried.add('$requestId ${expiresAt.seconds}')) return;
     try {
-      await _db.collection('requests').doc(requestId).update({
-        'status': 'expired',
-        'expired_at': FieldValue.serverTimestamp(),
-      });
+      // A transaction, so a refused one never shows as expired for a moment.
+      await act((tx) async => tx.update(_db.collection('requests').doc(requestId), {
+            'status': 'expired',
+            'expired_at': FieldValue.serverTimestamp(),
+          }));
     } catch (_) {
       // Already transitioned by someone else / no longer open — fine.
     }
@@ -858,19 +980,30 @@ class Backend {
 
   /// Donor accepts an open request. A Firestore transaction still
   /// serializes concurrent accepts correctly even without a Cloud
-  /// Function — only one donor's write wins; the loser gets this thrown.
+  /// Function — only one donor's write wins; the loser gets
+  /// [RequestAlreadyClaimedException]. Accepting twice (a double tap, this
+  /// account's other phone, a retry) is one accept.
   /// Also enforces "one active match per donor" transactionally: the
   /// donor's own `active_request_id` is the lock, self-healed here if it
   /// points at a request that's no longer actually active (matched
   /// elsewhere finished/cancelled without this donor's client seeing it).
-  /// Throws [TimeoutException] after [kActionTimeout].
-  Future<void> acceptRequest(String requestId) => _acceptRequest(requestId).timeout(kActionTimeout);
-
-  Future<void> _acceptRequest(String requestId) async {
-    if (await completeMyDonationIfConfirmed()) {
-      throw const DonorOnCooldownException();
+  Future<void> acceptRequest(String requestId) async {
+    try {
+      await _accept(requestId);
+    } on DonorOnCooldownException {
+      // Their last donation may be complete without its rest applied yet.
+      completeMyDonationIfConfirmed().ignore();
+      rethrow;
+    } on FirebaseException catch (e) {
+      // Only its two people can read a request that is no longer open.
+      final ref = _db.collection('requests').doc(requestId);
+      if (e.code == 'permission-denied' && !await _exists(ref)) throw const RequestAlreadyClaimedException();
+      rethrow;
     }
-    await _db.runTransaction((tx) async {
+    _logEvent('request_matched', {'request_id': requestId});
+  }
+
+  Future<void> _accept(String requestId) => act((tx) async {
       final donorRef = _db.collection('donors').doc(_uid);
       final donorSnap = await tx.get(donorRef);
       if (!donorSnap.exists) throw StateError('No donor profile.');
@@ -884,9 +1017,8 @@ class Backend {
         );
         final stillActive =
             activeSnap.exists && activeSnap.data()?['status'] == 'matched';
-        if (stillActive) throw const DonorAlreadyMatchedException();
-        // Completed while this app wasn't looking: its cooldown applies
-        // first (completeMyDonationIfConfirmed, run before this transaction).
+        if (stillActive) throw DonorAlreadyMatchedException(activeId);
+        // Completed while this app wasn't looking: its cooldown comes first.
         if (activeSnap.data()?['status'] == 'fulfilled' &&
             activeSnap.data()?['matched_donor_id'] == _uid) {
           throw const DonorOnCooldownException();
@@ -894,9 +1026,12 @@ class Backend {
       }
 
       final reqRef = _db.collection('requests').doc(requestId);
-      final reqSnap = await tx.get(reqRef);
-      if (!reqSnap.exists || reqSnap.data()!['status'] != 'open') {
-        throw const RequestAlreadyClaimedException();
+      final request = (await tx.get(reqRef)).data();
+      if (request?['status'] == 'matched' && request?['matched_donor_id'] == _uid) return;
+      if (request?['status'] != 'open') throw const RequestAlreadyClaimedException();
+      if (request!['requester_uid'] == _uid) throw const InvalidRequestException('This is your own request.');
+      if (!(bloodCompatibility[request['blood_group']]?.contains(donor['blood_group']) ?? false)) {
+        throw InvalidRequestException('Your blood group can’t be given to ${request['blood_group']}.');
       }
 
       tx.update(reqRef, {
@@ -907,17 +1042,21 @@ class Backend {
         'requester_phone': FieldValue.delete(), // Remove legacy values without copying contact details.
         'matched_donor_phone': FieldValue.delete(),
         'matched_at': FieldValue.serverTimestamp(),
+        // A request someone else just gave back may still carry their
+        // confirmation, block and last message: this match starts without.
+        for (final leftover in const ['donor_confirmed_at', 'requester_confirmed_at', 'chat_closed_by', 'chat_closed_at',
+            'last_message', 'nudged_donor_at', 'nudged_requester_at'])
+          leftover: FieldValue.delete(),
       });
       tx.update(donorRef, {'active_request_id': requestId});
     });
-    _logEvent('request_matched', {'request_id': requestId});
-  }
 
   /// The matched donor backs out ("I can't make it"). The request goes
   /// back to `open` with a fresh expiry window so other donors can accept
   /// it, and the donor's lock is freed. Their name/phone come off the doc.
+  /// Throws [InvalidRequestException] once either person has confirmed.
   Future<void> releaseMatch(String requestId) async {
-    await _db.runTransaction((tx) async {
+    await act((tx) async {
       final reqRef = _db.collection('requests').doc(requestId);
       final reqSnap = await tx.get(reqRef);
       final data = reqSnap.data();
@@ -925,6 +1064,9 @@ class Backend {
           data['status'] != 'matched' ||
           data['matched_donor_id'] != _uid) {
         return;
+      }
+      if (donationConfirmed(data)) {
+        throw const InvalidRequestException('This donation is already confirmed, so you can’t back out now.');
       }
       tx.update(reqRef, {
         'status': 'open',
@@ -942,7 +1084,7 @@ class Backend {
       tx.update(_db.collection('donors').doc(_uid), {
         'active_request_id': null,
       });
-    }).timeout(kActionTimeout);
+    });
     _logEvent('request_released', {'request_id': requestId});
   }
 
@@ -956,21 +1098,21 @@ class Backend {
   ///   - by [completeMyDonationIfConfirmed] as an in-app fallback.
   /// The donor's `active_request_id` lock is the "apply once" guard: it is
   /// cleared in the same write, and the history record is keyed by the
-  /// request id, so no path can double-apply. Returns true if this
-  /// confirmation completed the request.
+  /// request id, so no path can double-apply. Returns true if the donation
+  /// is now complete. Confirming twice is one confirmation.
   Future<bool> donorConfirmDonation(String requestId) async {
     var closed = false;
     var alreadyConfirmed = false;
 
-    await _db.runTransaction((tx) async {
+    await act((tx) async {
       final reqRef = _db.collection('requests').doc(requestId);
       final req = (await tx.get(reqRef)).data();
-      if (req == null || req['status'] != 'matched' || req['matched_donor_id'] != _uid) {
-        throw StateError('This request is no longer active.');
-      }
-      alreadyConfirmed = req['donor_confirmed_at'] != null;
+      final mine = req?['matched_donor_id'] == _uid;
+      alreadyConfirmed = mine && req?['donor_confirmed_at'] != null;
+      closed = req?['status'] == 'fulfilled';
       if (alreadyConfirmed) return;
-      closed = req['requester_confirmed_at'] != null;
+      if (!mine || req?['status'] != 'matched') throw const InvalidRequestException('This request is no longer active.');
+      closed = req!['requester_confirmed_at'] != null;
       final donor = closed ? (await tx.get(_db.collection('donors').doc(_uid))).data() : null;
       tx.update(reqRef, {
         'donor_confirmed_at': FieldValue.serverTimestamp(),
@@ -980,9 +1122,9 @@ class Backend {
       if (closed && donor?['active_request_id'] == requestId) {
         _writeDonorCompletion(tx, _uid, requestId, req, confirmedBy: 'self');
       }
-    }).timeout(kActionTimeout);
-    if (alreadyConfirmed) return false;
-    if (closed) await _bumpImpactCounter();
+    });
+    if (alreadyConfirmed) return closed;
+    if (closed) unawaited(_bumpImpactCounter());
     _logEvent('donation_confirmed', {'request_id': requestId, 'by': 'donor'});
     return closed;
   }
@@ -993,31 +1135,32 @@ class Backend {
   Future<bool> requesterConfirmDonation(String requestId) async {
     var closed = false;
     var alreadyConfirmed = false;
-    await _db.runTransaction((tx) async {
+    await act((tx) async {
       final reqRef = _db.collection('requests').doc(requestId);
       final req = (await tx.get(reqRef)).data();
-      if (req == null || req['status'] != 'matched' || req['requester_uid'] != _uid) {
-        throw StateError('This request is no longer active.');
-      }
-      alreadyConfirmed = req['requester_confirmed_at'] != null;
+      final mine = req?['requester_uid'] == _uid;
+      alreadyConfirmed = mine && req?['requester_confirmed_at'] != null;
+      closed = req?['status'] == 'fulfilled';
       if (alreadyConfirmed) return;
-      closed = req['donor_confirmed_at'] != null;
+      if (!mine || req?['status'] != 'matched') throw const InvalidRequestException('This request is no longer active.');
+      closed = req!['donor_confirmed_at'] != null;
       tx.update(reqRef, {
         'requester_confirmed_at': FieldValue.serverTimestamp(),
         if (closed) 'status': 'fulfilled',
         if (closed) 'fulfilled_at': FieldValue.serverTimestamp(),
       });
-    }).timeout(kActionTimeout);
-    if (alreadyConfirmed) return false;
-    if (closed) await _bumpImpactCounter();
+    });
+    if (alreadyConfirmed) return closed;
+    if (closed) unawaited(_bumpImpactCounter());
     _logEvent('donation_confirmed', {'request_id': requestId, 'by': 'requester'});
     return closed;
   }
 
-  /// Applies the donor's side of a donation the requester completed, if the
-  /// function hasn't already (e.g. functions not deployed, or offline).
+  /// Applies the donor's side of a request the requester completed or
+  /// cancelled, if the function hasn't already (e.g. functions not deployed,
+  /// or offline): a donor still held by a finished match gets no alerts.
   /// Idempotent; cheap no-op when there's nothing to apply. Returns true if
-  /// it applied something.
+  /// it recorded a donation.
   Future<bool> completeMyDonationIfConfirmed() async {
     final uid = currentUser?.uid;
     if (uid == null) return false;
@@ -1027,6 +1170,7 @@ class Backend {
       final donor = (await tx.get(_db.collection('donors').doc(uid))).data();
       final req = (await tx.get(_db.collection('requests').doc(activeId))).data();
       if (donor?['active_request_id'] != activeId || req == null) return false;
+      if (req['status'] == 'cancelled') tx.update(_db.collection('donors').doc(uid), {'active_request_id': null});
       if (req['status'] != 'fulfilled' || req['matched_donor_id'] != uid) return false;
       _writeDonorCompletion(tx, uid, activeId, req, confirmedBy: 'self');
       return true;
@@ -1038,7 +1182,11 @@ class Backend {
   /// released, and one history record keyed by the request id.
   void _writeDonorCompletion(Transaction tx, String donorId, String requestId, Map<String, dynamic> req,
       {required String confirmedBy, String? verifiedBy}) {
-    final reactivateAt = DateTime.now().add(const Duration(days: donorCooldownDays));
+    // The rules refuse a rest that ends too soon, which a phone clock that is
+    // days behind would write; these times came from the server.
+    final now = [DateTime.now(), for (final k in const ['donor_confirmed_at', 'requester_confirmed_at', 'fulfilled_at']) ?(req[k] as Timestamp?)?.toDate()]
+        .reduce((a, b) => a.isAfter(b) ? a : b);
+    final reactivateAt = now.add(const Duration(days: donorCooldownDays));
     tx.update(_db.collection('donors').doc(donorId), {
       'last_donation_date': FieldValue.serverTimestamp(),
       'is_available': false,
@@ -1305,15 +1453,15 @@ class Backend {
   /// explicit consent to publish it under their name.
   Future<void> submitTestimonial({required String quote, required String role}) async {
     final donor = (await myDonorDoc()).data();
-    await _db.collection('testimonial_submissions').add({
-      'author_uid': _uid,
-      'name': donor?['name'] ?? '',
-      'username': donor?['username'],
-      'quote': quote.trim(),
-      'role': role.trim(),
-      'consent_to_publish': true,
-      'created_at': FieldValue.serverTimestamp(),
-    });
+    await act((tx) async => tx.set(_db.collection('testimonial_submissions').doc(), {
+          'author_uid': _uid,
+          'name': donor?['name'] ?? '',
+          'username': donor?['username'],
+          'quote': quote.trim(),
+          'role': role.trim(),
+          'consent_to_publish': true,
+          'created_at': FieldValue.serverTimestamp(),
+        }));
   }
 
   Stream<QuerySnapshot<Map<String, dynamic>>> testimonialSubmissionsStream() => _db
@@ -1440,17 +1588,12 @@ class Backend {
     await _logAdminAction('delete_hospital', id);
   }
 
-  /// Removes a donor's profile (`donors` + `donors_public`) entirely — for
-  /// spam signups, duplicates, or a takedown request. This only deletes the
-  /// Firestore profile: the underlying Firebase Auth account still exists
-  /// and can sign back in, since disabling/deleting another user's Auth
-  /// account needs the Admin SDK (Blaze-only). `is_banned` (adminBanDonor)
-  /// is the Spark-compatible way to actually lock someone out; use delete
-  /// only when the record itself, not just access, needs to go.
+  /// Removes a donor entirely — for spam signups, duplicates, or a takedown
+  /// request. The `onDonorDeleted` function then removes their sign-in
+  /// account and what else is stored under it. To lock someone out and keep
+  /// the record, ban them instead.
   Future<void> adminDeleteDonor(String donorId) async {
-    if (kEdgeUrl.isNotEmpty) {
-      await _edge.deleteMedia('id_proofs/$donorId/proof.jpg');
-    }
+    await deletePhotosAndPosts(donorId);
     await _db.runTransaction((tx) async {
       final profile = _db.collection('donors').doc(donorId);
       final username = (await tx.get(profile)).data()?['username'] as String?;
@@ -1458,7 +1601,6 @@ class Backend {
         final claim = _db.collection('usernames').doc(username);
         if ((await tx.get(claim)).data()?['uid'] == donorId) tx.delete(claim);
       }
-      tx.delete(_idProofRef(donorId));
       tx.delete(_db.collection('donors_public').doc(donorId));
       tx.delete(profile);
     });
@@ -1531,19 +1673,27 @@ class Backend {
         image.dispose();
       } catch (_) {}
     }
-    await ref.set({
-      'author_uid': _uid,
-      // Public identity is the username only — no registered name on posts.
-      'author_username': donor?['username'],
-      'topic': topic,
-      'body': body.trim(),
-      'blood_group': bloodGroup,
-      'location_label': locationLabel,
-      'image_url': ?imageUrl,
-      'image_path': ?imagePath,
-      'image_aspect': ?imageAspect,
-      'created_at': FieldValue.serverTimestamp(),
-    });
+    try {
+      await act((tx) async => tx.set(ref, {
+            'author_uid': _uid,
+            // Public identity is the username only — no registered name on posts.
+            'author_username': donor?['username'],
+            'topic': topic,
+            'body': body.trim(),
+            'blood_group': bloodGroup,
+            'location_label': locationLabel,
+            'image_url': ?imageUrl,
+            'image_path': ?imagePath,
+            'image_aspect': ?imageAspect,
+            'created_at': FieldValue.serverTimestamp(),
+          }));
+    } catch (_) {
+      // Maybe only the answer got lost on its way back.
+      if (!await _exists(ref)) {
+        if (imagePath != null) await _edge.deleteMedia(imagePath).catchError((_) {});
+        rethrow;
+      }
+    }
     _logEvent('story_posted', {'has_photo': photo != null ? 1 : 0});
   }
 
@@ -1565,7 +1715,7 @@ class Backend {
       image.dispose();
     }
     try {
-      await ref.update(data);
+      await act((tx) async => tx.update(ref, data));
     } catch (_) {
       if (uploadedPath != null) await _edge.deleteMedia(uploadedPath).catchError((_) {});
       rethrow;
@@ -1653,25 +1803,48 @@ class Backend {
         return null;
       }
       try {
-        return await Geolocator.getCurrentPosition(
-          locationSettings: LocationSettings(accuracy: LocationAccuracy.high, timeLimit: timeout),
-        );
+        return await _position(timeout);
       } on TimeoutException {
         if (kIsWeb) return null;
-        return await Geolocator.getLastKnownPosition();
+        final last = await Geolocator.getLastKnownPosition();
+        // Older than this, they may be somewhere else by now.
+        return last != null && DateTime.now().difference(last.timestamp).inMinutes < 10 ? last : null;
       }
     } catch (_) {
       return null;
     }
   }
 
-  /// Where to *centre a map* when there's no real fix: the device position
-  /// if available, else Chennai (kDefaultCity). Display only — this used to feed
-  /// registration and request creation too, which silently put anyone with
-  /// slow GPS in Thiruvananthapuram. Check [isFallback] before trusting it.
-  Future<Position> currentPosition() async => await preciseLocation() ?? _fallbackPosition();
+  static const _plainGpsKey = 'rb_plain_gps';
 
-  static bool isFallback(Position p) => p.accuracy == 0 && p.latitude == kDefaultCity.lat && p.longitude == kDefaultCity.lng;
+  /// With Wi-Fi off, Google's location service asks to switch more on ("turn
+  /// on device location") each time. After one "No thanks" the phone's own
+  /// location service is used, which works with GPS alone and never asks.
+  Future<Position> _position(Duration timeout) async {
+    final prefs = await SharedPreferences.getInstance();
+    final plain = AndroidSettings(accuracy: LocationAccuracy.high, timeLimit: timeout, forceLocationManager: true);
+    if (prefs.getBool(_plainGpsKey) ?? false) return Geolocator.getCurrentPosition(locationSettings: plain);
+    try {
+      return await Geolocator.getCurrentPosition(locationSettings: LocationSettings(accuracy: LocationAccuracy.high, timeLimit: timeout));
+    } on LocationServiceDisabledException {
+      await prefs.setBool(_plainGpsKey, true);
+      return Geolocator.getCurrentPosition(locationSettings: plain);
+    }
+  }
+
+  /// Where a map opens when the phone's own location is off or not found: the
+  /// area this person registered with, else Chennai (kDefaultCity). To look
+  /// at only: never store it as where someone is (see [preciseLocation]).
+  Future<({double lat, double lng})> homePoint() async {
+    try {
+      // The phone's own copy, which is there at once with or without internet.
+      final me = (await _db.collection('donors').doc(_uid).get(const GetOptions(source: Source.cache))).data();
+      if (me case {'lat': final num lat, 'lng': final num lng}) return (lat: lat.toDouble(), lng: lng.toDouble());
+    } catch (_) {
+      // No profile yet.
+    }
+    return kDefaultCity;
+  }
 
   /// Address lookups are a nicety — never let a slow geocoding server hold
   /// up registration or a request (callers fall back to no label).
@@ -1795,16 +1968,4 @@ class Backend {
     return parts.take(2).join(', ');
   }
 
-  Position _fallbackPosition() => Position(
-        latitude: kDefaultCity.lat,
-        longitude: kDefaultCity.lng,
-        timestamp: DateTime.now(),
-        accuracy: 0,
-        altitude: 0,
-        altitudeAccuracy: 0,
-        heading: 0,
-        headingAccuracy: 0,
-        speed: 0,
-        speedAccuracy: 0,
-      );
 }

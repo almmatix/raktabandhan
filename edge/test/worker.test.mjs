@@ -183,6 +183,12 @@ describe('uploading photos', () => {
       'community/u1/post_two22.jpg',
     ]);
   });
+
+  test('one person can keep 50 post photos, not more', async () => {
+    for (let i = 0; i < 50; i++) await r2.put(`community/u1/post_${i}`, JPEG);
+    assert.equal((await put('/media/community/u1/post_more1.jpg', JPEG)).status, 429);
+    assert.equal((await put('/media/community/u2/post_other.jpg', JPEG, { claims: { sub: 'u2' } })).status, 201);
+  });
 });
 
 describe('downloading photos', () => {
@@ -234,15 +240,16 @@ describe('removing photos', () => {
     assert.equal(r2.keys().length, 0);
   });
 
-  test('an admin can remove a community photo or an ID photo, but not a private avatar', async () => {
+  test('an admin can remove anyone’s photo, a stranger cannot', async () => {
     await put('/media/community/u1/post_abc123.jpg', JPEG);
     await put('/media/avatars/u1/avatar_aaaa.jpg', JPEG);
     net.restore();
     net = routeFetch([jwksRoute(signer.jwks), firestoreRoute({ 'admins/boss': fs({ role: 'admin' }) })]);
-    const asBoss = { headers: await bearer({ sub: 'boss' }), method: 'DELETE' };
-    assert.equal((await call('/media/avatars/u1/avatar_aaaa.jpg', asBoss)).status, 403);
-    assert.equal((await call('/media/community/u1/post_abc123.jpg', asBoss)).status, 204);
-    assert.deepEqual(r2.keys(), ['avatars/u1/avatar_aaaa.jpg']);
+    const as = async (sub) => ({ headers: await bearer({ sub }), method: 'DELETE' });
+    assert.equal((await call('/media/avatars/u1/avatar_aaaa.jpg', await as('u2'))).status, 403);
+    assert.equal((await call('/media/avatars/u1/avatar_aaaa.jpg', await as('boss'))).status, 204);
+    assert.equal((await call('/media/community/u1/post_abc123.jpg', await as('boss'))).status, 204);
+    assert.deepEqual(r2.keys(), []);
   });
 });
 

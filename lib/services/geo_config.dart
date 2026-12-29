@@ -33,7 +33,7 @@ const kUseGoogleMaps = bool.fromEnvironment('GOOGLE_MAPS');
 /// discourages production-app load. For launch, create a free MapTiler key
 /// (100k tile loads/month free) and switch to:
 ///   'https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}@2x.png?key=YOUR_KEY'
-/// with no subdomains and attribution '© MapTiler © OpenStreetMap contributors'.
+/// with no subdomains and attribution 'MapTiler © OpenStreetMap contributors'.
 const kTileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const kTileSubdomains = <String>[];
-const kTileAttribution = '© OpenStreetMap contributors';
+const kTileAttribution = 'OpenStreetMap contributors'; // the map widget puts the © in front

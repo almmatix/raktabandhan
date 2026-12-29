@@ -50,4 +50,15 @@ void main() {
 
     expect(find.text('Who can see my number?'), findsOneWidget, reason: 'clearing the search must restore the full FAQ list');
   });
+
+  testWidgets('no answer talks about something unfinished', (tester) async {
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.lightTheme, home: const HelpSupportScreen()));
+    await tester.pumpAndSettle();
+    // The search looks through the answers too.
+    for (final word in ['pending', 'setup', 'set up', 'coming soon', 'demo']) {
+      await tester.enterText(find.byType(TextField), word);
+      await tester.pumpAndSettle();
+      expect(find.text('No questions match your search.'), findsOneWidget, reason: word);
+    }
+  });
 }

@@ -134,11 +134,11 @@ tr:last-child td{border-bottom:0}
   <ul>
     <li>Target Android is API 36 (Play's current rule). Minimum is Android 7.</li>
     <li>16 KB memory-page support: every arm64 native library is aligned (zip and ELF both checked).</li>
-    <li>No risky permissions: no background location, call log, SMS, contacts, storage, advertising ID or full-screen intent.</li>
+    <li>No risky permissions: no background location, call log, SMS, contacts, storage or advertising ID. The full-screen permission is for incoming calls only.</li>
     <li>Android 14 phone-call permissions are present (<code>FOREGROUND_SERVICE_PHONE_CALL</code>, <code>MANAGE_OWN_CALLS</code>, microphone type).</li>
     <li>The four notification channels are created at launch. Dead push tokens are removed automatically.</li>
     <li>Accepting a request is one transaction: only one donor wins, and the database rules check it again. Donation needs both people to confirm.</li>
-    <li>Phone numbers are never copied onto requests. 14 Cloud Functions and the Worker are live. Last test runs: 97 app tests, 26 Worker tests.</li>
+    <li>Phone numbers are never copied onto requests. 14 Cloud Functions and the Worker are live. Last test runs: see VERIFICATION.md.</li>
   </ul>
 </div>
 
@@ -339,7 +339,7 @@ D('C12','S','Both','policy','Consent for testimonials and community photos',
 <tr><td>Wake lock, Disable keyguard, Turn screen on</td><td>Wake the phone for an incoming call</td><td>No prompt</td><td>-</td><td>Fine</td></tr>
 <tr><td><b>Do Not Disturb access</b> (<code>ACCESS_NOTIFICATION_POLICY</code>)</td><td>Added by the call plugin. The app does not use it</td><td>No prompt</td><td>-</td><td>Remove if possible (D7)</td></tr>
 <tr><td>Internet, network state, vibrate, audio settings, change network state, Play install referrer, push receive</td><td>Normal permissions</td><td>No prompt</td><td>-</td><td>Fine</td></tr>
-<tr><td><b>Not requested (good)</b></td><td colspan="4">Background location, full-screen intent, advertising ID, call log, phone, SMS, contacts, storage, exact alarms.</td></tr>
+<tr><td><b>Not requested (good)</b></td><td colspan="4">Background location, advertising ID, call log, phone, SMS, contacts, storage, exact alarms.</td></tr>
 </table></div>`,
  items:[
 D('D1','S','Me','code','Explain location before the system pop-up',
@@ -441,8 +441,8 @@ D('F1','B','You','test','Call test on different networks (the relay path)',
  'The Worker\'s <code>/ice</code> route has never been used by a signed-in phone. If it takes more than 3 seconds the app falls back to STUN only, and two phones on mobile data may never connect.',
  'Test Wi-Fi to data, Jio to Airtel data, and both on hotspot. A call should connect within about 5 seconds. If not, I check the Worker logs and the <code>/ice</code> answer.'),
 D('F2','S','Both','test','Locked phone: what does an incoming call look like?',
- 'We removed the full-screen-intent permission because Play only allows it for calling apps. On a locked phone the call may appear as a small banner instead of a full screen, which is easy to miss.',
- 'Test on 2 phones. If it is too easy to miss, we make the ring louder or accept it. Do not add the permission back unless Play approves.'),
+ 'Without the full-screen permission Android 14 and newer ring with no Answer or Decline at all, so it is back since 25 December 2026, for incoming calls only. A locked phone shows a full page with both buttons; if the person or Play refuses the permission, a banner with both buttons.',
+ 'Test on 2 phones of different brands. Fill in the full-screen form in Play Console (step 3.2 of the step-by-step guide).'),
 D('F3','S','Both','policy','Do Not Disturb and silent mode',
  'Calls follow the ringer mode. The urgent-alert sound is a notification sound, so Do Not Disturb silences it. A sleeping donor with Do Not Disturb on will not hear a critical alert.',
  'Keep it (overriding Do Not Disturb needs a sensitive permission that many people dislike). Add a hint in the Urgent alerts sheet: "Allow Rakta Bandhan in your Do Not Disturb exceptions to hear alerts at night."'),
@@ -546,7 +546,7 @@ D('H2','B','Me','code','The phone\'s own clock decides expiry and the 90-day res
  'Use server time. Rules: on create, <code>expires_at</code> must be between now and now+6 h 5 min; on completion the rest must end at least 89 days after the server time. The app uses a server-time offset. I extend the rules tests.'),
 D('H3','B','Me','code','Creating a request has no validation',
  'The rule for creating a request only checks who you are. A modified app can send 5,000 units, an invalid blood group, no location, an expiry 100 years away, or a 10,000-character place name. That bad data then shows in every donor\'s feed or never expires.',
- 'Rules: blood group is one of the 8, units 1 to 10, urgency is one of 3 values, lat/lng are numbers inside India, place is at most 200 characters, the expiry window from H2, and no unknown fields. The 82 rules tests grow with it.'),
+ 'Rules: blood group is one of the 8, units 1 to 10, urgency is one of 3 values, lat/lng are numbers inside India, place is at most 200 characters, the expiry window from H2, and no unknown fields. The rules tests grow with it.'),
 D('H4','B','Me','code','Nothing limits how many requests one person can raise',
  'A fake or careless user can raise 50 requests, and each can push up to hundreds of donors. Donors then switch notifications off. Cloud usage rises too.',
  'A server step on create: more than 2 open requests per person, or more than 5 in 24 hours, means the extra one is closed and not pushed, and the person is told why. This also stops duplicates for the same patient.'),
@@ -641,7 +641,7 @@ D('J6','S','Me','code','Android auto-backup can restore old logins onto a new ph
  'Set <code>android:allowBackup="false"</code>. The hidden-authors list and the emergency contact are on the phone only and would not be restored; that is acceptable.'),
 D('J7','S','Me','code','Run every test suite before every release',
  'The rules protect all the data. A rules change that quietly breaks a test can leak data.',
- 'Release checklist: <code>flutter analyze</code>, <code>flutter test</code>, the 82 rules tests, the functions tests and the 26 Worker tests. I run them and paste the results into the release note.'),
+ 'Release checklist: <code>flutter analyze</code>, <code>flutter test</code>, the rules tests, the functions tests and the Worker tests. I run them and paste the results into the release note.'),
 D('J8','L','Both','docs','Dependency and vulnerability check',
  'Old packages carry known holes.',
  'Run <code>flutter pub outdated</code> and <code>npm audit</code> (functions, edge, admin) once before launch and monthly. I list only the serious ones.'),

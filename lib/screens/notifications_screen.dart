@@ -34,7 +34,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.warmPageBackground,
         elevation: 0,
-        scrolledUnderElevation: 0,
         leading: IconButton(
           tooltip: 'Back',
           icon: const RbIcon(RbGlyph.back, color: AppColors.textPrimaryWarm),

@@ -52,13 +52,17 @@ class BloodGroupDroplet extends StatelessWidget {
         children: [
           CustomPaint(size: Size(size, height), painter: _DropletPainter(color: color, filled: filled)),
           Padding(
-            padding: EdgeInsets.only(top: height * 0.13),
+            padding: EdgeInsets.fromLTRB(size * 0.1, height * 0.13, size * 0.1, 0),
             child: centerIcon ??
-                Text(
-                  label,
-                  style: serif
-                      ? AppTextStyles.display(fontSize: resolvedFontSize, color: textColor, fontWeight: fontWeight)
-                      : TextStyle(fontSize: resolvedFontSize, fontWeight: fontWeight, color: textColor),
+                // With large phone text "AB+" grows to the drop's width, not past it.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: serif
+                        ? AppTextStyles.display(fontSize: resolvedFontSize, color: textColor, fontWeight: fontWeight)
+                        : TextStyle(fontSize: resolvedFontSize, fontWeight: fontWeight, color: textColor),
+                  ),
                 ),
           ),
         ],

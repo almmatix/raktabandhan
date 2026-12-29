@@ -72,8 +72,7 @@ abstract class NotificationsService {
 }
 
 /// Real feed, derived — not stored. There's no `notifications` collection
-/// (that would need Cloud Functions to fan out writes to strangers'
-/// subcollections, which Spark can't run); instead this merges the two
+/// (a write per person and event to pay for); instead this merges the two
 /// request streams the signed-in user already has read access to under
 /// firestore.rules (their own requests as requester, and the requests
 /// they're the matched donor on) and synthesizes entries from each doc's

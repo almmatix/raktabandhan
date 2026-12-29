@@ -25,6 +25,8 @@ test('emails are normalised and validated', () => {
   assert.equal(normalizeEmail('no-at-sign'), null);
   assert.equal(normalizeEmail('a@b'), null);
   assert.equal(normalizeEmail(42), null);
+  assert.equal(normalizeEmail("o'brien+blood@mail.example.co.in"), "o'brien+blood@mail.example.co.in");
+  for (const trick of ['a1;me@x.com', 'a1,me@x.com', 'me(1)@x.com', '<me@x.com>', '"a"me@x.com', 'group:me@x.com']) assert.equal(normalizeEmail(trick), null, trick);
 });
 
 test('Indian mobile numbers are normalised for the SMS channel', () => {

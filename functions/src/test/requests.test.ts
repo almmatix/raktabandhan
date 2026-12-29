@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { alertRadiusKm, cellsCovering, distanceKm, encodeGeohash } from '../geo';
-import { eligibleDonor, expiryDue, isQuietHourIST, requestLimit, stuckMatchAction } from '../lifecycle';
+import { callLimitReached, eligibleDonor, expiryDue, isQuietHourIST, requestLimit, stuckMatchAction } from '../lifecycle';
 
 const H = 3600 * 1000;
 const at = (ms: number) => ({ toMillis: () => ms });
@@ -119,4 +119,13 @@ test('quiet matches: one side confirmed for 48 h completes, nobody in 24 h relea
   assert.deepEqual(stuckMatchAction(m(24), NOW), { kind: 'release' });
   assert.equal(stuckMatchAction(m(23.9), NOW), null);
   assert.deepEqual(stuckMatchAction(m(24, { requester_deleted: true }), NOW), { kind: 'cancel' });
+});
+
+test('the fifth unanswered call to the same person in 10 minutes is refused', () => {
+  const unanswered = (n: number, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, caller_uid: 'a', ...extra }));
+  assert.equal(callLimitReached('new', 'a', [...unanswered(3), { id: 'new', caller_uid: 'a' }]), false, 'the fourth still rings');
+  assert.equal(callLimitReached('new', 'a', unanswered(4)), true);
+  assert.equal(callLimitReached('new', 'b', unanswered(4)), false, 'the other person can always call back');
+  assert.equal(callLimitReached('new', 'a', unanswered(4, { answered_at: at(NOW) })), false, 'answered calls are not a nuisance');
+  assert.equal(callLimitReached('new', 'a', unanswered(4, { end_reason: 'limit' })), false, 'a refused retry does not extend the wait');
 });

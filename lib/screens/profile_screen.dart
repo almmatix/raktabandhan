@@ -49,10 +49,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     Backend.instance.completeMyDonationIfConfirmed().catchError((_) => false);
     // Client-side stand-in for scheduledReactivation.js — flips
     // is_available back on if the 90-day cooldown has already elapsed.
-    Backend.instance.maybeReactivate();
+    Backend.instance.maybeReactivate().catchError((_) {});
   }
 
   void _showSnackBar(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
@@ -71,26 +72,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // ------------------------------------------------------------- photo
 
   Future<void> _changePhoto({required bool hasPhoto}) async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: AppColors.warmGround,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(leading: const RbIcon(RbGlyph.camera, size: 20), title: const Text('Take a photo'), onTap: () => Navigator.pop(ctx, 'camera')),
-              ListTile(leading: const RbIcon(RbGlyph.photo, size: 20), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
-              if (hasPhoto)
-                ListTile(
-                  leading: const RbIcon(RbGlyph.trash, size: 20, color: AppColors.red700),
-                  title: const Text('Remove photo', style: TextStyle(color: AppColors.red700)),
-                  onTap: () => Navigator.pop(ctx, 'remove'),
-                ),
-            ],
-          ),
+    final choice = await showRbSheet<String>(
+      context,
+      (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(leading: const RbIcon(RbGlyph.camera, size: 20), title: const Text('Take a photo'), onTap: () => Navigator.pop(ctx, 'camera')),
+            ListTile(leading: const RbIcon(RbGlyph.photo, size: 20), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
+            if (hasPhoto)
+              ListTile(
+                leading: const RbIcon(RbGlyph.trash, size: 20, color: AppColors.red700),
+                title: const Text('Remove photo', style: TextStyle(color: AppColors.red700)),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+          ],
         ),
       ),
     );
@@ -208,6 +205,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       name: name,
                       bloodGroup: bloodGroup,
                       isVerified: isVerified,
+                      hasIdProof: data['has_id_proof'] == true || data['id_proof_base64'] != null,
                       photoUrl: photoUrl,
                       locationLabel: data['location_label'] as String?,
                     ),
@@ -281,9 +279,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required String name,
     required String? bloodGroup,
     required bool isVerified,
+    required bool hasIdProof,
     required String? photoUrl,
     required String? locationLabel,
   }) {
+    final (idText, idIcon, idBg, idColor) = isVerified
+        ? ('ID checked', RbGlyph.verified, AppColors.warmGreenBg, AppColors.successText)
+        : hasIdProof
+            ? ('ID check pending', RbGlyph.clock, AppColors.goldTint, AppColors.goldDeep)
+            : ('ID not added', RbGlyph.shield, AppColors.sand, AppColors.ink2);
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -315,10 +319,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         fg: AppColors.red700,
                       ),
                     _chip(
-                      leading: RbIcon(isVerified ? RbGlyph.verified : RbGlyph.clock, size: 13, color: isVerified ? AppColors.successText : AppColors.goldDeep),
-                      text: isVerified ? 'ID checked' : 'Verification pending',
-                      bg: isVerified ? AppColors.warmGreenBg : AppColors.goldTint,
-                      fg: isVerified ? AppColors.successText : AppColors.goldDeep,
+                      leading: RbIcon(idIcon, size: 13, color: idColor),
+                      text: idText,
+                      bg: idBg,
+                      fg: idColor,
                     ),
                   ],
                 ),
@@ -332,7 +336,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         const RbIcon(RbGlyph.pin, size: 14, color: AppColors.ink2),
                         const SizedBox(width: 6),
-                        Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppColors.ink2))),
+                        Expanded(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppColors.ink2))),
                       ],
                     );
                   },
@@ -461,7 +465,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// The 90 days after a recorded donation: how far along, and the way in
   /// to the recovery screen (and its word riddles).
   Widget _recoveryCard(DateTime reactivateAt) {
-    final left = _eligibleInDays(reactivateAt);
+    final left = restDaysLeft(reactivateAt);
     final progress = ((90 - left) / 90).clamp(0.0, 1.0);
     return RbCard(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const CooldownScreen())),
@@ -476,7 +480,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('$left days to go', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
+                    Text('$left day${left == 1 ? '' : 's'} to go', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
                     const Text('Your body is replenishing after your donation', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
                   ],
                 ),
@@ -511,9 +515,4 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       );
-
-  int _eligibleInDays(DateTime reactivateAt) {
-    final remaining = reactivateAt.difference(DateTime.now());
-    return remaining.inDays < 0 ? 0 : remaining.inDays + 1;
-  }
 }

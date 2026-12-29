@@ -4,7 +4,7 @@
 import { DocumentData, DocumentReference, FieldValue, QueryDocumentSnapshot, Timestamp, Transaction } from 'firebase-admin/firestore';
 
 import { db } from './app';
-import { dueForReactivation, REQUEST_HOURS, stuckMatchAction } from './lifecycle';
+import { dueForReactivation, expiryDue, REQUEST_HOURS, stuckMatchAction } from './lifecycle';
 
 const HOUR = 3600 * 1000;
 
@@ -55,6 +55,26 @@ export async function reactivateDueDonors(nowMs: number, notify: (targets: PushT
     if (snap.size < PAGE || due.length < snap.size) break;
   }
   return total;
+}
+
+/**
+ * Closes open requests nobody accepted in 6 hours; returns how many. Each only
+ * if it hasn't changed since it was read: a donor who accepts in the same
+ * second keeps the match. Whatever fails is due again on the next run.
+ */
+export async function expireDueRequests(nowMs: number): Promise<number> {
+  const snap = await db
+    .collection('requests')
+    .where('status', '==', 'open')
+    .where('expires_at', '<', Timestamp.fromMillis(nowMs))
+    .limit(400)
+    .get();
+  const closed = await Promise.allSettled(
+    snap.docs
+      .filter((doc) => expiryDue(doc.data(), nowMs))
+      .map((doc) => doc.ref.update({ status: 'expired', expired_at: FieldValue.serverTimestamp() }, { lastUpdateTime: doc.updateTime })),
+  );
+  return closed.filter((r) => r.status === 'fulfilled').length;
 }
 
 /**

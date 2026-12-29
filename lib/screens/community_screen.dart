@@ -10,6 +10,7 @@ import '../theme/app_text_styles.dart';
 import '../widgets/app_header.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/brand_glyph.dart';
+import '../widgets/pressable.dart';
 import '../widgets/rb_ui.dart';
 import 'create_experience_screen.dart';
 import 'notifications_screen.dart';
@@ -251,7 +252,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
             ),
           ),
           if (imageUrl != null)
-            GestureDetector(
+            Pressable(
+              semanticLabel: 'Open the photo',
               onTap: () => Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => _PhotoViewer(url: imageUrl))),
               child: AspectRatio(
                 aspectRatio: aspect,
@@ -295,7 +297,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           children: [
             RbIcon(glyph, size: 17, color: destructive ? AppColors.red700 : AppColors.ink2, accent: Colors.transparent),
             const SizedBox(width: 10),
-            Text(label, style: TextStyle(fontSize: 14.5, color: destructive ? AppColors.red700 : AppColors.ink)),
+            Flexible(child: Text(label, style: TextStyle(fontSize: 14.5, color: destructive ? AppColors.red700 : AppColors.ink))),
           ],
         ),
       );
@@ -344,35 +346,31 @@ class _CommunityScreenState extends State<CommunityScreen> {
           messenger.showSnackBar(const SnackBar(content: Text('Could not delete the story. Please try again.')));
         }
       case 'report':
-        final reason = await showModalBottomSheet<String>(
-          context: context,
-          backgroundColor: Colors.white,
-          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-          builder: (sheet) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
-                  child: Text('Why are you reporting this post?', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text('Our team reviews every report. The author isn’t told who reported it.', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
-                ),
-                for (final r in const [
-                  'Asking for or offering money for blood',
-                  'Shares someone’s phone number or private details',
-                  'Harassment or hateful content',
-                  'Spam or advertising',
-                  'Fake or misleading',
-                  'Something else',
-                ])
-                  ListTile(title: Text(r, style: const TextStyle(fontSize: 14.5)), trailing: const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted), onTap: () => Navigator.pop(sheet, r)),
-                const SizedBox(height: 8),
-              ],
-            ),
+        final reason = await showRbSheet<String>(
+          context,
+          (sheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+                child: Text('Why are you reporting this post?', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('Our team reviews every report. The author isn’t told who reported it.', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
+              ),
+              for (final r in const [
+                'Asking for or offering money for blood',
+                'Shares someone’s phone number or private details',
+                'Harassment or hateful content',
+                'Spam or advertising',
+                'Fake or misleading',
+                'Something else',
+              ])
+                ListTile(title: Text(r, style: const TextStyle(fontSize: 14.5)), trailing: const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted), onTap: () => Navigator.pop(sheet, r)),
+              const SizedBox(height: 8),
+            ],
           ),
         );
         if (reason == null) return;

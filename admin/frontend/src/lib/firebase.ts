@@ -1,9 +1,9 @@
 /**
  * Firebase SDK initialization for the Admin Dashboard.
  *
- * No Cloud Functions client here — this project runs on the Spark (free)
- * plan, so all admin actions go straight to Firestore (see
- * hooks/useFirebaseData.ts), gated by firestore.rules' isAdmin() check.
+ * No Cloud Functions client here: all admin actions go straight to
+ * Firestore (see hooks/useFirebaseData.ts), gated by firestore.rules'
+ * isAdmin() check.
  */
 
 import { initializeApp } from 'firebase/app';

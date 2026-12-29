@@ -15,6 +15,7 @@ import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -33,12 +34,33 @@ Future<void> pumpFor(WidgetTester t, Duration d) async {
   }
 }
 
-/// Prints `SNAP:<name>`; tool/e2e_screenshots.sh captures the screen.
-Future<void> snap(WidgetTester t, String name) async {
-  await pumpFor(t, const Duration(milliseconds: 1500));
+/// Prints `SNAP:<name>`; tool/e2e_screenshots.sh captures the screen. Also
+/// `A11Y <name>`: buttons and text boxes a screen reader can't name or says
+/// twice, and buttons a finger can't hit.
+Future<void> snap(WidgetTester t, String name, {int settleMs = 1500, int holdMs = 2500}) async {
+  await pumpFor(t, Duration(milliseconds: settleMs));
+  final semantics = t.ensureSemantics();
+  await t.pump();
+  for (final rule in [labeledTapTargetGuideline, androidTapTargetGuideline]) {
+    final found = await rule.evaluate(t);
+    // ignore: avoid_print
+    if (!found.passed) print('A11Y $name: ${found.reason}');
+  }
+  bool boxes(SemanticsNode node) {
+    final data = node.getSemanticsData();
+    // ignore: avoid_print
+    if (data.flagsCollection.isTextField && data.label.isEmpty) print('A11Y $name: a text box without a name, holding "${data.value}"');
+    final said = data.label.split('\n');
+    // ignore: avoid_print
+    if (said.toSet().length < said.length) print('A11Y $name: says something twice: "${said.join(' / ')}"');
+    node.visitChildren(boxes);
+    return true;
+  }
+  boxes(t.binding.renderViews.first.owner!.semanticsOwner!.rootSemanticsNode!);
+  semantics.dispose();
   // ignore: avoid_print
   print('SNAP:$name');
-  await pumpFor(t, const Duration(milliseconds: 2500)); // time for adb screencap
+  await pumpFor(t, Duration(milliseconds: holdMs)); // time for adb screencap
 }
 
 Future<void> waitFor(WidgetTester t, Finder f, {Duration timeout = const Duration(seconds: 40), String? why}) async {
@@ -53,8 +75,12 @@ Future<void> waitFor(WidgetTester t, Finder f, {Duration timeout = const Duratio
 
 Future<void> tapWhenReady(WidgetTester t, Finder f) async {
   await waitFor(t, f);
-  await t.ensureVisible(f.first);
-  await t.pump();
+  // While the keyboard slides in or out the page moves: go on once it can be touched.
+  for (var i = 0; i < 10; i++) {
+    await t.ensureVisible(f.first);
+    await t.pump(const Duration(milliseconds: 300));
+    if (f.first.hitTestable().evaluate().isNotEmpty) break;
+  }
   await t.tap(f.first);
   await t.pump();
 }
@@ -62,7 +88,9 @@ Future<void> tapWhenReady(WidgetTester t, Finder f) async {
 /// Scrolls the visible list until [f] has been built (long lists only build
 /// the rows near the screen), then taps it.
 Future<void> scrollAndTap(WidgetTester t, Finder f) async {
-  await t.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).hitTestable().first, maxScrolls: 30);
+  final list = find.byType(Scrollable).hitTestable();
+  await waitFor(t, list, why: 'the page to load');
+  await t.scrollUntilVisible(f, 300, scrollable: list.first, maxScrolls: 30);
   await t.pump();
   await t.tap(f.first);
   await t.pump();
@@ -136,9 +164,21 @@ String? fsString(Map<String, dynamic>? doc, String field) => doc?['fields']?[fie
 
 // ------------------------------------------------------------------- sign-up
 
-/// Sign-in, start to finish: ask for a code, read it back from the emulator
-/// (no email is sent there), register a profile, then the consent and "Turn on
-/// alerts" screens. Ends on the main screen; returns the new account's uid.
+/// From the sign-in page to the page where the code is typed. Returns the code,
+/// read back from the emulator (login.ts, dev_code): no email is sent there.
+Future<String> askForCode(WidgetTester t, String email) async {
+  await waitFor(t, find.text('Send me a code'), why: 'login screen');
+  await t.enterText(find.byType(TextField).first, email);
+  await tapWhenReady(t, find.text('Send me a code'));
+  await waitFor(t, find.text('Verify and continue'), why: 'code screen', timeout: const Duration(seconds: 60));
+  int sentAt(Map<String, dynamic> d) => int.parse(d['fields']['last_sent_ms']['integerValue'] as String);
+  final newest = (await fsList('login_codes')).reduce((a, b) => sentAt(a) > sentAt(b) ? a : b);
+  return fsString(newest, 'dev_code')!;
+}
+
+/// Sign-in, start to finish: ask for a code, type it, agree to the terms,
+/// register a profile, then the "Turn on alerts" screen. Ends on the main
+/// screen; returns the new account's uid.
 Future<String> signUpAndRegister(
   WidgetTester t, {
   required String email,
@@ -148,16 +188,16 @@ Future<String> signUpAndRegister(
 }) async {
   await waitFor(t, find.text('Send me a code'), why: 'login screen');
   await snap(t, '01_login');
-  await t.enterText(find.byType(TextField).first, email);
-  await tapWhenReady(t, find.text('Send me a code'));
-  await waitFor(t, find.text('Verify and continue'), why: 'code screen', timeout: const Duration(seconds: 60));
+  final code = await askForCode(t, email);
   await snap(t, '02_email_code');
-  // The emulated function keeps the code readable for tests (login.ts, dev_code).
-  int sentAt(Map<String, dynamic> d) => int.parse(d['fields']['last_sent_ms']['integerValue'] as String);
-  final newest = (await fsList('login_codes')).reduce((a, b) => sentAt(a) > sentAt(b) ? a : b);
-  await t.enterText(find.byType(TextField).first, fsString(newest, 'dev_code')!);
-  await waitFor(t, find.text('Full name'), why: 'registration after the code', timeout: const Duration(seconds: 60));
+  await t.enterText(find.byType(TextField).first, code);
+  await waitFor(t, find.text('I agree, continue'), why: 'consent screen after the code', timeout: const Duration(seconds: 60));
   expect(FirebaseAuth.instance.currentUser?.email, email);
+  expect(await fsGet('donors/${FirebaseAuth.instance.currentUser!.uid}'), isNull, reason: 'nothing is saved before they agree');
+  await snap(t, '03d_consent');
+  await tapWhenReady(t, find.byType(Checkbox));
+  await tapWhenReady(t, find.text('I agree, continue'));
+  await waitFor(t, find.text('Full name'), why: 'registration');
 
   // Register near Chennai Central (the host fixes the GPS; fall back to the
   // map pin if the fix is slow).
@@ -183,19 +223,9 @@ Future<String> signUpAndRegister(
   await tapWhenReady(t, find.widgetWithText(ElevatedButton, 'Complete registration'));
   await snap(t, '03c_after_register_tap');
 
-  await waitFor(t, find.text('I agree, continue'), why: 'consent screen', timeout: const Duration(seconds: 60));
-  await snap(t, '03d_consent');
-  await tapWhenReady(t, find.byType(Checkbox));
-  await tapWhenReady(t, find.text('I agree, continue'));
-  // Location was granted during registration, so the separate location
-  // screen is skipped; tolerate it if a device shows it anyway.
-  final next = DateTime.now().add(const Duration(seconds: 20));
-  while (DateTime.now().isBefore(next) &&
-      find.text('Continue to Rakta Bandhan').evaluate().isEmpty &&
-      find.text('Not now').evaluate().isEmpty) {
-    await t.pump(const Duration(milliseconds: 200));
-  }
-  if (find.text('Not now').evaluate().isNotEmpty) await tapWhenReady(t, find.text('Not now'));
+  await waitFor(t, find.text('Turn on alerts'), why: 'alerts screen', timeout: const Duration(seconds: 60));
+  // "Continue" when everything is allowed already.
+  await tapWhenReady(t, find.byWidgetPredicate((w) => w is Text && (w.data == 'Not now' || w.data == 'Continue')));
   await waitFor(t, find.text('Continue to Rakta Bandhan'), why: 'verifying screen');
   await snap(t, '03e_welcome');
   await tapWhenReady(t, find.text('Continue to Rakta Bandhan'));

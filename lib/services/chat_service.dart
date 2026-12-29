@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'call_service.dart' show missedLine;
 import 'support_service.dart';
 
 enum ChatMessageKind { text, system, call, location }
@@ -108,7 +109,7 @@ class Conversation {
       requestId: id,
       amRequester: amRequester,
       peerUid: (amRequester ? donorUid : r['requester_uid']) as String? ?? '',
-      peerName: (amRequester ? r['matched_donor_name'] : r['requester_name']) as String? ?? 'Donor',
+      peerName: (amRequester ? r['matched_donor_name'] : r['requester_name']) as String? ?? (amRequester ? 'Donor' : 'Requester'),
       bloodGroup: r['blood_group'] as String? ?? '',
       status: r['status'] as String? ?? '',
       closedByBlock: r['chat_closed_by'] != null,
@@ -142,9 +143,8 @@ const chatReportReasons = [
 /// sender's own read marker on the request doc (that's what powers the
 /// inbox preview, unread badges and "Seen").
 ///
-/// Spark plan: live only while the app is open (Firestore listeners). On
-/// Blaze, an onCreate function on the messages collection sends the push —
-/// nothing here changes.
+/// Live while the app is open (Firestore listeners); a Cloud Function on
+/// the messages collection sends the push.
 class ChatService {
   ChatService._();
   static final ChatService instance = ChatService._();
@@ -166,26 +166,27 @@ class ChatService {
       .snapshots(includeMetadataChanges: true)
       .map((snap) => snap.docs.map(ChatMessage.fromDoc).toList());
 
-  Future<void> _send(String requestId, bool amRequester, Map<String, dynamic> message, String preview) {
+  Future<void> _send(String requestId, bool amRequester, Map<String, dynamic> message, String? preview, {String? id}) {
     final batch = _db.batch();
-    batch.set(_messages(requestId).doc(), {
+    batch.set(_messages(requestId).doc(id), {
       ...message,
       'sender_uid': _uid,
       'sent_at': FieldValue.serverTimestamp(),
       // Firestore TTL deletes every message 180 days after it was sent.
       'purge_at': Timestamp.fromDate(DateTime.now().add(const Duration(days: 180))),
     });
-    batch.update(_request(requestId), {
-      'last_message': {'text': preview, 'sender_uid': _uid, 'sent_at': FieldValue.serverTimestamp()},
-      _readField(amRequester): FieldValue.serverTimestamp(),
-    });
+    if (preview != null) {
+      batch.update(_request(requestId), {
+        'last_message': {'text': preview, 'sender_uid': _uid, 'sent_at': FieldValue.serverTimestamp()},
+        _readField(amRequester): FieldValue.serverTimestamp(),
+      });
+    }
     return batch.commit();
   }
 
   Future<void> sendText(String requestId, String text, {required bool amRequester}) {
-    var trimmed = text.trim();
+    final trimmed = text.trim();
     if (trimmed.isEmpty) return Future.value();
-    if (trimmed.length > 1000) trimmed = trimmed.substring(0, 1000);
     return _send(requestId, amRequester, {'kind': 'text', 'text': trimmed}, trimmed);
   }
 
@@ -204,14 +205,11 @@ class ChatService {
     return _send(requestId, amRequester, {'kind': 'location', 'text': text.length > 300 ? text.substring(0, 300) : text, 'lat': lat, 'lng': lng}, 'Location: $text');
   }
 
-  /// A call-log row in the thread (written by the caller's side when a call
-  /// finishes, so exactly one row is written per call).
-  Future<void> logCall(String requestId, {required int? seconds, required String outcome}) async {
-    final req = (await _request(requestId).get()).data();
-    if (req == null) return;
-    final amRequester = req['requester_uid'] == _uid;
-    await _send(requestId, amRequester, {'kind': 'call', 'text': outcome, 'call_seconds': seconds}, outcome);
-  }
+  /// A call-log row in the thread, written by the caller's side when a call
+  /// finishes. Named after the call, so there is never a second one. Only a
+  /// missed call is news in the other person's inbox ([callLine] words it).
+  Future<void> logCall(String requestId, {required String callId, required bool amRequester, required int? seconds, required String outcome}) =>
+      _send(requestId, amRequester, {'kind': 'call', 'text': outcome, 'call_seconds': seconds}, outcome == missedLine ? outcome : null, id: 'call_$callId');
 
   /// Moves this user's read marker to now. Cheap to call: ChatScreen only
   /// calls it when there's something unread from the other person.

@@ -92,8 +92,13 @@ void main() {
       expect(Backend.onCooldown(null), isFalse);
     });
 
-    test('the rest period is 90 days', () {
+    test('the rest period is 90 days, and says so from the first second', () {
       expect(donorCooldownDays, 90);
+      final now = DateTime(2026, 12, 25, 12);
+      expect(restDaysLeft(now.add(const Duration(days: 90, seconds: 3)), now: now), 90, reason: 'the server clock is a little ahead');
+      expect(restDaysLeft(now.add(const Duration(days: 89, hours: 23)), now: now), 90);
+      expect(restDaysLeft(now.add(const Duration(minutes: 5)), now: now), 1);
+      expect(restDaysLeft(now.subtract(const Duration(minutes: 5)), now: now), 0);
     });
   });
 

@@ -10,6 +10,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
 
 /// The donor's own record: identity, verification, location and the two
 /// fields they can edit (name, mobile number). The phone number is only
@@ -51,10 +52,9 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
   Future<void> _openEditSheet({required String name, required String phone}) async {
     final nameController = TextEditingController(text: name);
     final phoneController = TextEditingController();
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => _EditProfileSheet(
+    final saved = await showRbSheet<bool>(
+      context,
+      (sheetContext) => _EditProfileSheet(
         nameController: nameController,
         phoneController: phoneController,
         currentPhone: phone,
@@ -70,30 +70,28 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
   }
 
   Future<void> _uploadIdProof() async {
-    final picked = await showModalBottomSheet<XFile?>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const RbIcon(RbGlyph.camera),
-              title: const Text('Take a photo'),
-              onTap: () async {
-                final file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1280, imageQuality: 70);
-                if (context.mounted) Navigator.pop(context, file);
-              },
-            ),
-            ListTile(
-              leading: const RbIcon(RbGlyph.photo),
-              title: const Text('Choose from gallery'),
-              onTap: () async {
-                final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1280, imageQuality: 70);
-                if (context.mounted) Navigator.pop(context, file);
-              },
-            ),
-          ],
-        ),
+    final picked = await showRbSheet<XFile?>(
+      context,
+      (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const RbIcon(RbGlyph.camera),
+            title: const Text('Take a photo'),
+            onTap: () async {
+              final file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1280, imageQuality: 70);
+              if (context.mounted) Navigator.pop(context, file);
+            },
+          ),
+          ListTile(
+            leading: const RbIcon(RbGlyph.photo),
+            title: const Text('Choose from gallery'),
+            onTap: () async {
+              final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1280, imageQuality: 70);
+              if (context.mounted) Navigator.pop(context, file);
+            },
+          ),
+        ],
       ),
     );
     if (picked == null || !mounted) return;
@@ -131,9 +129,12 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                       onPressed: () => Navigator.pop(context),
                     ),
                   ),
-                  const Text(
-                    'Personal information',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 48),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Personal information', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                    ),
                   ),
                 ],
               ),
@@ -248,7 +249,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                           _row(
                             isVerified ? RbGlyph.verified : RbGlyph.clock,
                             'Status',
-                            isVerified ? 'ID checked' : 'Pending review',
+                            isVerified ? 'ID checked' : (hasIdProof ? 'Pending review' : 'No ID added'),
                             valueColor: isVerified ? AppColors.warmGreenText : AppColors.warmAmberText,
                             iconBg: isVerified ? AppColors.warmGreenBg : AppColors.warmAmberBg,
                             iconColor: isVerified ? AppColors.warmGreenText : AppColors.warmAmberText,
@@ -467,7 +468,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     final phone = widget.phoneController.text.trim();
     setState(() {
       _nameError = name.isEmpty ? 'Name is required' : null;
-      _phoneError = phone.isNotEmpty && phone.length != 10 ? 'Enter a valid 10-digit number' : null;
+      _phoneError = phone.isNotEmpty && !RegExp(r'^[6-9]\d{9}$').hasMatch(phone) ? 'Enter a valid 10-digit mobile number' : null;
     });
     if (_nameError != null || _phoneError != null) return;
 
@@ -486,35 +487,37 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom + MediaQuery.of(context).padding.bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, bottomInset + 20),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Edit your details', style: AppTextStyles.display(fontSize: 19, color: AppColors.textPrimaryWarm)),
           const SizedBox(height: 18),
-          const Text('Full name', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
-          const SizedBox(height: 6),
-          TextField(
-            controller: widget.nameController,
-            decoration: InputDecoration(hintText: 'Your name', errorText: _nameError),
+          RbField(
+            'Full name',
+            TextField(
+              controller: widget.nameController,
+              inputFormatters: [LengthLimitingTextInputFormatter(kMaxNameLength)],
+              decoration: InputDecoration(hintText: 'Your name', errorText: _nameError),
+            ),
           ),
           const SizedBox(height: 14),
-          const Text('Mobile number', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
-          const SizedBox(height: 6),
-          TextField(
-            controller: widget.phoneController,
-            keyboardType: TextInputType.phone,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(10),
-            ],
-            decoration: InputDecoration(
-              hintText: 'New 10-digit number',
-              helperText: 'Leave empty to keep ${maskPhone(widget.currentPhone)}',
-              errorText: _phoneError,
+          RbField(
+            'Mobile number',
+            TextField(
+              controller: widget.phoneController,
+              keyboardType: TextInputType.phone,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ],
+              decoration: InputDecoration(
+                hintText: 'New 10-digit number',
+                helperText: 'Leave empty to keep ${maskPhone(widget.currentPhone)}',
+                errorText: _phoneError,
+              ),
             ),
           ),
           const SizedBox(height: 20),

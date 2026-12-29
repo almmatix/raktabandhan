@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/backend.dart';
+import '../services/call_service.dart';
 import '../services/chat_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -48,7 +49,7 @@ class ConversationsScreen extends StatelessWidget {
                     icon: const RbIcon(RbGlyph.back, color: AppColors.ink),
                     onPressed: () => Navigator.pop(context),
                   ),
-                  Text('Messages', style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)),
+                  Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Messages', style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)))),
                 ],
               ),
             ),
@@ -207,6 +208,7 @@ class _ConversationRow extends StatelessWidget {
       return c.isOpen ? 'Say hello and agree where to meet' : _statusLine;
     }
     final mine = c.lastSenderUid == myUid;
+    if (c.lastText == missedLine) return callLine(missedLine, seconds: null, mine: mine);
     return mine ? 'You: ${c.lastText}' : c.lastText!;
   }
 
@@ -229,18 +231,6 @@ class _ConversationRow extends StatelessWidget {
     }
     if (diff.inDays < 7) return const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][t.weekday - 1];
     return '${t.day}/${t.month}';
-  }
-
-  Future<void> _call(BuildContext context) async {
-    final me = (await Backend.instance.myDonorDoc()).data();
-    if (!context.mounted) return;
-    await startCallFlow(
-      context,
-      requestId: c.requestId,
-      peerUid: c.peerUid,
-      peerName: c.peerName,
-      myName: me?['name'] as String? ?? 'Rakta Bandhan user',
-    );
   }
 
   @override
@@ -307,7 +297,7 @@ class _ConversationRow extends StatelessWidget {
               IconButton(
                 tooltip: 'Voice call ${c.peerName}',
                 icon: const RbIcon(RbGlyph.phone, size: 19, color: AppColors.brandRed),
-                onPressed: () => _call(context),
+                onPressed: () => startCallFlow(context, requestId: c.requestId, peerName: c.peerName),
               )
             else
               const SizedBox(width: 12),

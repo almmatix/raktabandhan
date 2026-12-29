@@ -79,6 +79,16 @@ export function cellsCovering(lat: number, lng: number, radiusKm: number, precis
   return [...cells];
 }
 
+/**
+ * Where a request's alert looks for donors: the ~5 km cells around it, then
+ * the wide ones out to [radiusKm]. Each cell is read only up to a limit and
+ * answers in geohash order, so in a busy city the wide cells alone would
+ * leave out the donors next door. They overlap: count a donor once.
+ */
+export function alertCells(lat: number, lng: number, radiusKm: number): string[] {
+  return [...cellsCovering(lat, lng, 5, 5), ...cellsCovering(lat, lng, radiusKm, 4)];
+}
+
 /** Recipient blood group → donor groups that can give to it. */
 export const BLOOD_COMPATIBILITY: Record<string, string[]> = {
   'A+': ['A+', 'A-', 'O+', 'O-'],

@@ -54,21 +54,30 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
       bottom: false,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
-            child: Row(
-              children: [
-                Text(title, style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)),
-                const Spacer(),
-                primaryAction ??
-                    (onNotificationTap == null
-                        ? _HeaderIconButton(icon: RbGlyph.bell, onTap: () {})
-                        : _NotificationBell(onTap: onNotificationTap!)),
-                _HeaderIconButton(
-                  icon: RbGlyph.more,
-                  onTap: onMoreTap ?? () => showMoreSheet(context),
-                ),
-              ],
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 12, 10),
+              child: Row(
+                children: [
+                  // The largest phone text is taller than the bar: shrink to fit.
+                  Expanded(
+                    child: FittedBox(
+                      alignment: Alignment.centerLeft,
+                      fit: BoxFit.scaleDown,
+                      child: Text(title, style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)),
+                    ),
+                  ),
+                  primaryAction ??
+                      (onNotificationTap == null
+                          ? _HeaderIconButton(icon: RbGlyph.bell, label: 'Notifications', onTap: () {})
+                          : _NotificationBell(onTap: onNotificationTap!)),
+                  _HeaderIconButton(
+                    icon: RbGlyph.more,
+                    label: 'More',
+                    onTap: onMoreTap ?? () => showMoreSheet(context),
+                  ),
+                ],
+              ),
             ),
           ),
           Container(height: 1, color: showDivider ? AppColors.warmBorder : Colors.transparent),
@@ -103,11 +112,15 @@ class _NotificationBellState extends State<_NotificationBell> {
       stream: _latest,
       builder: (context, snap) => ValueListenableBuilder<DateTime?>(
         valueListenable: NotificationsSeen.seenAt,
-        builder: (context, seen, _) => _HeaderIconButton(
-          icon: RbGlyph.bell,
-          showDot: NotificationsSeen.hasUnseen(snap.data, seen),
-          onTap: widget.onTap,
-        ),
+        builder: (context, seen, _) {
+          final unseen = NotificationsSeen.hasUnseen(snap.data, seen);
+          return _HeaderIconButton(
+            icon: RbGlyph.bell,
+            label: unseen ? 'Notifications, something new' : 'Notifications',
+            showDot: unseen,
+            onTap: widget.onTap,
+          );
+        },
       ),
     );
   }
@@ -115,14 +128,16 @@ class _NotificationBellState extends State<_NotificationBell> {
 
 class _HeaderIconButton extends StatelessWidget {
   final RbGlyph icon;
+  final String label;
   final VoidCallback onTap;
   final bool showDot;
 
-  const _HeaderIconButton({required this.icon, required this.onTap, this.showDot = false});
+  const _HeaderIconButton({required this.icon, required this.label, required this.onTap, this.showDot = false});
 
   @override
   Widget build(BuildContext context) {
     return IconButton(
+      tooltip: label,
       onPressed: onTap,
       icon: Stack(
         clipBehavior: Clip.none,
@@ -186,8 +201,8 @@ void showMoreSheet(BuildContext context) {
                 (RbGlyph.page, AppColors.warmBorder, AppColors.ink2, 'Terms of use', (ctx) => const LegalReaderScreen(title: 'Terms of use')),
               ]),
               const SizedBox(height: 16),
-              const Text('Rakta Bandhan · version $kAppVersion', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: AppColors.disabledTint)),
-              const Text('An initiative of Rotary Club of Madras Cosmos', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: AppColors.disabledTint)),
+              const Text('Rakta Bandhan · version $kAppVersion', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: AppColors.mutedInk)),
+              const Text('An initiative of Rotary Club of Madras Cosmos', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: AppColors.mutedInk)),
             ],
           ),
         ),

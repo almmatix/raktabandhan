@@ -173,7 +173,8 @@ def render_delete(cfg):
   <h2>What is deleted</h2>
   <ul>
     <li>Your profile: name, phone number, blood group, location and availability.</li>
-    <li>Your public donor listing and any ID photo you submitted.</li>
+    <li>Your public donor listing, your profile photo and any ID photo you submitted.</li>
+    <li>Your community posts and their photos, and any testimonial you gave us.</li>
     <li>Every chat message you sent.</li>
     <li>Your sign-in account.</li>
   </ul>
@@ -182,7 +183,7 @@ def render_delete(cfg):
     <li>Requests you raised that are still open are cancelled, and your name and number are removed from them.</li>
     <li>A request you had accepted as a donor goes back to other donors.</li>
     <li>A record that a donation took place is kept without anything that identifies you.</li>
-    <li>Analytics data is kept according to Firebase Analytics retention settings, up to 14 months, and is not linked to your name or number.</li>
+    <li>Analytics data is kept for 2 months and is not linked to your name or number.</li>
   </ul>
   <h2>Can’t open the app?</h2>
   <p>{ask}</p>"""

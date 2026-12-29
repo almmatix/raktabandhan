@@ -9,7 +9,7 @@ class MyReportsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.warmPageBackground,
-    appBar: AppBar(title: const Text('My reports & replies')),
+    appBar: AppBar(backgroundColor: AppColors.warmPageBackground, title: const Text('My reports & replies')),
     body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: SupportService.mySubmissions(),
         builder: (context, submissions) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -20,7 +20,7 @@ class MyReportsScreen extends StatelessWidget {
             final docs = submissions.data!.docs;
             if (docs.isEmpty) return const Center(child: Text('No reports or partnership inquiries yet.'));
             return ListView(padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + MediaQuery.paddingOf(context).bottom), children: [
-              const Text('Your newest 50 submissions. Replies appear here; internal admin notes stay private.'),
+              const Text('Your latest 50 reports, with our replies.'),
               const SizedBox(height: 12),
               for (final doc in docs) Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

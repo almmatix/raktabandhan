@@ -2,10 +2,8 @@
  * DonationHistoryPage — fulfilled requests, read-only.
  *
  * Derived from /requests where status == 'fulfilled' rather than the
- * dormant /donation_history collection (that was written by the
- * Blaze-only onDonationConfirmed.js Cloud Function). Donors self-report
- * completion in the app, so a fulfilled request *is* the donation record
- * on the Spark plan — see hooks/useFirebaseData.ts.
+ * /donation_history collection: both people confirm in the app, so a
+ * fulfilled request *is* the donation record — see hooks/useFirebaseData.ts.
  */
 
 import { useDonationHistory } from '../hooks/useFirebaseData';

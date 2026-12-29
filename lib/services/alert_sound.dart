@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 
-/// Sound + haptic pulse for the two moments that must be noticed even with
+import 'native_call.dart';
+
+/// Sound + vibration for the two moments that must be noticed even with
 /// the phone face-down on a desk: an incoming in-app call (rings until
 /// answered or stopped) and an urgent blood request (the "Rapido ride
 /// request" ring: two rings, then quiet while the alert stays on screen).
@@ -26,8 +28,10 @@ class AlertSound {
     if (_player != null) return;
     final player = AudioPlayer();
     _player = player;
-    _haptics = Timer.periodic(const Duration(milliseconds: 1400), (_) => HapticFeedback.heavyImpact());
+    _vibrate(true);
     try {
+      // Follows the phone's ringer: quiet in silent and vibrate mode.
+      await player.setAudioContext(AudioContextConfig(respectSilence: true).build());
       final rings = this.rings;
       if (rings == null) {
         await player.setReleaseMode(ReleaseMode.loop);
@@ -39,7 +43,7 @@ class AlertSound {
           if (played++ < rings) {
             player.resume();
           } else {
-            _haptics?.cancel();
+            _vibrate(false);
           }
         });
       }
@@ -50,9 +54,14 @@ class AlertSound {
     }
   }
 
-  Future<void> stop() async {
+  void _vibrate(bool on) {
+    if (NativeCall.supported) return NativeCall.vibrate(on).ignore();
     _haptics?.cancel();
-    _haptics = null;
+    _haptics = on ? Timer.periodic(const Duration(milliseconds: 1400), (_) => HapticFeedback.heavyImpact()) : null;
+  }
+
+  Future<void> stop() async {
+    _vibrate(false);
     await _completions?.cancel();
     _completions = null;
     final player = _player;

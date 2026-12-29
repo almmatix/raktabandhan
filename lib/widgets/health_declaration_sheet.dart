@@ -69,21 +69,23 @@ class _HealthDeclarationSheetState extends State<HealthDeclarationSheet> {
           const Text('Tick each one that is true for you today.', style: TextStyle(fontSize: 13, color: AppColors.ink2, height: 1.45)),
           const SizedBox(height: 8),
           for (var i = 0; i < healthDeclarationItems.length; i++)
-            Pressable(
-              onTap: () => setState(() => _ticked[i] = !_ticked[i]),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    Checkbox(
-                      value: _ticked[i],
-                      onChanged: (v) => setState(() => _ticked[i] = v ?? false),
-                      activeColor: AppColors.primary,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(child: Text(healthDeclarationItems[i], style: const TextStyle(fontSize: 14, color: AppColors.ink, height: 1.35))),
-                  ],
+            MergeSemantics(
+              child: Pressable(
+                onTap: () => setState(() => _ticked[i] = !_ticked[i]),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        value: _ticked[i],
+                        onChanged: (v) => setState(() => _ticked[i] = v ?? false),
+                        activeColor: AppColors.primary,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(child: Text(healthDeclarationItems[i], style: const TextStyle(fontSize: 14, color: AppColors.ink, height: 1.35))),
+                    ],
+                  ),
                 ),
               ),
             ),

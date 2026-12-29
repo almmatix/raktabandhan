@@ -91,10 +91,12 @@ class _LegalReaderScreenState extends State<LegalReaderScreen> {
                     onPressed: () => Navigator.pop(context),
                   ),
                   const SizedBox(width: 4),
-                  AnimatedOpacity(
-                    opacity: _scrolledPastTitle ? 1 : 0,
-                    duration: const Duration(milliseconds: 160),
-                    child: Text(doc.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.ink)),
+                  Flexible(
+                    child: AnimatedOpacity(
+                      opacity: _scrolledPastTitle ? 1 : 0,
+                      duration: const Duration(milliseconds: 160),
+                      child: FittedBox(fit: BoxFit.scaleDown, child: Text(doc.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.ink))),
+                    ),
                   ),
                 ],
               ),

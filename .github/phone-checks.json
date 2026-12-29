@@ -1,0 +1,6 @@
+{
+  "android": [34],
+  "group": [
+    { "name": "trial", "script": "call_states_test", "checks": "open_accept open_caller_calls_again closed_answer opened_again_later closed_decline closed_caller_gives_up" }
+  ]
+}

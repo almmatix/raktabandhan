@@ -1,8 +1,8 @@
 // Requester side of the story on an Android emulator (see support.dart for
-// how to run it): sign up → raise a request → a donor accepts → chat → both
-// people confirm the donation. The donor is written into the Firestore
-// emulator over REST; everything the app does goes through the real
-// security rules.
+// how to run it): sign up → raise a request → cancel it → ask again → a donor
+// accepts → chat → both people confirm the donation. The donor is written into
+// the Firestore emulator over REST; everything the app does goes through the
+// real security rules.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,7 +20,7 @@ const _donorUid = 'e2e_donor_arjun';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('requester journey: sign up → request → donor accepts → chat → both confirm', (t) async {
+  testWidgets('requester journey: sign up → request → cancel → ask again → donor accepts → chat → both confirm', (t) async {
     await app.main();
     final email = 'e2e-requester-${DateTime.now().millisecondsSinceEpoch}@example.com';
     final me = await signUpAndRegister(t, email: email, name: 'Test Requester', bloodGroup: 'A+');
@@ -60,9 +60,33 @@ void main() {
     // The request is stored without any phone number.
     final mine = (await fsList('requests')).where((d) => fsString(d, 'requester_uid') == me).toList();
     expect(mine, hasLength(1), reason: 'exactly one request was created');
-    final reqPath = 'requests/${(mine.single['name'] as String).split('/').last}';
+    var reqPath = 'requests/${(mine.single['name'] as String).split('/').last}';
     expect(fsString(mine.single, 'status'), 'open');
     expect((mine.single['fields'] as Map).containsKey('requester_phone'), isFalse, reason: 'no phone number on a request');
+
+    // 1b. Cancel it. Then ask again from the page of a request that ran out: the answers are kept.
+    await tapWhenReady(t, find.text('Cancel this request'));
+    await tapWhenReady(t, find.text('Cancel request'));
+    await waitFor(t, find.text('Request cancelled'), why: 'the cancelled page');
+    expect(fsString(await fsGet(reqPath), 'status'), 'cancelled');
+    await snap(t, '21b_cancelled');
+    await fsUpdate(reqPath, {'status': 'expired'}); // as if they had waited; one they cancelled is not listed
+    await tapWhenReady(t, find.text('Back to home'));
+    await tapWhenReady(t, find.text('Request'));
+    await tapWhenReady(t, find.text('Yours'));
+    await tapWhenReady(t, find.text('View details'));
+    await snap(t, '21c_expired_details');
+    await tapWhenReady(t, find.text('Ask again'));
+    await waitFor(t, find.text('Who needs blood?'), why: 'the form again');
+    await snap(t, '21d_ask_again');
+    await tapWhenReady(t, submit);
+    await waitFor(t, find.text('Keep waiting in background'), why: 'matching screen again', timeout: const Duration(seconds: 60));
+    final open = (await fsList('requests')).where((d) => fsString(d, 'requester_uid') == me && fsString(d, 'status') == 'open').toList();
+    expect(open, hasLength(1), reason: 'one new request');
+    for (final field in ['blood_group', 'urgency', 'location_label']) {
+      expect(fsString(open.single, field), fsString(mine.single, field), reason: '$field is the same as before');
+    }
+    reqPath = 'requests/${(open.single['name'] as String).split('/').last}';
 
     // 2. The donor accepts (written as that donor would, owner token).
     await fsUpdate(reqPath, {
@@ -73,10 +97,10 @@ void main() {
       'matched_at': DateTime.now(),
     });
     await fsSet('donors/$_donorUid', {'active_request_id': reqPath.split('/').last, 'name': 'Arjun K'});
-    await waitFor(t, find.text('Track request'), why: 'donor found screen', timeout: const Duration(seconds: 60));
+    await waitFor(t, find.text('Got it'), why: 'donor found screen', timeout: const Duration(seconds: 60));
     await tapWhenReady(t, find.text('Got it')); // meeting-safely sheet, once per install
     await snap(t, '22_donor_found');
-    await tapWhenReady(t, find.text('Track request'));
+    await scrollAndTap(t, find.text('Track request'));
     await waitFor(t, find.text('Message'), why: 'tracking screen with a donor');
     await snap(t, '23_tracking_matched');
 

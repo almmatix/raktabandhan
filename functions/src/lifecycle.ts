@@ -103,6 +103,27 @@ export function requestLimit(id: string, createdMs: number, recent: RecentReques
   return null;
 }
 
+/** Unanswered calls one person may make to the same person in [CALL_WINDOW_MS]. */
+export const MAX_UNANSWERED_CALLS = 4;
+export const CALL_WINDOW_MS = 10 * 60 * 1000;
+
+export interface RecentCall {
+  id: string;
+  caller_uid?: unknown;
+  answered_at?: unknown;
+  end_reason?: unknown;
+}
+
+/**
+ * True when this call is one too many: the same caller already rang
+ * [MAX_UNANSWERED_CALLS] times without an answer in the window that [recent]
+ * covers. Calls this limit refused don't count, so a retry doesn't extend the wait.
+ */
+export function callLimitReached(id: string, callerUid: unknown, recent: RecentCall[]): boolean {
+  return recent.filter((c) => c.id !== id && c.caller_uid === callerUid && !c.answered_at && c.end_reason !== 'limit').length
+    >= MAX_UNANSWERED_CALLS;
+}
+
 /**
  * An open request whose time is really up. `expires_at` is written by the
  * phone, so it also has to be 6 hours since the server-stamped creation (or

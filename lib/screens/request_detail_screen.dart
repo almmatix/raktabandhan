@@ -12,21 +12,22 @@ import '../widgets/meeting_safely_sheet.dart';
 import '../widgets/place_link.dart';
 import '../widgets/loading_button.dart';
 import 'accept_result_screen.dart';
+import 'match_contact_screen.dart';
 import 'phone_code_screen.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
 
 String _timeAgo(DateTime time) {
   final diff = DateTime.now().difference(time);
   if (diff.inMinutes < 1) return 'just now';
   if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-  if (diff.inHours < 24) return '${diff.inHours} hour(s) ago';
-  return '${diff.inDays} day(s) ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  return '${diff.inDays}d ago';
 }
 
-/// Request details + Accept. The "single active match" rule the prototype
-/// enforces (blocked/claimed outcomes) isn't implemented in backend.dart —
-/// it's checked here with a plain read query against the existing
-/// `requests` collection, not a new backend capability.
+/// Request details + Accept. `Backend.acceptRequest` decides who gets it;
+/// this screen asks beforehand only to say early that the donor already has
+/// a match.
 class RequestDetailScreen extends StatefulWidget {
   final String requestId;
 
@@ -39,7 +40,8 @@ class RequestDetailScreen extends StatefulWidget {
 class _RequestDetailScreenState extends State<RequestDetailScreen> {
   Position? _position;
   bool _isAccepting = false;
-  Stream<Map<String, dynamic>?> get _doc => Backend.instance.requestStream(widget.requestId);
+  late final Stream<Map<String, dynamic>?> _doc = Backend.instance.requestStream(widget.requestId);
+  late final Future<String?> _activeMatch = _findExistingActiveMatch();
 
   @override
   void initState() {
@@ -77,28 +79,24 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   /// One report per person per request is enough; the button stays off
   /// afterwards on this phone.
   Future<void> _report() async {
-    final reason = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
-              child: Text('Why are you reporting this request?', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('Our team reviews every report. The requester isn’t told who reported it.', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
-            ),
-            for (final r in _reportReasons)
-              ListTile(title: Text(r, style: const TextStyle(fontSize: 14.5)), trailing: const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted), onTap: () => Navigator.pop(sheet, r)),
-            const SizedBox(height: 8),
-          ],
-        ),
+    final reason = await showRbSheet<String>(
+      context,
+      (sheet) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+            child: Text('Why are you reporting this request?', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('Our team reviews every report. The requester isn’t told who reported it.', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
+          ),
+          for (final r in _reportReasons)
+            ListTile(title: Text(r, style: const TextStyle(fontSize: 14.5)), trailing: const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted), onTap: () => Navigator.pop(sheet, r)),
+          const SizedBox(height: 8),
+        ],
       ),
     );
     if (reason == null || !mounted) return;
@@ -116,19 +114,6 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
 
   Future<void> _handleAccept(String place) async {
     setState(() => _isAccepting = true);
-    final activeMatchId = await _findExistingActiveMatch();
-    if (activeMatchId != null) {
-      if (!mounted) return;
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => AcceptResultScreen(outcome: AcceptOutcome.blocked, activeRequestId: activeMatchId),
-        ),
-      );
-      setState(() => _isAccepting = false);
-      return;
-    }
-    if (!mounted) return;
     if (!await ensurePhoneConfirmed(context)) {
       if (mounted) setState(() => _isAccepting = false);
       return;
@@ -165,7 +150,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     } on DonorAlreadyMatchedException catch (e) {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      Navigator.push(context, MaterialPageRoute(builder: (context) => AcceptResultScreen(outcome: AcceptOutcome.blocked, activeRequestId: e.requestId)));
     } catch (e) {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
@@ -195,14 +180,18 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
           stream: _doc,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return const Center(child: Text('Couldn’t load this request. Check your connection and try again.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)));
+              // Once it is no longer open, only its two people may read it.
+              final e = snapshot.error;
+              return _message(e is FirebaseException && e.code == 'permission-denied'
+                  ? 'This request is no longer open: another donor accepted it, or it was cancelled. Thank you for being ready to help.'
+                  : 'Couldn’t load this request. Check your connection and try again.');
             }
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator(strokeWidth: 2));
             }
             final data = snapshot.data;
             if (data == null) {
-              return const Center(child: Text('Request not found.', style: TextStyle(color: AppColors.textSecondary)));
+              return _message('Request not found.');
             }
             Backend.instance.expireIfStale(widget.requestId, data);
             final status = data['status'] as String? ?? 'open';
@@ -217,32 +206,35 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                 ? '${distanceKm(_position!.latitude, _position!.longitude, lat, lng).toStringAsFixed(1)} km away'
                 : '—';
 
-            final isMine = data['requester_uid'] == Backend.instance.currentUser?.uid;
+            final myUid = Backend.instance.currentUser?.uid;
+            final isMine = data['requester_uid'] == myUid;
 
-            if (status != 'open') {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Center(
-                  child: Text(
-                    requestOutcomeNote(data, forRequester: isMine) ?? switch (status) {
-                      'matched' => 'This request has already been matched with a donor.',
-                      'fulfilled' => 'This request has already been fulfilled. Thank you to everyone who helped.',
-                      'cancelled' => 'This request was cancelled by the requester.',
-                      'expired' => 'This request has expired.',
-                      _ => 'This request is no longer open.',
-                    },
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 14, color: AppColors.textSecondary),
-                  ),
+            if (status == 'matched' && data['matched_donor_id'] == myUid) {
+              if (_isAccepting) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+              return _message(
+                'You accepted this request.',
+                button: ElevatedButton(
+                  onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MatchContactScreen(requestId: widget.requestId))),
+                  child: const Text('Open your match'),
                 ),
               );
             }
+            if (status != 'open') {
+              return _message(requestOutcomeNote(data, forRequester: isMine) ??
+                  switch (status) {
+                    'matched' => 'This request has already been matched with a donor.',
+                    'fulfilled' => 'This request has already been fulfilled. Thank you to everyone who helped.',
+                    'cancelled' => 'This request was cancelled by the requester.',
+                    'expired' => 'This request has expired.',
+                    _ => 'This request is no longer open.',
+                  });
+            }
 
             return FutureBuilder<String?>(
-              future: _findExistingActiveMatch(),
+              future: _activeMatch,
               builder: (context, matchSnap) {
                 final blocked = matchSnap.data != null;
-                return Padding(
+                return SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -336,6 +328,19 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       ),
     );
   }
+
+  Widget _message(String text, {Widget? button}) => Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.45)),
+              if (button != null) ...[const SizedBox(height: 16), button],
+            ],
+          ),
+        ),
+      );
 
   Widget _metaChip(RbGlyph icon, String text) {
     return Row(

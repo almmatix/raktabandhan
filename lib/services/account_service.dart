@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'backend.dart';
+import 'call_service.dart';
 import 'push_service.dart';
 import 'chat_service.dart';
 
@@ -55,23 +56,30 @@ class AccountService {
   /// itself last.
   ///
   /// What happens to shared records:
+  /// - photos and community posts are deleted (the server removes a
+  ///   published testimonial with the profile: `onDonorDeleted`);
   /// - own open/matched requests are cancelled, then the requester's name
   ///   and phone are scrubbed off them;
   /// - a match this user accepted is released back to `open` so the
   ///   requester can still find someone, and the donor's name/phone are
   ///   removed from it;
+  /// - a match where either person already confirmed the donation stays and
+  ///   is completed by the server, without this user's name;
   /// - every chat message this user sent is deleted;
   /// - donation_history rows stay (they only hold the now-orphaned uid —
   ///   an anonymous count, not personal data).
   Future<void> deleteMyAccount() async {
     final user = _auth.currentUser;
     if (user == null) return;
+    await CallService.instance.endForSignOut();
+    // The files first: while the photo server can't be reached nothing else
+    // has been taken apart, and the person can simply try again.
+    await Backend.instance.deletePhotosAndPosts(_uid);
 
     final asRequester = await _db.collection('requests').where('requester_uid', isEqualTo: _uid).get();
     for (final doc in asRequester.docs) {
-      final status = doc.data()['status'];
-      if (status == 'open' || status == 'matched') {
-        await doc.reference.update({'status': 'cancelled', 'cancelled_at': FieldValue.serverTimestamp()});
+      if (const ['open', 'matched'].contains(doc.data()['status']) && !Backend.donationConfirmed(doc.data())) {
+        await Backend.instance.cancelRequest(doc.id);
       }
       await ChatService.instance.deleteMyMessages(doc.id).catchError((_) {});
       await doc.reference.update({'requester_name': 'Deleted user', 'requester_username': FieldValue.delete(), 'requester_phone': FieldValue.delete(), 'requester_deleted': true, 'last_message': FieldValue.delete()});
@@ -80,7 +88,7 @@ class AccountService {
     final asDonor = await _db.collection('requests').where('matched_donor_id', isEqualTo: _uid).get();
     for (final doc in asDonor.docs) {
       await ChatService.instance.deleteMyMessages(doc.id).catchError((_) {});
-      if (doc.data()['status'] == 'matched') {
+      if (doc.data()['status'] == 'matched' && !Backend.donationConfirmed(doc.data())) {
         await Backend.instance.releaseMatch(doc.id);
       } else {
         await doc.reference.update({'matched_donor_name': 'Deleted user', 'matched_donor_username': FieldValue.delete(), 'matched_donor_phone': FieldValue.delete(), 'matched_donor_deleted': true, 'last_message': FieldValue.delete()});
@@ -88,8 +96,6 @@ class AccountService {
     }
 
     await PushService.instance.unregisterDevice();
-    await Backend.instance.deleteMyIdProof();
-    await Backend.instance.removeProfilePhoto(keepProfileField: true).catchError((_) {});
     // Delete in bounded pages while our own authentication still exists.
     for (final entry in {'support_submissions': 'reporter_uid', 'support_replies': 'to_uid'}.entries) {
       while (true) {
@@ -105,10 +111,16 @@ class AccountService {
     if (username != null) removal.delete(_db.collection('usernames').doc(username));
     removal.delete(_db.collection('donors_public').doc(_uid));
     removal.delete(_db.collection('donors').doc(_uid));
-    await removal.commit();
-    // The sign-in account goes last (deleteMyAuthAccount). If this step
-    // fails the user can simply retry: every step above is safe to repeat.
-    await Backend.instance.deleteMyAuthAccount();
+    Backend.instance.leaving = true;
+    try {
+      await removal.commit();
+      // The sign-in account goes last (deleteMyAuthAccount). If this step
+      // fails the user can simply retry: every step above is safe to repeat.
+      await Backend.instance.deleteMyAuthAccount();
+    } catch (_) {
+      Backend.instance.leaving = false;
+      rethrow;
+    }
     await Backend.instance.signOut();
   }
 }

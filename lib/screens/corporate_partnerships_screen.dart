@@ -4,6 +4,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/filter_chip_row.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
 
 /// Corporate partnerships — per the final artifact's "Trust & brand"
 /// section. "Start a conversation" writes a real inquiry to Firestore
@@ -18,6 +19,7 @@ class CorporatePartnershipsScreen extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: AppColors.warmGround,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (sheetContext) => const _ConversationSheet(),
@@ -40,7 +42,7 @@ class CorporatePartnershipsScreen extends StatelessWidget {
                     IconButton(
                       tooltip: 'Back',icon: const RbIcon(RbGlyph.back, color: AppColors.textPrimaryWarm), onPressed: () => Navigator.pop(context)),
                     const SizedBox(width: 4),
-                    const Text('Partner with us', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                    const Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Partner with us', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)))),
                   ],
                 ),
               ),
@@ -250,7 +252,7 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                     children: [
                       _field('Organisation name', _orgController, validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null),
                       const SizedBox(height: 14),
-                      _field('CONTACT PERSON’S NAME', _nameController, validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null),
+                      _field('Contact person’s name', _nameController, validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null),
                       const SizedBox(height: 14),
                       _field(
                         'Work email',
@@ -267,17 +269,13 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                 ),
                 const SizedBox(height: 14),
                 const Text('Partnership interest', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.ink2)),
-                const SizedBox(height: 8),
                 FilterChipRow(
                   activeBg: AppColors.primary,
                   chips: [for (final i in _interests) FilterChipItem(label: i, active: _interest == i, onTap: () => setState(() { _interest = i; _interestError = false; }))],
                 ),
-                if (_interestError) ...[
-                  const SizedBox(height: 6),
-                  const Text('Pick one to continue', style: TextStyle(fontSize: 11.5, color: AppColors.brandRed)),
-                ],
-                const SizedBox(height: 14),
-                _field('Message (optional)', _messageController, minLines: 3, maxLines: 5, hint: 'Tell us a bit about what you have in mind'),
+                if (_interestError) const Text('Pick one to continue', style: TextStyle(fontSize: 11.5, color: AppColors.brandRed)),
+                const SizedBox(height: 5),
+                _field('Message (optional)', _messageController, minLines: 3, maxLines: 5, maxLength: 2000, hint: 'Tell us a bit about what you have in mind'),
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   Text(_error!, style: const TextStyle(fontSize: 11.5, color: AppColors.brandRed)),
@@ -307,25 +305,20 @@ class _ConversationSheetState extends State<_ConversationSheet> {
     TextInputType? keyboardType,
     int minLines = 1,
     int maxLines = 1,
+    int maxLength = 100,
     String? hint,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.ink2)),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.warmBorder), borderRadius: BorderRadius.circular(12)),
-          child: TextFormField(
-            controller: controller,
-            validator: validator,
-            keyboardType: keyboardType,
-            minLines: minLines,
-            maxLines: maxLines,
-            decoration: InputDecoration(hintText: hint, border: InputBorder.none, filled: false, contentPadding: const EdgeInsets.all(12)),
-          ),
-        ),
-      ],
+    return RbField(
+      label,
+      TextFormField(
+        controller: controller,
+        validator: validator,
+        keyboardType: keyboardType,
+        minLines: minLines,
+        maxLines: maxLines,
+        maxLength: maxLength,
+        decoration: InputDecoration(counterText: '', hintText: hint),
+      ),
     );
   }
 }

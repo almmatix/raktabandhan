@@ -77,7 +77,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     decoration: BoxDecoration(color: AppColors.sand, borderRadius: BorderRadius.circular(12)),
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(12),
-                      child: SelectableText(json, style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, color: AppColors.ink, height: 1.4)),
+                      child: Semantics(label: 'Your data', child: SelectableText(json, style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5, color: AppColors.ink, height: 1.4))),
                     ),
                   ),
                 ),
@@ -106,7 +106,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context,
       title: 'Delete your account permanently?',
       message:
-          'Your profile, public listing, ID photo and every message you sent are deleted. Open requests you raised are cancelled; a request you accepted goes back to other donors. This can’t be undone.',
+          'Your profile, public listing, photos, community posts and every message you sent are deleted. Open requests you raised are cancelled; a request you accepted goes back to other donors. This can’t be undone.',
       confirmLabel: 'Delete my account',
       cancelLabel: 'Keep my account',
     );
@@ -139,7 +139,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.warmPageBackground,
         elevation: 0,
-        scrolledUnderElevation: 0,
         leading: IconButton(
           tooltip: 'Back',
           icon: const RbIcon(RbGlyph.back, color: AppColors.textPrimaryWarm),
@@ -227,41 +226,36 @@ class RequestAlertsRow extends StatelessWidget {
 
   Future<void> _choose(BuildContext context, String current) async {
     final messenger = ScaffoldMessenger.of(context);
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text('Request alerts', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.ink)),
-              const SizedBox(height: 4),
-              const Text(
-                'Urgent alerts ring; other requests arrive as normal notifications. Between 10 pm and 7 am, normal requests arrive silently.',
-                style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.4),
-              ),
-              const SizedBox(height: 12),
-              for (final MapEntry(:key, :value) in labels.entries)
-                InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => Navigator.pop(sheet, key),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(value, style: const TextStyle(fontSize: 15, color: AppColors.ink))),
-                        if (key == current) const RbIcon(RbGlyph.check, size: 18, color: AppColors.brandRed),
-                      ],
-                    ),
+    final picked = await showRbSheet<String>(
+      context,
+      (sheet) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Request alerts', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.ink)),
+            const SizedBox(height: 4),
+            const Text(
+              'Urgent alerts ring; other requests arrive as normal notifications. Between 10 pm and 7 am, normal requests arrive silently.',
+              style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            for (final MapEntry(:key, :value) in labels.entries)
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => Navigator.pop(sheet, key),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(value, style: const TextStyle(fontSize: 15, color: AppColors.ink))),
+                      if (key == current) const RbIcon(RbGlyph.check, size: 18, color: AppColors.brandRed),
+                    ],
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );

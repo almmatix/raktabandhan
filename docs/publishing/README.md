@@ -26,8 +26,8 @@ Legend: ✅ done in the repo · ⬜ someone must do it (needs an account, a deci
 
 - ✅ **Real sign-in.** A 6-digit code is emailed and exchanged for a Firebase sign-in token; there is no password and no simulated step. Firestore and Storage rules only let **verified** accounts create anything.
 - ✅ **Push notifications** (Cloud Functions in `functions/`): chat messages, missed calls, request accepted / released / cancelled / expired, two-sided donation confirmation prompts, nearby compatible donors on every new request (urgent alerts on a loud channel), and admin broadcasts to FCM topics.
-- ✅ **Ringing calls when the app is closed** (Android): a high-priority data push opens the native incoming-call screen with ringtone (flutter_callkit_incoming). Answer goes straight into the call; Decline tells the caller at once. iOS gets a time-sensitive "Incoming call" alert until PushKit + CallKit are added.
-- ✅ **Two-sided completion.** Donor taps "I donated" → their 90-day rest starts and history + certificate are written; the request becomes *completed* only when the requester also confirms (or an admin does). Enforced in the rules.
+- ✅ **Ringing calls when the app is closed** (Android): a high-priority data push opens the native incoming-call screen with ringtone (flutter_callkit_incoming), full screen on a locked phone. Answer goes straight into the call; Decline tells the caller at once. Every phone state is checked by `tool/call_states_test.py`. iOS gets a time-sensitive "Incoming call" alert until PushKit + CallKit are added.
+- ✅ **Two-sided completion.** The donor and the requester each confirm the donation. The second one (or an admin) completes the request; only then the donor’s 90-day rest starts and the history record and certificate are written. Enforced in the Firestore rules.
 - ✅ **Cooldown.** Availability switches off for 90 days after a donation and can't be switched back on early — locked in the app and in the rules. It turns itself back on afterwards.
 - ✅ **Certificates** open from Donation history; Save (photo gallery) and Share (WhatsApp, Instagram…).
 - ✅ **Community photo posts** with an Instagram-style card and full-screen viewer; report / hide author / delete own post; photos on Cloudflare R2 through the Worker, compressed on the phone, deleted with the post; the existing editor also saves real post edits.
@@ -36,7 +36,7 @@ Legend: ✅ done in the repo · ⬜ someone must do it (needs an account, a deci
 - ✅ **Admin**: verification checklist (5 steps) before Verify unlocks; real broadcasts; member testimonial submissions with an approval queue; reported posts in the inbox.
 - ✅ **About** (mission, vision, story, team, belief), **community guidelines**, updated privacy policy and terms; public share page with a social preview card (`/app/`).
 - ✅ **Cost**: the open-requests feeds read only nearby requests (geohash cells), not every open request in India.
-- ✅ Play hygiene: Advertising ID permission removed, full-screen intent removed, camera foreground-service type removed.
+- ✅ Play hygiene: Advertising ID permission, camera and camera foreground-service type removed. The full-screen permission is requested for incoming calls only and has its own Play form (`store-listing.md`).
 - ✅ App icons, bundle IDs, iOS privacy manifest and purpose strings, Android release signing via `android/key.properties`, in-app account deletion and data export.
 
 ## Tests (all passing on this branch)
@@ -45,8 +45,8 @@ Legend: ✅ done in the repo · ⬜ someone must do it (needs an account, a deci
 |---|---|---|
 | Flutter analyzer | `flutter analyze` | no issues |
 | Flutter tests | `flutter test` | all pass (see [verification](../launch/VERIFICATION.md)) |
-| Security rules (Firestore + Storage, emulator) | `cd backend/rules-test && npm install && npm test` (needs Java 21) | 73 / 73 |
-| Functions unit tests | `cd functions && npm test` | 27 / 27 |
+| Security rules (Firestore + Storage, emulator) | `cd backend/rules-test && npm install && npm test` (needs Java 21) | 124 / 124 |
+| Functions unit tests | `cd functions && npm test` | 42 / 42 |
 | Functions smoke test (emulator) | `cd functions && FUNCTIONS_DISCOVERY_TIMEOUT=120 npm run smoke` | login, review seed, lifecycle/jobs, support and 410-record migration checks pass |
 | Real app on an Android emulator (Firebase emulators, real rules) | `bash tool/e2e_screenshots.sh build/e2e_donor integration_test/app_flow_test.dart` (also `requester_flow_`, `account_flow_`, `engagement_flow_test.dart`) | see [verification](../launch/VERIFICATION.md) |
 | Android build | `flutter build apk --release` (`EDGE_URL` defaults to the live Worker) | APK builds; real-device acceptance is owner-run |

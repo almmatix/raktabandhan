@@ -3,6 +3,7 @@ import '../services/emergency_contact_service.dart';
 import '../services/phone_privacy.dart';
 import '../theme/app_colors.dart';
 import '../widgets/loading_button.dart';
+import '../widgets/rb_ui.dart';
 import '../widgets/state_card.dart';
 import '../widgets/rb_icon.dart';
 
@@ -115,9 +116,12 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
                       onPressed: () => Navigator.pop(context),
                     ),
                   ),
-                  const Text(
-                    'Emergency contact',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 48),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Emergency contact', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                    ),
                   ),
                 ],
               ),
@@ -237,27 +241,33 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           ),
           const SizedBox(height: 22),
         ],
-        _label('Full name'),
-        TextField(
-          controller: _nameController,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(hintText: 'e.g. Meera Sharma', errorText: _nameError),
+        RbField(
+          'Full name',
+          TextField(
+            controller: _nameController,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(hintText: 'e.g. Meera Sharma', errorText: _nameError),
+          ),
         ),
         const SizedBox(height: 16),
-        _label('Relationship'),
-        TextField(
-          controller: _relationshipController,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'e.g. Sister (optional)'),
+        RbField(
+          'Relationship',
+          TextField(
+            controller: _relationshipController,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(hintText: 'e.g. Sister (optional)'),
+          ),
         ),
         const SizedBox(height: 16),
-        _label('Phone number'),
-        TextField(
-          controller: _phoneController,
-          keyboardType: TextInputType.phone,
-          decoration: InputDecoration(
-            hintText: _contact == null ? '10-digit number' : 'New number, or leave empty to keep ${maskPhone(_contact!.phone)}',
-            errorText: _phoneError,
+        RbField(
+          'Phone number',
+          TextField(
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            decoration: InputDecoration(
+              hintText: _contact == null ? '10-digit number' : 'New number, or leave empty to keep ${maskPhone(_contact!.phone)}',
+              errorText: _phoneError,
+            ),
           ),
         ),
         const SizedBox(height: 24),
@@ -279,14 +289,6 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
       ],
     );
   }
-
-  Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: Text(
-          text,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textSecondary),
-        ),
-      );
 
   Widget _localNote() => Container(
         padding: const EdgeInsets.all(13),

@@ -62,9 +62,8 @@ class RbEntryRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Pressable(
       onTap: onTap,
-      semanticLabel: title,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.warmBorder)),
         child: Row(
           children: [
@@ -81,6 +80,67 @@ class RbEntryRow extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             trailing ?? const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A pop-up sheet: as tall as its content, and it scrolls when a small phone,
+/// large text or the keyboard leaves too little room.
+Future<T?> showRbSheet<T>(BuildContext context, WidgetBuilder builder) => showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => SingleChildScrollView(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(sheet).bottom + MediaQuery.paddingOf(sheet).bottom),
+        child: builder(sheet),
+      ),
+    );
+
+/// A text box under its name. A screen reader says the two together, also
+/// once something is typed and the hint is gone.
+class RbField extends StatelessWidget {
+  final String label;
+  final Widget field;
+
+  const RbField(this.label, this.field, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // Not MergeSemantics: a text box inside one breaks Flutter's semantics tree.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(child: Text(label, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.ink))),
+        const SizedBox(height: 8),
+        Semantics(label: label, child: field),
+      ],
+    );
+  }
+}
+
+/// An action written as a text link ("Use current location"): small to look
+/// at, a full finger high to touch.
+class RbLink extends StatelessWidget {
+  final String label;
+  final RbGlyph? icon;
+  final VoidCallback? onTap;
+
+  const RbLink(this.label, {super.key, this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 17),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon case final icon?) ...[RbIcon(icon, size: 13, color: AppColors.primary), const SizedBox(width: 6)],
+            Flexible(child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary))),
           ],
         ),
       ),
@@ -146,7 +206,7 @@ class RbTabBar extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => onChanged(i),
         child: SizedBox(
-          height: 46,
+          height: 48,
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -154,11 +214,12 @@ class RbTabBar extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 15, height: 1.2, fontWeight: active ? FontWeight.w600 : FontWeight.w500, color: active ? AppColors.ink : AppColors.ink2),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        style: TextStyle(fontSize: 15, height: 1.2, fontWeight: active ? FontWeight.w600 : FontWeight.w500, color: active ? AppColors.ink : AppColors.ink2),
+                      ),
                     ),
                   ),
                   if (count > 0) ...[

@@ -2,7 +2,7 @@
 
 Final regression checklist for real-device and Firebase testing. Based on the current implementation (see `CLAUDE.md`), not on planned features.
 
-**Nothing here has been executed yet.** Every case starts as *Not tested*. Only mark *Passed* after running the case on a device or against the emulators/live project, and record what you saw under *Actual*.
+**Run on 25 December 2026** by six testers, each using the app in a different way, on a simulated Android phone with a second and a third person in a browser, all against the local emulators. *Blocked* means it needs a real phone or the live services. A case not run yet says *Not tested*. Only mark *Passed* after running the case on a device or against the emulators/live project, and record what you saw under *Actual*.
 
 How to read a case:
 
@@ -12,38 +12,40 @@ Status values: Not tested / Passed / Failed / Blocked.
 
 Test accounts needed: a requester, a donor (different blood group compatible with the requester), a third unrelated user, an admin. Test on at least one small (≈ 320–360 dp) and one normal Android phone.
 
-Free-plan vs Blaze: on the free plan (default build) sign-in is email + password with a *simulated* email check (code `123456`, nothing is sent) and a *simulated* phone check (code `246810`). Cloud Functions (push, expiry, call ringing) only run after the Blaze upgrade and `firebase deploy --only functions`. Cases that need functions are marked **[Functions]**.
+Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an emailed 6-digit code; on the local emulators the code is readable in `login_codes/{key}.dev_code`.
 
 ---
 
 ## 1. Authentication
 
-- [ ] **Wrong password** — *Expected:* friendly error (no raw Firebase text); stays on the sign-in screen; fields kept. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Unknown email** — *Expected:* generic "check your details" style message (no account enumeration). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Empty email / empty password** — *Expected:* inline validation, no network call. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Malformed email** — *Expected:* rejected with a clear message. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Duplicate account (email already registered)** — *Expected:* "already in use" style message; no second account. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Weak password** — *Expected:* rejected with Firebase's rule explained in plain words. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Network off during sign-in / sign-up** — *Expected:* "check your connection" message; button re-enables; no stuck spinner. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **App killed during sign-in** — *Expected:* on relaunch the splash routes by real state (signed out → Login). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Double-tap sign-in button** — *Expected:* one request only (button shows loading). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Log out** — *Expected:* confirmation first; returns to Login; back button does not return into the app. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Signed in, no profile yet** — *Expected:* splash → registration, not the main app. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Signed in, offline at launch** — *Expected:* opens the app from cache or routes safely; never strands on the splash. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Banned account** — *Expected:* cannot create requests/messages (rules refuse); message is understandable. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Empty or malformed email** — *Expected:* the button stays off or a clear message shows; no code is sent. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Wrong code** — *Expected:* "That code isn’t right" with the tries left; the boxes clear; after 5 wrong tries a new code is needed. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Expired code, or an older code after "Resend"** — *Expected:* refused with "Ask for a new one". *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Resend at once, or many times** — *Expected:* 30 seconds between codes, 8 a day per address, with the wait shown. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Pasting the code** — *Expected:* fills all six boxes and signs in. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Network off during sign-in** — *Expected:* "No internet connection"; the button works again; no stuck spinner. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **App killed on the code page** — *Expected:* on relaunch the sign-in page; the emailed code still works after asking again. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Double-tap "Send me a code"** — *Expected:* one email. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Log out** — *Expected:* asks first; returns to the sign-in page; Back does not return into the app. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Log out with no internet** — *Expected:* done within seconds; the next person on this phone never gets the first person’s alerts. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Signed in, no profile yet** — *Expected:* the consent page, then registration; never the main app. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Signed in, offline at launch** — *Expected:* opens the app from what the phone has saved; never strands on the splash. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Suspended account, before or while the app is open** — *Expected:* the sign-in page with "This account has been suspended"; a call in progress ends. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Account deleted from another phone** — *Expected:* the app leaves for the start page and says why. *Actual:* · *Status:* Not tested · *Notes:*
 
 ## 2. Registration / verification
 
-- [ ] **Email check screen (free plan)** — *Expected:* labelled as a simulation; code `123456` continues; wrong code rejected; skippable as designed. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Consent page** — *Expected:* nothing about the person is saved before "I agree"; leaving the page leaves no trace. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Phone number at registration** — *Expected:* collected and kept private; no code screen; nowhere in the app is it called verified (real checking arrives in v1.1). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Required fields missing (name, blood group, area)** — *Expected:* cannot finish; missing field is indicated. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Location permission denied during registration** — *Expected:* user can search/pick an area; no coordinates fabricated (`preciseLocation()` nullable). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Invalid phone number format** — *Expected:* rejected with a clear message. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **ID proof upload fails / too large** — *Expected:* error shown; profile otherwise saved or clearly not; no partial `donors_public` without `donors`. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Required fields missing (name, blood group, area)** — *Expected:* cannot finish; the missing field is shown. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Location permission denied during registration** — *Expected:* the person can search or pin an area; no coordinates are made up. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Impossible phone number** — *Expected:* rejected with a clear message, also in "Edit details". *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **ID proof upload fails / too large** — *Expected:* error shown; the profile itself is saved; no partial `donors_public` without `donors`. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Username: too short / invalid characters / taken** — *Expected:* 3–20 lowercase letters/digits/underscore, starts with a letter; taken names refused. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Username change inside 30 days** — *Expected:* refused with the date it unlocks. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **App killed mid-registration** — *Expected:* relaunch resumes at registration (no profile) without duplicate docs. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Registration double-submit** — *Expected:* single profile; `donors` and `donors_public` consistent. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Registration double-submit** — *Expected:* one profile; `donors` and `donors_public` agree. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **"Turn on alerts" page, everything refused** — *Expected:* "Not now" always works; nothing later depends on it; the chat says what to switch on before a call. *Actual:* · *Status:* Not tested · *Notes:*
 
 ## 3. Profile / privacy
 
@@ -54,7 +56,7 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 - [ ] **Edit personal information** — *Expected:* changes save to both `donors` and `donors_public` in one go. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Availability toggle** — *Expected:* works; blocked during the 90-day rest period with an explanation. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Download my data** — *Expected:* JSON shown, Copy all works, error message on failure. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Delete account** — *Expected:* confirm sheet, password re-asked on the free plan, wrong password → nothing deleted, success → Login. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Delete account** — *Expected:* confirm sheet; then the profile, posts, photos and sign-in are gone and the sign-in page shows; the same email starts as a new account. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Delete account while holding an open request / accepted request** — *Expected:* open requests cancelled; accepted request returns to other donors. *Actual:* · *Status:* Not tested · *Notes:*
 
 ## 4. Blood requests
@@ -64,7 +66,7 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 - [ ] **Create request, missing required field** — *Expected:* cannot submit; field highlighted. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Create request with location permission denied** — *Expected:* search or pin-picker works; no demo-city location stored. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Double-tap submit** — *Expected:* one request created. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Network failure on submit** — *Expected:* error message; can retry; no duplicate afterwards. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Network failure on submit** — *Expected:* "No connection. Try again."; the request never goes out later by itself; trying again sends exactly one. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **One open request** — *Expected:* shows in "Yours"; Messages empty state says "Your request is active". *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Multiple open requests** — *Expected:* all listed; Messages says "Your requests are active" → View my requests. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Cancel request** — *Expected:* goes through the confirm sheet; status `cancelled`; matched donor informed **[Functions]**. *Actual:* · *Status:* Not tested · *Notes:*
@@ -89,9 +91,9 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 
 ## 6. Donor confirmation
 
-- [ ] **Donor confirms once** — *Expected:* `donor_confirmed_at` set; donor's 90-day rest starts; `donation_history` written with hospital + group. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Donor confirms once** — *Expected:* `donor_confirmed_at` set and the requester asked to confirm; the 90-day rest and `donation_history` (hospital + group) come only when both have confirmed. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Donor confirms twice (double-tap / retry)** — *Expected:* second call is a no-op; one history entry; one cooldown. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms while offline** — *Expected:* clear failure message or queued write; no false "done". *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Donor confirms while offline** — *Expected:* "No connection. Try again."; nothing is saved later behind their back. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Donor confirms on a request that is no longer matched to them** — *Expected:* refused. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Donor confirms first** — *Expected:* request stays `matched`; requester prompted to confirm. *Actual:* · *Status:* Not tested · *Notes:*
 
@@ -115,7 +117,6 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 - [ ] **Push on accept / cancel / release / expiry** **[Functions]** — *Expected:* each reaches the right person only. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **FCM token missing** — *Expected:* no crash; app works; push simply absent. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Notification permission denied** — *Expected:* app still works; in-app feed still shows items. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Functions not deployed (free plan)** — *Expected:* no pushes, no errors in-app; feed works. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **App reopened from a notification tap** — *Expected:* routes to the right request/chat without double-ringing. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Blood-group topic** — *Expected:* device subscribes to `all` and `bg_<group>`; a profile blood-group change resubscribes. *Actual:* · *Status:* Not tested · *Notes:*
 
@@ -132,9 +133,9 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 - [ ] **Malformed conversation data (missing names / timestamps)** — *Expected:* row shows fallbacks ("Donor"), no crash. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Stranger tries to read/write a chat** — *Expected:* refused by rules (also covered by `backend/rules-test`). *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Send after chat closed/blocked** — *Expected:* sending disabled. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Message over 1000 characters** — *Expected:* refused. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Call action on an open conversation** — *Expected:* call screen starts; mic permission asked; failure handled. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Incoming call while app open / closed** **[Functions]** — *Expected:* in-app incoming screen / native call screen; decline works. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Very long message, also in Tamil or Hindi** — *Expected:* the box stops at 1000 letters; what fits is sent whole. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Call action on an open conversation** — *Expected:* call screen starts; mic permission asked; failure handled. *Actual:* Call page opens and rings Priya. First microphone question works; refused shows "Microphone is off" and Open settings. · *Status:* Passed · *Notes:*
+- [x] **Incoming call: app open, in the background, closed, locked** — *Expected:* rings with Answer and Decline every time (section 21). *Actual:* Rings with Answer and Decline in all four states, and both buttons work from each. · *Status:* Passed · *Notes:* Second call on a locked phone was wrong on 25 Dec, fixed the same day. Real alerts still to be seen on two phones.
 - [ ] **Report a message** — *Expected:* goes to `reports`; confirmation shown. *Actual:* · *Status:* Not tested · *Notes:*
 
 ## 10. Community stories
@@ -201,8 +202,8 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 
 ## 15. Network / Firebase failures
 
-- [ ] **Offline read of cached data** — *Expected:* cached content shows; no endless spinners. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Offline write** — *Expected:* clear failure or queued behaviour; UI never claims success falsely. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Offline read** — *Expected:* saved content shows; what this phone never loaded says "check your internet", never "not found" or an endless spinner. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Offline write** — *Expected:* "No connection. Try again."; nothing queued. Chat messages are the exception: "Sending", then sent in order. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Timeout / slow network** — *Expected:* loading state then error with retry. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **permission-denied** — *Expected:* message suggests signing in again; no raw code shown. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Missing document** — *Expected:* empty/not-found state, no crash. *Actual:* · *Status:* Not tested · *Notes:*
@@ -231,8 +232,8 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 
 ## 18. App restart / persistence
 
-- [ ] **Kill and reopen while signed in** — *Expected:* splash → ad screen (≤ 3 s) → main app. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Startup ad screen with no ad provider** — *Expected:* labelled "Advertisement", placeholder box, continues after about 3 s, never blocks. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Kill and reopen while signed in** — *Expected:* splash → main app, within a few seconds. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Startup ad screen with no sponsor** — *Expected:* never appears; the app goes straight on. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Kill during an open request** — *Expected:* request state restored from Firestore. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Kill during a call** — *Expected:* call ends cleanly; no ghost "on call" bar. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Hidden authors / local prefs** — *Expected:* kept across restarts. *Actual:* · *Status:* Not tested · *Notes:*
@@ -240,13 +241,35 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 
 ## 19. Permissions
 
-- [ ] **Location denied (once / permanently)** — *Expected:* map centres on a fallback city for display only; nothing stored from the fallback. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Location denied (once / permanently)** — *Expected:* Find opens on the saved area and offers "Search by place instead"; nothing is stored from a fallback. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Location services off** — *Expected:* prompt to enable or manual search. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Notifications denied** — *Expected:* see section 8. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Microphone denied (calls)** — *Expected:* clear message; no crash. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Photo/gallery denied (Save certificate, story photo)** — *Expected:* helpful message; Share still works. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Camera denied (ID proof / story photo)** — *Expected:* falls back or explains. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Store-policy permissions absent** — *Expected:* no full-screen-intent, call-log or advertising-ID permissions in the installed manifest. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Store-policy permissions** — *Expected:* no call-log, camera or advertising-ID permission in the installed manifest; the full-screen permission is there, for incoming calls only. *Actual:* · *Status:* Not tested · *Notes:*
+
+## 21. Calls
+
+- [x] **App open** — *Expected:* rings in the app; Accept; both hear each other; either one hangs up and it ends for both. *Actual:* Rang, Accept, sound both ways, either one hung up and it ended for both, microphone off. · *Status:* Passed · *Notes:* Old missed-call notes no longer cover the next call.
+- [x] **App closed or in the background** — *Expected:* a banner with Answer and Decline; Answer opens the call at once, exactly one call page. *Actual:* Banner with Answer and Decline. Answer opened the call with sound; Decline told the caller. · *Status:* Passed · *Notes:* The test kit handed over the alerts, no real push.
+- [x] **Phone locked** — *Expected:* a full-screen page; after Answer only the call shows until the phone is unlocked; the lock is back after the call. *Actual:* Full-screen call; after Answer only the call shows; when they call again, Answer takes the new call. · *Status:* Passed · *Notes:* Found wrong and fixed on 25 Dec: checks locked_* and answer_as_they_give_up.
+- [x] **Decline, or no answer for 45 seconds** — *Expected:* the caller is told; the ringing stops; a missed-call note. *Actual:* Caller told "can't talk right now" or "No answer"; ringing stopped; the chat says "You declined a voice call" or "Missed voice call". · *Status:* Passed · *Notes:*
+- [x] **Caller gives up, or their phone dies** — *Expected:* the ringing stops at once, or by itself after 45 seconds. *Actual:* Ringing and page stop at once; a dead phone stops after 45 seconds with a missed-call note. · *Status:* Passed · *Notes:* A dead caller leaves no line in the chat, only the note.
+- [x] **No internet when tapping End or Decline** — *Expected:* over on this phone at once; the other side hears it within about 30 seconds. *Actual:* End: microphone off in 0.5 s, other side over after 36 s. Decline: silent, caller told once online. · *Status:* Passed · *Notes:* End tried once, Decline twice.
+- [x] **Lock the phone or open another app while talking** — *Expected:* the call and the microphone stay on; the notification leads back and can hang up. *Actual:* Call and microphone stayed on; the notification led back; Hang Up worked. · *Status:* Passed · *Notes:*
+- [x] **App swiped away, or the phone dies while talking** — *Expected:* the other person sees "Reconnecting…", then the call ends; no notification stays. *Actual:* Swiped: Priya told in 2 s. Died: "Reconnecting…" after 7 s, over after 37 s. No notification left. · *Status:* Passed · *Notes:* Swiped twice; phone dying once (app killed).
+- [x] **Both call each other at once** — *Expected:* one call, both in it. *Actual:* Always one call with sound, and no Android question over it. · *Status:* Passed · *Notes:* Found and fixed on 25 Dec: check both_call_at_once.
+- [x] **A second caller during a call** — *Expected:* they see "Busy"; this call goes on; a missed-call note. *Actual:* The second caller reads "Busy", the first call keeps its sound, the missed-call note comes after it. · *Status:* Passed · *Notes:*
+- [x] **Wi-Fi to mobile data** — *Expected:* "Reconnecting…", then sound again. *Actual:* Sound went on through both switches. After 5 and 20 s without internet it came back. · *Status:* Passed · *Notes:* 60 s without internet: "Connection lost" on both sides, nothing left on.
+- [x] **A normal phone call comes in** — *Expected:* ours goes on hold or ends cleanly; never both at once. *Actual:* Ours went on hold with the microphone off, then came back; the other person reads "On hold". · *Status:* Passed · *Notes:*
+- [x] **One account on two phones** — *Expected:* both ring; the first answer gets the call; the other stops. *Actual:* Both rang; the first answer got the call; the other said "Answered on your other phone." · *Status:* Passed · *Notes:* Also in the same second, 3 of 3. If phone 1 is locked its Answer page stays (same cause as Caller gives up).
+- [x] **Match ends, block, log out, suspension or account deletion during a call** — *Expected:* it ends for both. *Actual:* Ended for both within seconds each time; microphone off, no notification left; an open chat says why. · *Status:* Passed · *Notes:*
+- [x] **Microphone, notifications or full-screen calls refused** — *Expected:* the app says what is off and opens the right setting; the caller is not left waiting. *Actual:* The page or the chat says what is off, and its button opens the right phone setting. · *Status:* Passed · *Notes:*
+- [x] **Phone clock a day off; the alert arrives late** — *Expected:* a real call rings; a finished one never does. *Actual:* Rings and answers with a wrong clock; a late alert for a finished call stays silent. · *Status:* Passed · *Notes:* Found and fixed on 25 Dec: check late_push.
+- [x] **More than 4 unanswered calls in 10 minutes** — *Expected:* the server refuses and the caller is told to send a message. *Actual:* Fifth call refused: "No answer yet", leave a message or try again in 10 minutes. · *Status:* Passed · *Notes:*
+- [ ] **Bluetooth headset, phone at the ear, silent mode** — *Expected:* sound goes where a normal call’s would; the screen goes dark at the ear; silent mode only vibrates. Needs real phones. *Actual:* Vibrate only vibrates, silent does neither, and the call still shows. · *Status:* Blocked · *Notes:* Bluetooth and the ear need real phones.
+- [ ] **Two mobile networks (Jio ↔ Airtel)** — *Expected:* connects through the relay. Needs real phones and the Cloudflare call key. *Actual:*  · *Status:* Blocked · *Notes:* Needs real phones, two networks and the Cloudflare call key.
 
 ## 20. Release / build checks
 
@@ -254,7 +277,6 @@ Free-plan vs Blaze: on the free plan (default build) sign-in is email + password
 - [ ] `flutter test` — *Expected:* all pass. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] `git diff --check` — *Expected:* clean. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] `flutter build apk --release` — *Expected:* succeeds; install and launch on a physical phone. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Release build without `ENABLE_PREVIEW_UI`** — *Expected:* none of the old preview/demo layer. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] `cd backend/rules-test && npm test` — *Expected:* all rules tests pass, including the new short-testimonial test (needs the emulator, Java 21). *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] `cd functions && npm test` — *Expected:* unit tests pass. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Deploy checklist (only when the owner decides)** — rules (`firestore:rules`) for the testimonial change; hosting for the updated privacy page; functions after Blaze. *Actual:* · *Status:* Not tested · *Notes:*

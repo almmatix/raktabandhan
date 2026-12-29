@@ -84,40 +84,43 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
                   children: [
                     const PulsingDot(color: AppColors.onEmberAccent, size: 8),
                     const SizedBox(width: 9),
-                    Text(
-                      critical ? 'Critical request nearby' : 'Urgent request nearby',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onEmberEyebrow),
+                    Flexible(
+                      child: Text(
+                        critical ? 'Critical request nearby' : 'Urgent request nearby',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onEmberEyebrow),
+                      ),
                     ),
                   ],
                 ),
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 28),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        BloodGroupDroplet(label: alert.bloodGroup, size: 96, filled: true, color: AppColors.brandRed, textColor: AppColors.onEmber, fontSize: 30, serif: true),
-                        const SizedBox(height: 26),
-                        Text(
-                          '${alert.bloodGroup} needed,\n$km away',
-                          textAlign: TextAlign.center,
-                          style: AppTextStyles.display(fontSize: 32, color: AppColors.onEmberStrong, height: 1.15),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '${alert.units} unit${alert.units == 1 ? '' : 's'}${place.isEmpty ? '' : ' · $place'}',
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14, color: AppColors.onEmberMuted, height: 1.5),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Your blood group can help. First donor to accept is matched.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12.5, color: AppColors.onEmberFaint, height: 1.5),
-                        ),
-                      ],
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: Column(
+                        children: [
+                          BloodGroupDroplet(label: alert.bloodGroup, size: 96, filled: true, color: AppColors.brandRed, textColor: AppColors.onEmber, fontSize: 30, serif: true),
+                          const SizedBox(height: 26),
+                          Text(
+                            '${alert.bloodGroup} needed,\n$km away',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.display(fontSize: 32, color: AppColors.onEmberStrong, height: 1.15),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            '${alert.units} unit${alert.units == 1 ? '' : 's'}${place.isEmpty ? '' : ' · $place'}',
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14, color: AppColors.onEmberMuted, height: 1.5),
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Your blood group can help. First donor to accept is matched.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12.5, color: AppColors.onEmberFaint, height: 1.5),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -154,10 +157,10 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
                         ),
                       ),
                       const SizedBox(height: 10),
-                      Text(
+                      const Text(
                         'You get these because urgent alerts are on. Turn them off anytime in My Page.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.4), height: 1.4),
+                        style: TextStyle(fontSize: 11, color: AppColors.onEmberFaint, height: 1.4),
                       ),
                       const SizedBox(height: 12),
                     ],
