@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,7 +20,10 @@ import 'request_detail_screen.dart';
 class UrgentAlertScreen extends StatefulWidget {
   final UrgentAlert alert;
 
-  const UrgentAlertScreen({super.key, required this.alert});
+  /// The request itself: the alarm closes once nobody can accept it any more.
+  final Stream<Map<String, dynamic>?>? request;
+
+  const UrgentAlertScreen({super.key, required this.alert, this.request});
 
   @override
   State<UrgentAlertScreen> createState() => _UrgentAlertScreenState();
@@ -25,7 +31,10 @@ class UrgentAlertScreen extends StatefulWidget {
 
 class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTickerProviderStateMixin {
   static const _window = Duration(seconds: 45);
-  late final AnimationController _countdown = AnimationController(vsync: this, duration: _window);
+  // A clock, not a flourish: without "preserve" it runs 20 times faster on a
+  // phone with animations off, and the alarm was gone after 2 seconds.
+  late final AnimationController _countdown = AnimationController(vsync: this, duration: _window, animationBehavior: AnimationBehavior.preserve);
+  StreamSubscription<Map<String, dynamic>?>? _request;
   bool _leaving = false;
 
   UrgentAlert get alert => widget.alert;
@@ -35,10 +44,17 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
     super.initState();
     AlertSound.urgentRequest.start();
     _countdown.forward().whenComplete(() => _leave());
+    _request = widget.request?.listen((r) {
+      if (r == null || r['status'] != 'open') _leave();
+    }, onError: (Object e) {
+      // Accepted by somebody else: from then on only its two people may read it.
+      if (e is FirebaseException && e.code == 'permission-denied') _leave();
+    });
   }
 
   @override
   void dispose() {
+    _request?.cancel();
     AlertSound.urgentRequest.stop();
     _countdown.dispose();
     super.dispose();
@@ -51,7 +67,9 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
     if (open) {
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => RequestDetailScreen(requestId: alert.requestId)));
     } else {
-      Navigator.of(context).pop();
+      // A call may have come up on top: that one stays.
+      final mine = ModalRoute.of(context)!;
+      mine.isCurrent ? Navigator.of(context).pop() : Navigator.of(context).removeRoute(mine);
     }
   }
 
@@ -144,15 +162,18 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
                         child: const Text('Not now', style: TextStyle(fontSize: 14, color: AppColors.onEmberMuted)),
                       ),
                       const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: AnimatedBuilder(
-                          animation: _countdown,
-                          builder: (context, _) => LinearProgressIndicator(
-                            value: 1 - _countdown.value,
-                            minHeight: 3,
-                            backgroundColor: Colors.white.withValues(alpha: 0.08),
-                            valueColor: AlwaysStoppedAnimation(AppColors.onEmber.withValues(alpha: 0.5)),
+                      // Only to look at: a screen reader would hear the percentage change all the time.
+                      ExcludeSemantics(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(2),
+                          child: AnimatedBuilder(
+                            animation: _countdown,
+                            builder: (context, _) => LinearProgressIndicator(
+                              value: 1 - _countdown.value,
+                              minHeight: 3,
+                              backgroundColor: Colors.white.withValues(alpha: 0.08),
+                              valueColor: AlwaysStoppedAnimation(AppColors.onEmber.withValues(alpha: 0.5)),
+                            ),
                           ),
                         ),
                       ),

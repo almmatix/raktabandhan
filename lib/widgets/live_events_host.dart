@@ -227,7 +227,7 @@ class _LiveEventsHostState extends State<LiveEventsHost> with WidgetsBindingObse
   Future<void> _onAlert(UrgentAlert alert) async {
     if (_showingAlert || _callOn || !mounted) return;
     _showingAlert = true;
-    await Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => UrgentAlertScreen(alert: alert)));
+    await Navigator.of(context).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => UrgentAlertScreen(alert: alert, request: Backend.instance.requestStream(alert.requestId))));
     _showingAlert = false;
   }
 

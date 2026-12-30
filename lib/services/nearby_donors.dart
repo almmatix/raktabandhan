@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import 'backend.dart';
 
@@ -32,14 +33,16 @@ class NearbyDonors {
   /// square — using Firestore count() aggregation, billed at one read per
   /// 1,000 matching index entries. So this costs ~9 reads however many
   /// donors there are, versus downloading every donor document to count
-  /// them. Needs the (is_available, blood_group, geohash) index.
-  static Future<int> countCompatible(double lat, double lng, List<String> groups) async {
+  /// them. Needs the (is_available, blood_group, geohash) index. [except] is
+  /// the person asking: they can't help themselves.
+  static Future<int> countCompatible(double lat, double lng, List<String> groups, {required String? except}) async {
     if (groups.isEmpty) return 0;
     final cells = <String>{
       for (final dy in const [-1, 0, 1])
         for (final dx in const [-1, 0, 1]) cellOf(lat + dy * _cellDegrees, lng + dx * _cellDegrees),
     };
     final db = FirebaseFirestore.instance;
+    final own = except == null ? null : (await db.collection('donors_public').doc(except).get()).data();
     final counts = await Future.wait(cells.map((cell) => db
         .collection('donors_public')
         .where('is_available', isEqualTo: true)
@@ -49,8 +52,16 @@ class NearbyDonors {
         .count()
         .get()
         .then((agg) => agg.count ?? 0)));
-    return counts.fold<int>(0, (a, b) => a + b);
+    return counts.fold<int>(isCounted(own, cells, groups) ? -1 : 0, (a, b) => a + b);
   }
+
+  /// Whether [countCompatible]'s queries find this `donors_public` document.
+  @visibleForTesting
+  static bool isCounted(Map<String, dynamic>? donor, Set<String> cells, List<String> groups) =>
+      donor != null &&
+      donor['is_available'] == true &&
+      groups.contains(donor['blood_group']) &&
+      cells.any((cell) => (donor['geohash'] as String? ?? '').startsWith(cell));
 
   final _updates = StreamController<List<QueryDocumentSnapshot<Map<String, dynamic>>>>.broadcast();
   final _byCell = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};

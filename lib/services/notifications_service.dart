@@ -155,6 +155,19 @@ class FirestoreNotificationsService implements NotificationsService {
           ),
           at,
         );
+      case 'open' when data['released_at'] != null:
+        final at = (data['released_at'] as Timestamp).toDate();
+        return (
+          AppNotification(
+            id: '${docId}_released',
+            kind: NotificationKind.cancellation,
+            title: 'Searching for a donor again',
+            body: requestOutcomeNote(data, forRequester: true)!,
+            time: timeAgo(at),
+            requestId: docId,
+          ),
+          at,
+        );
       default:
         return null;
     }

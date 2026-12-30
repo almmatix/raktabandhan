@@ -156,6 +156,51 @@ def one_account_two_phones_accept():
             free(ME); rid = ask(f'race_g{i}'); told = race((ME, 'accept', rid), (SECOND, 'accept', rid)); assert told == ['ok', 'ok'], told
             assert get(f'requests/{rid}')['matched_donor_id'] == ME and active(ME) == rid
 
+# ---------------------------------------------------------------- what each side is told when a match changes (tester 2, 31 December)
+
+def past_safety(text):
+    """[text] on the screen, once "Meeting safely" is closed: that sheet comes up one time on each phone."""
+    until(lambda: any('Got it' in t or text in t for t in screen()), 12, f'"{text}"'); time.sleep(1)
+    if 'Got it' in screen(): tap('Got it')
+    return says(text)
+
+@check
+def accepted_then_cancelled_on_screen():
+    """The donor accepts with real taps and stays on that page; the requester cancels: the page says so by itself, before the donor leaves home."""
+    quiet_start(); opened(); rid = ask('fresh'); show('detail', rid); tap('Accept &amp; help', 12)
+    for item in ('I am 18', 'I weigh', 'I feel well', 'No tattoo', 'My last donation', 'I’m not pregnant'): tap(item)
+    tap('Yes, I will go'); past_safety('expecting you'); assert get(f'requests/{rid}')['matched_donor_id'] == ME
+    assert race((OTHER, 'cancel', rid)) == ['ok']; s = says('no longer needs this donation', 6); shot('accepted_cancelled'); assert not any('expecting you' in t for t in s), list(s)
+    tap('Back to home'); find('My Page')
+
+@check
+def donor_backs_out_on_screen():
+    """The donor gives the request back: the requester's page says so, not only a push."""
+    quiet_start(); opened(); update(f'donors/{OTHER}', {'active_request_id': 'mine'})
+    match('mine', requester=ME, name='Arun Kumar', matched_donor_id=OTHER, matched_donor_name='Priya Sharma', matched_donor_username=OTHER)
+    show('track', 'mine'); past_safety('Priya Sharma accepted'); assert race((OTHER, 'release', 'mine')) == ['ok']; says('Your donor can’t make it', 6); shot('donor_backed_out')
+
+@check
+def resting_donor_is_told_first():
+    """During the rest period the request itself says so; the health questions never come up."""
+    quiet_start(); update(f'donors/{ME}', {'is_available': False, 'reactivation_scheduled_at': now(80 * 86400)}); opened(); show('detail', ask('rest')); says('You donated recently')
+    tap('Accept &amp; help'); time.sleep(2); s = screen(); shot('resting'); assert not any(t.startswith('I am 18') for t in s), list(s)
+
+@check
+def urgent_alarm_stays_and_goes():
+    """The full-screen alarm stays, also with animations off (as on these phones), and closes when somebody else accepts."""
+    quiet_start(); update(f'donors/{ME}', {'urgent_alerts': True}); opened(); rid = ask(f'alarm_{int(time.time())}'); says('View request', 15); time.sleep(12); says('View request', 3); shot('urgent_alarm')
+    update(f'requests/{rid}', {'status': 'matched', 'matched_donor_id': THIRD, 'matched_donor_name': 'Meena Iyer', 'matched_at': now()})
+    until(lambda: not any('View request' in t for t in screen()), 8, 'the alarm to close')
+
+@check
+def double_tap_on_screen():
+    """Two quick taps on "Contact & confirm" open the page; the second one doesn't call the other person."""
+    opened()
+    for _ in range(4):
+        x, y = find('Contact &amp; confirm', 10); sh(f'input tap {x} {y} & sleep 0.15; input tap {x} {y}; wait'); says('I’ve donated'); time.sleep(3); assert not calls(), 'the second tap called the other person'
+        key('BACK'); time.sleep(1)
+
 # ---------------------------------------------------------------- requests that get stuck or say something wrong
 
 @check

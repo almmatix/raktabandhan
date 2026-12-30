@@ -27,7 +27,7 @@ String _timeAgo(DateTime time) {
 
 /// Request details + Accept. `Backend.acceptRequest` decides who gets it;
 /// this screen asks beforehand only to say early that the donor already has
-/// a match.
+/// a match, or is resting after a donation.
 class RequestDetailScreen extends StatefulWidget {
   final String requestId;
 
@@ -41,7 +41,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   Position? _position;
   bool _isAccepting = false;
   late final Stream<Map<String, dynamic>?> _doc = Backend.instance.requestStream(widget.requestId);
-  late final Future<String?> _activeMatch = _findExistingActiveMatch();
+  late final Future<String?> _cannotAccept = _whyNot();
 
   @override
   void initState() {
@@ -53,15 +53,15 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     _loadReported();
   }
 
-  Future<String?> _findExistingActiveMatch() async {
+  Future<String?> _whyNot() async {
     final myUid = Backend.instance.currentUser?.uid;
     final snap = await FirebaseFirestore.instance
         .collection('requests')
         .where('matched_donor_id', isEqualTo: myUid)
         .where('status', isEqualTo: 'matched')
         .get();
-    final other = snap.docs.where((d) => d.id != widget.requestId);
-    return other.isEmpty ? null : other.first.id;
+    final me = await Backend.instance.myDonorDoc();
+    return Backend.cannotAccept(hasMatch: snap.docs.any((d) => d.id != widget.requestId), donor: me.data());
   }
 
   static const _reportReasons = ['Fake request', 'Asks for money', 'Duplicate', 'Wrong blood group', 'Something else'];
@@ -203,7 +203,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             final lat = (data['lat'] as num?)?.toDouble();
             final lng = (data['lng'] as num?)?.toDouble();
             final distance = (_position != null && lat != null && lng != null)
-                ? '${distanceKm(_position!.latitude, _position!.longitude, lat, lng).toStringAsFixed(1)} km away'
+                ? '${kmText(distanceKm(_position!.latitude, _position!.longitude, lat, lng))} away'
                 : '—';
 
             final myUid = Backend.instance.currentUser?.uid;
@@ -231,9 +231,9 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             }
 
             return FutureBuilder<String?>(
-              future: _activeMatch,
-              builder: (context, matchSnap) {
-                final blocked = matchSnap.data != null;
+              future: _cannotAccept,
+              builder: (context, whyNotSnap) {
+                final whyNot = whyNotSnap.data;
                 return SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
                   child: Column(
@@ -281,7 +281,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                           ],
                         ),
                       ),
-                      if (blocked) ...[
+                      if (whyNot != null) ...[
                         const SizedBox(height: 16),
                         Container(
                           padding: const EdgeInsets.all(13),
@@ -291,10 +291,10 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                             children: [
                               const RbIcon(RbGlyph.alert, size: 16, color: AppColors.warmAmberText),
                               const SizedBox(width: 9),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'You already have an active match — finish or cancel it before accepting another request.',
-                                  style: TextStyle(fontSize: 12.5, color: Color(0xFF7A4A08), height: 1.4),
+                                  whyNot,
+                                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF7A4A08), height: 1.4),
                                 ),
                               ),
                             ],
@@ -306,7 +306,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                         LoadingButton(
                           label: 'Accept & help',
                           isLoading: _isAccepting,
-                          onPressed: blocked ? null : () => _handleAccept(Backend.shortPlace(data['location_label'] as String?, fallback: 'the hospital')),
+                          onPressed: whyNot != null ? null : () => _handleAccept(Backend.shortPlace(data['location_label'] as String?, fallback: 'the hospital')),
                         ),
                         const SizedBox(height: 6),
                         Center(

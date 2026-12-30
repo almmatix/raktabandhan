@@ -45,6 +45,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
   double? _myLat;
   double? _myLng;
   bool _profileLoaded = false;
+  bool _resting = false;
   late final StreamSubscription<dynamic> _meSub;
   // Created once, so a rebuild doesn't tear down and re-bill the listeners;
   // recreated by [_resubscribe] because a Firestore stream is finished
@@ -83,10 +84,12 @@ class _RequestsScreenState extends State<RequestsScreen> {
       final lat = (data['lat'] as num?)?.toDouble();
       final lng = (data['lng'] as num?)?.toDouble();
       final group = data['blood_group'] as String?;
-      if (_profileLoaded && lat == _myLat && lng == _myLng && group == _myBloodGroup) return;
+      final resting = Backend.onCooldown(data);
+      if (_profileLoaded && lat == _myLat && lng == _myLng && group == _myBloodGroup && resting == _resting) return;
       setState(() {
         if (lat != null && lng != null && (lat != _myLat || lng != _myLng)) _nearbyOpen = _nearStream(lat, lng);
         _profileLoaded = true;
+        _resting = resting;
         _myBloodGroup = group;
         _myLat = lat;
         _myLng = lng;
@@ -125,8 +128,6 @@ class _RequestsScreenState extends State<RequestsScreen> {
     if (_myLat == null || _myLng == null || lat == null || lng == null) return null;
     return distanceKm(_myLat!, _myLng!, lat, lng);
   }
-
-  static String _km(double d) => d < 1 ? 'under 1 km' : '${d.toStringAsFixed(1)} km';
 
   void _open(Widget screen) => Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
 
@@ -263,7 +264,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                       message: 'When someone nearby needs your blood group, their request appears here and you’ll get a notification.',
                     ),
                   ),
-                if (open.isNotEmpty) _sectionLabel('${open.length} ${open.length == 1 ? 'request' : 'requests'} you can help with'),
+                if (open.isNotEmpty) _sectionLabel('${open.length} ${open.length == 1 ? 'request' : 'requests'} ${_resting || accepted.isNotEmpty ? 'near you' : 'you can help with'}'),
                 for (final doc in open) ...[_safe(() => _nearbyCard(doc.id, doc.data)), const SizedBox(height: 12)],
                 const SizedBox(height: 8),
                 _createRequestCta(),
@@ -281,7 +282,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
       urgency: r['urgency'] as String?,
       bloodGroup: r['blood_group'] as String? ?? '',
       request: r,
-      meta: [if (distance != null) _km(distance), _ago(r['created_at']), _units(r['units_needed'])],
+      meta: [if (distance != null) kmText(distance), _ago(r['created_at']), _units(r['units_needed'])],
       action: _actions(
         primary: ElevatedButton(style: _primaryStyle, onPressed: () => _open(RequestDetailScreen(requestId: id)), child: _label('See request & help')),
       ),

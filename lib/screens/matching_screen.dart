@@ -82,7 +82,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
       final compatibleGroups = bloodCompatibility[widget.bloodGroup] ?? const <String>[];
       Future<void> refresh() async {
         try {
-          final n = await NearbyDonors.countCompatible(lat, lng, compatibleGroups);
+          final n = await NearbyDonors.countCompatible(lat, lng, compatibleGroups, except: Backend.instance.currentUser?.uid);
           if (mounted) setState(() => _compatibleAvailableCount = n);
         } catch (_) {}
       }

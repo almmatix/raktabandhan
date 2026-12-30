@@ -1,4 +1,11 @@
 {"include": [
-  {"android": 29, "group": {"name": "normal call", "script": "call_states_test", "checks": "normal_call_during"}},
-  {"android": 29, "group": {"name": "normal call again", "script": "call_states_test", "checks": "normal_call_during"}}
+  {"android": 34, "group": {"name": "match changes", "script": "app_states_test", "checks": "accepted_then_cancelled_on_screen donor_backs_out_on_screen resting_donor_is_told_first urgent_alarm_stays_and_goes double_tap_on_screen"}},
+  {"android": 36, "group": {"name": "match changes", "script": "app_states_test", "checks": "accepted_then_cancelled_on_screen donor_backs_out_on_screen resting_donor_is_told_first urgent_alarm_stays_and_goes double_tap_on_screen"}},
+  {"android": 29, "group": {"name": "match changes", "script": "app_states_test", "checks": "accepted_then_cancelled_on_screen donor_backs_out_on_screen resting_donor_is_told_first urgent_alarm_stays_and_goes double_tap_on_screen"}},
+  {"android": 34, "group": {"name": "app 1a", "script": "app_states_test", "checks": "race_two_donors_accept race_loser_is_told_on_screen race_cancel_and_accept race_back_out_and_confirm race_both_confirm race_expiry_and_accept double_taps one_account_two_phones_accept"}},
+  {"android": 34, "group": {"name": "app 1b", "script": "app_states_test", "checks": "match_cancelled_on_screen expired_says_so offline_cancel offline_request offline_tapped_alert pin_confirmed_at_once find_asks_first find_without_location google_question_refused"}},
+  {"android": 34, "group": {"name": "app 2", "script": "app_states_test", "checks": "chat_stays_when_the_match_ends seen_means_seen offline_chat offline_chat_never_opened offline_log_out old_phone_logs_out"}},
+  {"android": 34, "group": {"name": "tap guard calls", "script": "call_states_test", "checks": "open_accept open_caller_calls_again closed_answer background_answer locked_answer locked_app_was_open both_call_at_once busy hang_up_at_once two_phones"}},
+  {"android": 36, "group": {"name": "tap guard calls", "script": "call_states_test", "checks": "open_accept open_caller_calls_again closed_answer background_answer locked_answer locked_app_was_open both_call_at_once busy hang_up_at_once two_phones"}},
+  {"android": 29, "group": {"name": "tap guard calls", "script": "call_states_test", "checks": "open_accept open_caller_calls_again closed_answer background_answer locked_answer locked_app_was_open both_call_at_once busy hang_up_at_once two_phones"}}
 ]}

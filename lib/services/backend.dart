@@ -109,7 +109,8 @@ String firstWordOf(String name) => name.trim().split(RegExp(r'\s+')).first;
 
 /// One line explaining a request the Cloud Functions closed, completed or
 /// reopened on their own (`cancel_reason`, `auto_completed`,
-/// `auto_released_at`), or null when there is nothing to explain.
+/// `auto_released_at`) or the donor gave back (`released_at`), or null when
+/// there is nothing to explain.
 String? requestOutcomeNote(Map<String, dynamic> r, {required bool forRequester}) {
   final status = r['status'];
   final cancelReason = r['cancel_reason'];
@@ -118,8 +119,11 @@ String? requestOutcomeNote(Map<String, dynamic> r, {required bool forRequester})
   }
   if (status == 'cancelled' && (cancelReason == 'banned' || cancelReason == 'admin')) return 'This request was closed by the Rakta Bandhan team.';
   if (status == 'fulfilled' && r['auto_completed'] != null) return 'Completed automatically after 48 hours with one confirmation.';
-  if (status == 'open' && r['auto_released_at'] != null && forRequester) {
-    return 'Your donor didn’t confirm in 24 hours, so we reopened your request.';
+  if (status == 'open' && r['released_at'] != null && forRequester) {
+    // The server writes both times at once; a donor who backs out writes only released_at.
+    return r['auto_released_at'] == r['released_at']
+        ? 'Your donor didn’t confirm in 24 hours, so we reopened your request.'
+        : 'Your donor can’t make it. Your request is open to nearby donors again.';
   }
   return null;
 }
@@ -182,6 +186,9 @@ String initialsOf(String name) {
   final initials = words.take(2).map((w) => String.fromCharCode(w.runes.first).toUpperCase()).join();
   return initials.isEmpty ? '?' : initials;
 }
+
+/// "under 1 km", "2.4 km", "12 km".
+String kmText(double km) => km < 1 ? 'under 1 km' : '${km < 10 ? km.toStringAsFixed(1) : km.round()} km';
 
 double distanceKm(double lat1, double lng1, double lat2, double lng2) {
   const earthRadiusKm = 6371.0;
@@ -585,6 +592,14 @@ class Backend {
     final until = (donor?['reactivation_scheduled_at'] as Timestamp?)?.toDate();
     return until != null && until.isAfter(DateTime.now());
   }
+
+  /// Why this donor can't accept another request now, or null. Said on the
+  /// request itself, before the health questions.
+  static String? cannotAccept({required bool hasMatch, required Map<String, dynamic>? donor}) => hasMatch
+      ? 'You already have an active match — finish or cancel it before accepting another request.'
+      : onCooldown(donor)
+          ? const DonorOnCooldownException().toString()
+          : null;
 
   /// ID photos go to R2. Every read requires the owner's or admin's token;
   /// legacy Firestore ID photos remain a read fallback until removed.
@@ -1697,11 +1712,18 @@ class Backend {
     _logEvent('story_posted', {'has_photo': photo != null ? 1 : 0});
   }
 
+  static String? storyEditRefusal(Map<String, dynamic>? story, String uid) => story == null
+      ? 'This story was deleted.'
+      : story['author_uid'] != uid
+          ? 'You can only edit your own story.'
+          : null;
+
   /// Saves an author's content; existing visibility choices and photo are kept unless the photo is replaced.
   Future<void> updateCommunityStory(String storyId, {required String topic, required String body, XFile? photo}) async {
     final ref = _db.collection('community_stories').doc(storyId);
     final existing = (await ref.get()).data();
-    if (existing?['author_uid'] != _uid) throw FirebaseFunctionsException(code: 'permission-denied', message: 'You can only edit your own story.');
+    final refusal = storyEditRefusal(existing, _uid);
+    if (refusal != null) throw FirebaseFunctionsException(code: 'permission-denied', message: refusal);
     final data = <String, dynamic>{'topic': topic, 'body': body.trim(), 'edited_at': FieldValue.serverTimestamp()};
     String? uploadedPath;
     if (photo != null) {

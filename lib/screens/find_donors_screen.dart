@@ -766,7 +766,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                       const SizedBox(height: 3),
                       Text(
                         [
-                          distanceKmValue == null ? 'Distance unknown' : '${distanceKmValue < 10 ? distanceKmValue.toStringAsFixed(1) : distanceKmValue.round()} km away',
+                          distanceKmValue == null ? 'Distance unknown' : '${kmText(distanceKmValue)} away',
                           if (area.isNotEmpty) area,
                         ].join(' · '),
                         maxLines: 1,

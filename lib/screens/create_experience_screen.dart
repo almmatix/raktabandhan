@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/confirm_sheet.dart';
 import '../widgets/dashed_border.dart';
 import '../widgets/pressable.dart';
 import '../widgets/rb_icon.dart';
@@ -124,8 +125,29 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
     }
   }
 
+  bool get _unsaved => _photo != null || _textController.text.trim() != widget.initialBody.trim();
+
+  Future<void> _askToLeave() async {
+    final leave = await ConfirmSheet.show(
+      context,
+      title: _editing ? 'Leave without saving?' : 'Leave without sharing?',
+      message: 'What you wrote here will be lost.',
+      confirmLabel: 'Leave',
+      cancelLabel: 'Keep writing',
+    );
+    if (leave && mounted) Navigator.pop(context);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_unsaved,
+        onPopInvokedWithResult: (left, _) {
+          if (!left) _askToLeave();
+        },
+        child: _page(context),
+      );
+
+  Widget _page(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       body: SafeArea(
@@ -138,7 +160,7 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
                   IconButton(
                     tooltip: 'Close',
                     icon: const RbIcon(RbGlyph.close, color: AppColors.textPrimaryWarm),
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.maybePop(context),
                   ),
                   Flexible(
                     child: FittedBox(

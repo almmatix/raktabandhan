@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/backend.dart';
@@ -24,13 +23,17 @@ class AcceptResultScreen extends StatelessWidget {
   final AcceptOutcome outcome;
   final String? activeRequestId;
 
-  const AcceptResultScreen({super.key, required this.outcome, this.activeRequestId});
+  /// The accepted request, followed live. Tests bring their own.
+  @visibleForTesting
+  final Stream<Map<String, dynamic>?>? request;
+
+  const AcceptResultScreen({super.key, required this.outcome, this.activeRequestId, this.request});
 
   void _goHome(BuildContext context) => Navigator.of(context).popUntil((route) => route.isFirst);
 
   @override
   Widget build(BuildContext context) {
-    if (outcome == AcceptOutcome.success) return _SuccessConnection(requestId: activeRequestId!);
+    if (outcome == AcceptOutcome.success) return _SuccessConnection(requestId: activeRequestId!, request: request);
 
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
@@ -102,10 +105,18 @@ class AcceptResultScreen extends StatelessWidget {
       ];
 }
 
-class _SuccessConnection extends StatelessWidget {
+class _SuccessConnection extends StatefulWidget {
   final String requestId;
+  final Stream<Map<String, dynamic>?>? request;
 
-  const _SuccessConnection({required this.requestId});
+  const _SuccessConnection({required this.requestId, this.request});
+
+  @override
+  State<_SuccessConnection> createState() => _SuccessConnectionState();
+}
+
+class _SuccessConnectionState extends State<_SuccessConnection> {
+  late final Stream<Map<String, dynamic>?> _request = widget.request ?? Backend.instance.requestStream(widget.requestId);
 
   @override
   Widget build(BuildContext context) {
@@ -123,14 +134,16 @@ class _SuccessConnection extends StatelessWidget {
             ),
           ),
           child: SafeArea(
-            child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              future: FirebaseFirestore.instance.collection('requests').doc(requestId).get(),
+            child: StreamBuilder<Map<String, dynamic>?>(
+              stream: _request,
               builder: (context, requestSnap) {
-                if (requestSnap.connectionState != ConnectionState.done) {
+                if (requestSnap.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white));
                 }
                 // Accepted either way; without a connection only the details are missing.
-                final request = requestSnap.data?.data() ?? {};
+                final request = requestSnap.data ?? {};
+                // The donor may be about to leave for the hospital: say so here, at once.
+                final cancelled = request['status'] == 'cancelled' || (requestSnap.data == null && !requestSnap.hasError);
                 final bloodGroup = request['blood_group'] as String? ?? '';
                 final units = request['units_needed'] ?? 1;
                 final location = Backend.shortPlace(request['location_label'] as String?, fallback: 'the requester');
@@ -155,7 +168,7 @@ class _SuccessConnection extends StatelessWidget {
                             child: Stack(
                               children: [
                                 const SizedBox(width: double.infinity, height: 200),
-                                Positioned.fill(child: TwoPersonConnection(leftLabel: 'You', rightInitials: initials)),
+                                if (!cancelled) Positioned.fill(child: TwoPersonConnection(leftLabel: 'You', rightInitials: initials)),
                               ],
                             ),
                           ),
@@ -163,17 +176,17 @@ class _SuccessConnection extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(horizontal: 28),
                             child: Column(
                               children: [
-                                const Text("You're connected", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.onEmberEyebrow)),
+                                Text(cancelled ? 'Request cancelled' : "You're connected", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.onEmberEyebrow)),
                                 const SizedBox(height: 12),
                                 Text(
-                                  '${name == 'the requester' ? 'The requester' : name} is\nexpecting you',
+                                  '${name == 'the requester' ? 'The requester' : name} ${cancelled ? 'no longer needs this donation' : 'is\nexpecting you'}',
                                   textAlign: TextAlign.center,
                                   style: AppTextStyles.display(fontSize: 28, color: AppColors.onEmberStrong, height: 1.2),
                                 ),
                                 if (request.isNotEmpty) ...[
                                   const SizedBox(height: 12),
                                   Text(
-                                    '$bloodGroup · $units unit${units == 1 ? '' : 's'} · $location',
+                                    cancelled ? 'Thank you for stepping up.' : '$bloodGroup · $units unit${units == 1 ? '' : 's'} · $location',
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(fontSize: 13.5, color: AppColors.onEmberMuted, height: 1.6),
                                   ),
@@ -188,11 +201,13 @@ class _SuccessConnection extends StatelessWidget {
                               width: double.infinity,
                               child: ElevatedButton(
                                 style: ElevatedButton.styleFrom(backgroundColor: AppColors.warmPageBackground, foregroundColor: AppColors.gradientEmberMid),
-                                onPressed: () => Navigator.pushReplacement(
-                                  context,
-                                  MaterialPageRoute(builder: (context) => MatchContactScreen(requestId: requestId)),
-                                ),
-                                child: const Text('View contact details', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                onPressed: () => cancelled
+                                    ? Navigator.of(context).popUntil((route) => route.isFirst)
+                                    : Navigator.pushReplacement(
+                                        context,
+                                        MaterialPageRoute(builder: (context) => MatchContactScreen(requestId: widget.requestId)),
+                                      ),
+                                child: Text(cancelled ? 'Back to home' : 'View contact details', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                               ),
                             ),
                           ),

@@ -12,6 +12,7 @@ import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'screens/call_screen.dart';
 import 'screens/splash_screen.dart';
+import 'widgets/tap_guard.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -74,6 +75,8 @@ void _softErrorWidget() {
       );
 }
 
+final _tapGuard = TapGuard();
+
 class MyApp extends StatelessWidget {
   /// The call whose Answer button opened the app: it is the first screen, and
   /// the usual start follows when it ends.
@@ -84,6 +87,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorObservers: [_tapGuard],
       title: 'Rakta Bandhan',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
@@ -99,7 +103,7 @@ class MyApp extends StatelessWidget {
         // the ember screens set their own), so white icons never linger.
         final page = AnnotatedRegion<SystemUiOverlayStyle>(
           value: AppTheme.systemBarsOnLight,
-          child: child ?? const SizedBox.shrink(),
+          child: _tapGuard.around(child ?? const SizedBox.shrink()),
         );
         if (!kIsWeb) return page;
         return ColoredBox(

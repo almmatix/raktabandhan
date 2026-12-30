@@ -15,6 +15,12 @@ import 'chat_screen.dart';
 import 'donation_confirm_screen.dart';
 import '../widgets/rb_icon.dart';
 
+/// Once the request has gone to another donor, only its two people may read
+/// it, and "try again" could never work.
+@visibleForTesting
+String matchActionError(Object e, String fallback) =>
+    e is FirebaseException && e.code == 'permission-denied' ? 'This match has ended.' : Backend.actionError(e, fallback);
+
 /// Shows who the donor is helping on a request they accepted, with in-app
 /// chat and calls. `createRequest()` puts `requester_name` (never a phone
 /// number) on the request doc itself so this screen never needs to read
@@ -59,7 +65,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
       setState(() => _releasing = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not release this request. Please try again.'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(matchActionError(e, 'Could not release this request. Please try again.'))));
     }
   }
 
@@ -88,7 +94,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
       setState(() => _markingDonated = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Your confirmation wasn’t saved. Please try again.'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(matchActionError(e, 'Your confirmation wasn’t saved. Please try again.'))));
     }
   }
 
