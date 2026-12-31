@@ -135,7 +135,9 @@ service cloud.firestore {
       return r.status == 'fulfilled'
         && r.get('matched_donor_id', null) == request.auth.uid
         && request.resource.data.hospital == r.get('location_label', '')
-        && request.resource.data.blood_group == r.blood_group;
+        // What they gave. Builds from before January 2027 write the patient's group.
+        && (request.resource.data.blood_group == r.blood_group
+          || request.resource.data.blood_group == get(/databases/$(database)/documents/donors/$(request.auth.uid)).data.blood_group);
     }
 
     // The owner sets config/features.server_jobs = true once the Cloud

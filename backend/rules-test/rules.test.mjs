@@ -761,6 +761,16 @@ describe('donation records', () => {
     await assertFails(setDoc(doc(verified('donor'), 'donation_history/r1'), record()));
   });
 
+  test('the record names the donor\'s own blood group, which can differ from the patient\'s', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'donors/donor'), donorDoc({ blood_group: 'O-' }));
+      await setDoc(doc(db, 'requests/r1'), fulfilled());
+    });
+    const d = verified('donor');
+    await assertFails(setDoc(doc(d, 'donation_history/r1'), record({ blood_group: 'A+' })));
+    await assertSucceeds(setDoc(doc(d, 'donation_history/r1'), record({ blood_group: 'O-' })));
+  });
+
   test('extra fields, an admin stamp, a back-dated time or the wrong details are refused', async () => {
     await seed((db) => setDoc(doc(db, 'requests/r1'), fulfilled()));
     const d = verified('donor');

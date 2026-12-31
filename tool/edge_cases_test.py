@@ -298,6 +298,13 @@ def donor_sees_completion():
     until(lambda: get(f'donors/{ME}').get('reactivation_scheduled_at'), 15, 'the rest period'); g = until(lambda: get(f'donation_history/{REQ}'), 10, 'the record')['blood_group']; assert g == 'O+', f'the record says {g}: the group of the patient, not of the donor'
 
 @check
+def donor_confirms_second():
+    """The requester has confirmed; the donor's press completes it, so their own app writes the record: with their own blood group, on the certificate too."""
+    quiet_start(); update(f'donors/{ME}', {'active_request_id': REQ}); match(); opened(); race((OTHER, 'received', REQ)); until(lambda: get(f'requests/{REQ}').get('requester_confirmed_at'), 8, "the requester's confirmation")
+    show('match'); press('I’ve donated'); tap('Yes, I donated'); until(lambda: get(f'requests/{REQ}')['status'] == 'fulfilled', 10, 'completion'); g = until(lambda: get(f'donation_history/{REQ}'), 10, 'the record')['blood_group']; shot('donor_completes'); assert g == 'O+', f'the record says {g}'
+    closed(); opened(); open_my_page('Donation history &amp; certificates'); tap('View certificate, donation at'); s = says('O+ blood', 10); never('A+ blood', where=s); shot('certificate_own_group')
+
+@check
 def both_flags_but_still_matched():
     """Both confirmations saved but the request not closed (a phone died in between): no page asks for either again."""
     quiet_start(); both = {'donor_confirmed_at': now(-60), 'requester_confirmed_at': now(-30)}; rid = helped(**both); opened(); show('track', rid); time.sleep(3)
