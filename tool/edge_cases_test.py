@@ -541,6 +541,9 @@ def id_photo():
         sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Pictures/id_card.png; content call --uri content://media --method scan_volume --arg external_primary'); time.sleep(3)
         if 'id_card' in sh('content query --uri content://media/external/images/media --projection _display_name'): break
     else: print('    the picture is not in the gallery')
+    if sdk() < 30:  # Android 10 remembers "no pictures here" until one is added or removed the way a camera does it
+        adb('push', path, '/sdcard/Download/id_card.png'); at = '--uri content://media/external/images/media'
+        sh(f'content insert {at} --bind _display_name:s:wake.png --bind mime_type:s:image/png; content delete {at} --where "_display_name=\'wake.png\'"'); time.sleep(2)
     before = get(f'donors/{ME}'); opened(); open_my_page('Personal information'); press('Upload'); shot('id_choice'); tap('Take a photo'); until(lambda: PKG not in top(), 12, 'the camera'); time.sleep(2); shot('id_camera'); print('    camera:', top())
     for _ in range(6):
         s = screen()
@@ -552,9 +555,11 @@ def id_photo():
     says('Personal information'); s = screen()
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
     for again in range(3):
-        sh('am force-stop com.android.documentsui; am force-stop com.google.android.documentsui')  # the file picker of Android 10 keeps an old "no pictures here" in memory
         tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); all_ = nodes()
         pic = next((n for n in all_ if n['name'].startswith('Photo') and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in all_ if n['clickable'] == 'true' and n['y'] > h * .3 and n['x'] < w * .4 and not n['name']), None)
+        if not pic and 'Show roots' in screen():  # by hand then: the menu, Downloads, the file
+            tap('Show roots'); time.sleep(1); shot('id_roots')
+            if 'Downloads' in screen(): tap('Downloads'); time.sleep(2); shot('id_downloads'); pic = next((n for n in nodes() if n['name'].startswith('id_card')), None)
         if pic or again == 2: break
         print('    the gallery opened empty: once more'); key('BACK'); time.sleep(1.5); press('Upload')
     assert pic, [n['name'] for n in nodes()]; touch(pic); time.sleep(1)
