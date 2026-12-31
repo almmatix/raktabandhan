@@ -14,6 +14,15 @@ import 'rb_icon.dart';
 /// list row. Screen-specific layouts compose these rather than restyling a
 /// Container each time.
 
+/// One malformed document must never blank a whole list.
+Widget safeCard(Widget Function() build) {
+  try {
+    return build();
+  } catch (_) {
+    return const SizedBox.shrink();
+  }
+}
+
 /// Page gutter used by every scrolling body.
 const EdgeInsets kRbPagePadding = EdgeInsets.fromLTRB(20, 16, 20, 28);
 

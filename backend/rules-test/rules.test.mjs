@@ -840,7 +840,7 @@ describe('community posts', () => {
   });
 
   test('a post is under the author\'s own username, short, and has no extra fields', async () => {
-    for (const bad of [{ author_username: 'donor_two' }, { author_username: null }, { extra: 'x'.repeat(100000) }, { topic: 'x'.repeat(81) }, { is_hidden: false }, { created_at: future(30) }]) {
+    for (const bad of [{ author_username: 'donor_two' }, { author_username: null }, { extra: 'x'.repeat(100000) }, { topic: 'x'.repeat(81) }, { is_hidden: false }, { created_at: future(30) }, { image_aspect: 'wide' }]) {
       await assertFails(addDoc(collection(verified('u1'), 'community_stories'), post('u1', bad)), JSON.stringify(bad).slice(0, 60));
     }
   });

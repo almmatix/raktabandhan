@@ -744,9 +744,10 @@ service cloud.firestore {
         let d = request.resource.data;
         let path = d.get('image_path', null);
         let url = d.get('image_url', null);
-        return (path == before.get('image_path', null) && url == before.get('image_url', null))
-          || (path.matches('community/' + request.auth.uid + '/[A-Za-z0-9._-]{1,100}')
-              && url == 'https://rakta-bandhan-edge.raktabandhan.workers.dev/media/' + path);
+        return d.get('image_aspect', 1) is number
+          && ((path == before.get('image_path', null) && url == before.get('image_url', null))
+            || (path.matches('community/' + request.auth.uid + '/[A-Za-z0-9._-]{1,100}')
+                && url == 'https://rakta-bandhan-edge.raktabandhan.workers.dev/media/' + path));
       }
 
       allow read: if isSignedIn();

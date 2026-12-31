@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Starts the local Firebase emulators and a simulated Pixel 5 on a Linux machine, then runs checks on it. Used by .github/workflows/phone-checks.yml.
-#   bash tool/phone_checks.sh <android api> <call_states_test | app_states_test | journey_test> <check>...
+#   bash tool/phone_checks.sh <android api> <call_states_test | app_states_test | edge_cases_test | newcomer_test | journey_test> <check>...
 # Needs lab/lab.apk and lab/web, or lab/journeys (built there). A check that fails gets one more try on a freshly started phone, and the summary says so.
 # The simulated phone's own program sometimes crashes: then it is started again and goes on with what is left. That says nothing about the app and doesn't
 # count as a try. With its own drawing (swiftshader) every version crashed on our deep red pages, on Android 15 and 16 each time. With "-gpu host" on a
@@ -10,6 +10,7 @@ api=$1 script=$2; shift 2
 sdk="${ANDROID_HOME:?}"; image="system-images;android-$api;google_apis;x86_64"; out=build/phone_checks; mkdir -p "$out"
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH" PYTHONUNBUFFERED=1
 export CHROME="${CHROME:-/usr/bin/google-chrome}" CALL_LAB_WEB=lab/web CALL_LAB_SHOTS="$out/shots" ANDROID_SERIAL=emulator-5554
+[ "$script" != newcomer_test ] || cp lab/plain.apk lab/lab.apk  # their own fingers only: the app without the test buttons
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # else avdmanager and emulator use different folders on GitHub
 
 firebase emulators:start --project rakta-bandhan-india --only auth,firestore,functions > "$out/server.log" 2>&1 &

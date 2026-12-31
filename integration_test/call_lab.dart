@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:rakta_bandhan/main.dart' as app;
@@ -169,6 +170,9 @@ Future<void> _run(String command) async {
       await calls.close((await calls.incomingCalls().first).first, 'declined');
     case 'hangup':
       await calls.active?.hangUp();
+    case 'copy':
+      // For a paste: a script can't type Tamil.
+      await Clipboard.setData(ClipboardData(text: args.join(' ')));
     case 'logout':
       unawaited(confirmAndLogOut(_navigator.context, isLoading: false, setLoading: (_) {}));
     case 'delete':

@@ -1,0 +1,530 @@
+"""The cases of EDGE_CASES.md that no other check drives on a phone, with real touches where a person would touch. The numbers are
+its sections. Same two real apps and local servers as call_states_test.py: read that one first. Test data only.
+
+  python tool/edge_cases_test.py                    every check
+  python tool/edge_cases_test.py settings history   only the checks whose name contains one of these words
+
+Sign-up and the phone of somebody new: newcomer_test.py. Every check leaves pictures: a cut-off word is for a person to see.
+"""
+import app_states_test
+from app_states_test import *
+
+CHECKS.clear()
+RULES = 'http://127.0.0.1:8080/emulator/v1/projects/rakta-bandhan-india:securityRules'
+
+# ---------------------------------------------------------------- the screen, closer
+
+def size(): return tuple(map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1]))
+
+def nodes():
+    """Everything on the screen now, with its middle and whether it can be pressed."""
+    screen(); out = []
+    for n in re.findall(r'<node [^>]*>', sh('cat /sdcard/u.xml')):
+        a = dict(re.findall(r'([\w-]+)="([^"]*)"', n)); b = [int(v) for v in re.findall(r'\d+', a.get('bounds', ''))]
+        if len(b) == 4: out.append({**a, 'name': a.get('text') or a.get('content-desc') or '', 'x': (b[0] + b[2]) // 2, 'y': (b[1] + b[3]) // 2})
+    return out
+
+def touch(n): sh(f'input tap {n["x"]} {n["y"]}'); time.sleep(0.6)
+
+def can_press(label):
+    find(label); hit = [n for n in nodes() if n['name'].startswith(label)]
+    return any(n['enabled'] == 'true' and n['clickable'] == 'true' for n in hit)
+
+def reach(label, tries=9):
+    """Scrolls down until [label] is on the screen, clear of the bar at the bottom."""
+    w, h = size()
+    for i in range(tries):
+        s = screen(); hit = s.get(label) or next((p for t, p in s.items() if t.startswith(label)), None)
+        if hit and hit[1] < h * 0.9: return hit
+        sh(f'input swipe {w // 2} {int(h * .7)} {w // 2} {int(h * .4)} 400'); time.sleep(0.8)
+    raise AssertionError(f'"{label}" is nowhere on this page: ' + ' | '.join(s).replace('&#10;', ' ')[:300])
+
+def press(label): x, y = reach(label); sh(f'input tap {x} {y}'); time.sleep(0.6)
+
+HEADER = {'More': -1, 'Notifications': -2, 'Voice call': -2, 'Messages': -3}
+def icon(label, card=None):
+    """A button that is only a picture. Android's list doesn't always tell its name: then by its place at the top right, or on the [card]th story."""
+    w, h = size(); all_ = nodes(); inside = (lambda n: n['y'] > h * 0.15) if card is not None else (lambda n: n['y'] < h * 0.15)
+    named = [n for n in all_ if n['name'].startswith(label) and inside(n)]
+    if not named:
+        blank = sorted((n for n in all_ if n['clickable'] == 'true' and not n['name'] and inside(n) and n['x'] > w * (0.8 if card is not None else 0.3)), key=lambda n: (n['y'], n['x']) if card is not None else n['x'])
+        named = blank if card is not None else blank[HEADER[label]:][:1]
+    assert named, f'no button "{label}": ' + ' | '.join(n['name'] for n in all_ if n['name'])[:300]
+    touch(named[card or 0])
+
+def switch(label):
+    """The switch itself, not the words beside it."""
+    reach(label); touch(next(n for n in nodes() if n['checkable'] == 'true' and n['name'].startswith(label)))
+
+def keyboard_off():
+    if 'mInputShown=true' in sh('dumpsys input_method'): key('BACK'); time.sleep(0.6)
+
+def write(text, box=0, clear=False, keep=False):
+    """Types into the [box]th place to type; the keyboard goes away again unless [keep]."""
+    touch([n for n in nodes() if n.get('class') == 'android.widget.EditText'][box])
+    if clear: sh('input keycombination 113 29'); key('DEL')
+    sh("input text '" + text.replace(' ', '%s') + "'"); time.sleep(0.6)
+    if not keep: keyboard_off()
+
+def never(*words, where=None):
+    """None of [words] is on the screen (or in [where])."""
+    s = screen() if where is None else where; bad = [(w, t) for w in words for t in s if w in t]; assert not bad, f'"{bad[0][0]}" must not be here: {bad[0][1][:200]}'
+    return s
+
+# ---------------------------------------------------------------- the people and their papers
+
+def wipe(*names):
+    for c in names:
+        for k in ls(c): delete(f'{c}/{k}')
+
+def raised(rid, status='open', group='A+', **x):
+    """A request of the phone's own person."""
+    put(f'requests/{rid}', {'requester_uid': ME, 'requester_name': 'Arun Kumar', 'requester_username': ME, 'blood_group': group, 'units_needed': 1, 'urgency': 'urgent',
+        'location_label': 'Test hospital', 'geohash': 'tf346t4ud', 'lat': 13.08, 'lng': 80.27, 'status': status, 'created_at': now(), 'expires_at': now(21600), 'purge_at': now(3e7), **x})
+    return rid
+
+def helped(rid='mine', **x):
+    """The phone's person asked, Priya accepted."""
+    update(f'donors/{OTHER}', {'active_request_id': rid})
+    match(rid, requester=ME, name='Arun Kumar', matched_donor_id=OTHER, matched_donor_name='Priya Sharma', matched_donor_username=OTHER, **x); return rid
+
+def donation(i, days, uid=ME, **x):
+    put(f'donation_history/h{i}', {'donor_id': uid, 'request_id': f'h{i}', 'donation_date': now(-days * 86400), 'confirmed_by': 'self', 'hospital': f'Hospital {i}, Chennai', 'blood_group': 'A+', **x})
+
+def story(sid, uid=OTHER, **x):
+    put(f'community_stories/{sid}', {'author_uid': uid, 'author_username': uid, 'topic': 'Gratitude', 'body': f'Story {sid}', 'created_at': now(-3600), **x})
+
+def _set_rules(text):
+    q = urllib.request.Request(RULES, method='PUT', headers={'Content-Type': 'application/json'}, data=json.dumps({'rules': {'files': [{'name': 'firestore.rules', 'content': text}]}}).encode())
+    urllib.request.urlopen(q, timeout=20).read()
+
+@contextlib.contextmanager
+def refuses(*collections):
+    """The server refuses to show these collections to anybody, as with a broken sign-in."""
+    with open('backend/firestore.rules', encoding='utf-8') as f: rules = f.read()
+    broken = rules
+    for c in collections:
+        broken, n = re.subn(r'(match /%s/\{\w+\} \{.*?allow read: if).*?;' % c, r'\1 false;', broken, count=1, flags=re.S); assert n == 1, c
+    _set_rules(broken); time.sleep(1)
+    try: yield lambda: (_set_rules(rules), time.sleep(1))
+    finally: _set_rules(rules)
+
+def open_my_page(row): tap('My Page'); time.sleep(1); press(row)
+
+# ---------------------------------------------------------------- nothing there yet (4, 9, 12, 16)
+
+@check
+def nothing_yet():
+    """A member with nothing: every list says so in a few true words, and nobody is invented."""
+    quiet_start(); wipe('community_stories', 'testimonials', 'announcements', 'public_stats'); opened()
+    says('No requests near you right now'); says('Need blood yourself?'); shot('none_requests'); tap('Yours'); says('No requests yet'); shot('none_yours')
+    icon('Messages'); says('No conversations yet'); find('Request blood'); find('Find donors'); shot('none_messages'); key('BACK'); time.sleep(1)
+    icon('Notifications'); says('You’re all caught up'); shot('none_notifications'); key('BACK'); time.sleep(1)
+    tap('Community'); says('No stories yet'); says('Share your story'); shot('none_stories'); press('Testimonials'); says('No testimonials yet'); shot('none_testimonials'); key('BACK'); time.sleep(1)
+    tap("What's new"); says('No announcements yet'); shot('none_news'); tap('Impact'); says('No donations recorded this month yet'); shot('none_impact')
+    tap('My Page'); time.sleep(1); reach('Your impact'); says('Your first donation starts your journey'); never('lives', 'people helped', 'units'); shot('none_my_page')
+    press('Donation history &amp; certificates'); says('No donations recorded yet'); find('See who needs help'); never('people helped', ' units'); shot('none_history'); tap('See who needs help'); says('No requests near you right now')
+
+@check
+def own_requests():
+    """One open request, then two, then only old ones: Requests and Messages say what is true, and their buttons lead there. Closing the app loses nothing."""
+    quiet_start(); raised('one'); opened(); tap('Yours'); says('Searching for a donor'); find('Track request'); shot('one_request')
+    icon('Messages'); says('Your request is active'); shot('one_messages'); tap('View my request'); says('Searching for a donor'); says('Test hospital'); closed(False)
+    raised('two', location_label='Second hospital'); opened(); tap('Yours'); says('Test hospital'); says('Second hospital'); shot('two_requests')
+    icon('Messages'); says('Your requests are active'); tap('View my requests'); says('Need blood yourself?'); shot('view_my_requests')
+    icon('Messages'); tap('Find donors'); time.sleep(3); shot('messages_find'); assert any('Search' in t or 'near you' in t or 'O+' in t for t in screen()), list(screen())
+    for r in ('one', 'two'): update(f'requests/{r}', {'status': 'cancelled', 'cancelled_at': now()})
+    closed(); opened(); icon('Messages'); says('No conversations yet'); find('Request blood')
+
+@check
+def finished_requests():
+    """A completed and a run-out request: said so, and nothing to track any more."""
+    quiet_start(); raised('done', 'fulfilled', matched_donor_id=OTHER, matched_donor_name='Priya Sharma', matched_donor_username=OTHER, matched_at=now(-7200), fulfilled_at=now(-3600), donor_confirmed_at=now(-3700), requester_confirmed_at=now(-3600))
+    raised('late', created_at=now(-7 * 3600), expires_at=now(-3600), location_label='Late hospital'); opened(); tap('Yours'); says('Completed'); says('Expired — no donor in time', 12); s = never('Track request'); shot('finished_requests')
+    until(lambda: get('requests/late')['status'] == 'expired', 8, 'the old request to run out')
+    press('View details'); time.sleep(2); shot('finished_details'); never('Cancel this request')
+
+# ---------------------------------------------------------------- asking for blood by hand (4, 19)
+
+@check
+def request_by_hand():
+    """Every question answered with a finger: the button works only then, and the request says exactly that."""
+    quiet_start(); opened(); tap('Need blood yourself?'); says('Who needs blood?'); says('Answer every question to continue'); assert not can_press('Alert nearby donors'), 'it can be sent without answers'; shot('form_empty')
+    tap('One unit more'); tap('B+'); time.sleep(0.6); assert not can_press('Alert nearby donors'), 'it can be sent without how urgent'; tap('Critical'); says('Your number stays private'); shot('form_critical')
+    until(lambda: can_press('Alert nearby donors'), 30, 'the place to be found'); shot('form_full'); tap('Alert nearby donors'); until(mine, 15, 'the request'); (rid, r), = mine().items()
+    assert (r['blood_group'], r['units_needed'], r['urgency'], r['status']) == ('B+', 2, 'critical', 'open') and abs(r['lat'] - 13.08) < .02 and abs(r['lng'] - 80.27) < .02 and not any('phone' in k for k in r), r
+    says('earching', 10); shot('form_sent'); key('BACK'); time.sleep(2); shot('form_back')
+
+@check
+def request_without_location():
+    """Location refused for good: the place is found by typing, and that place is what gets stored."""
+    quiet_start(); fine = ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION')
+    for p in fine: refused(p)
+    try:
+        opened(); tap('Need blood yourself?'); says('Who needs blood?'); tap('AB+'); time.sleep(0.6); tap('Normal'); says('We can', 12); assert not can_press('Alert nearby donors'), 'sent without a place'; shot('no_location_form')
+        write('Adyar', keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); shot('no_location_found')
+        until(lambda: can_press('Alert nearby donors'), 8, 'the button'); tap('Alert nearby donors'); until(mine, 15, 'the request'); (_, r), = mine().items(); print('    stored:', r['location_label'], r['lat'], r['lng'])
+        assert 'Adyar' in r['location_label'] and abs(r['lat'] - 13.0) < .05 and abs(r['lng'] - 80.25) < .05, r
+    finally:
+        for p in fine: refused(p, False)
+
+@check
+def cancel_by_hand():
+    """Cancelling asks first; "Keep it" keeps it; then it is over for both."""
+    quiet_start(); rid = helped(); opened(); show('track', rid); past_safety('Priya Sharma'); press('Cancel this request'); says('Cancel this request?'); shot('cancel_asks'); tap('Keep it'); time.sleep(1.5); assert get(f'requests/{rid}')['status'] == 'matched'
+    press('Cancel this request'); time.sleep(0.6); tap('Cancel request'); until(lambda: get(f'requests/{rid}')['status'] == 'cancelled', 8, 'the request to be cancelled'); says('ancelled', 6); shot('cancelled')
+    until(lambda: active(OTHER) is None, 15, 'the donor to be free')
+
+@check
+def request_not_there():
+    """A link to a request that is gone: every page says something true and has a way back."""
+    opened()
+    for page_ in ('track', 'detail', 'match', 'chat', 'searching'):
+        show(page_, 'not_there'); time.sleep(4); s = screen(); shot('gone_' + page_); print(f'    {page_}:', ' | '.join(t for t in s if len(t) > 12)[:220].replace('&#10;', ' ')); never('null', 'Exception', 'permission-denied', where=s); assert pid(), 'the app crashed'
+
+@check
+def nobody_to_help():
+    """Searching when no donor is around: the person asking is not counted as one (tester 2, 31 December)."""
+    quiet_start()
+    for u in (OTHER, THIRD): update(f'donors_public/{u}', {'is_available': False})
+    opened(); show('searching', raised('alone', group='O+')); says('earching'); time.sleep(8); s = screen(); shot('nobody_to_help'); print('    it says:', ' | '.join(t for t in s if 'donor' in t.lower())[:300]); never('1 compatible', '2 compatible', where=s)
+
+# ---------------------------------------------------------------- papers with holes in them (4, 9, 10, 12, 15)
+
+@check
+def broken_requests():
+    """Requests with most fields missing: shown with sensible words, never "null", and the good ones beside them stay."""
+    quiet_start(); raised('good'); put('requests/bare', {'requester_uid': ME, 'status': 'open', 'created_at': now(-60), 'expires_at': now(20000)}); put('requests/bare_match', {'requester_uid': ME, 'status': 'matched', 'matched_donor_id': OTHER, 'created_at': now(-60), 'matched_at': now(-30)})
+    put('requests/near', {'requester_uid': OTHER, 'status': 'open', 'blood_group': 'A+', 'geohash': 'tf346t4ud', 'lat': 13.08, 'lng': 80.27, 'created_at': now(-60), 'expires_at': now(20000)})
+    opened(); time.sleep(2); s = never('null'); shot('broken_near'); assert any('Location not given' in t for t in s), list(s); tap('Yours'); says('Test hospital'); never('null'); shot('broken_yours')
+    for page_, rid in (('track', 'bare'), ('track', 'bare_match'), ('detail', 'near'), ('chat', 'bare_match')):
+        show(page_, rid); time.sleep(3); s = never('null'); shot(f'broken_{page_}_{rid}'); print(f'    {page_} {rid}:', ' | '.join(s)[:200].replace('&#10;', ' '))
+        if 'Got it' in s: tap('Got it'); never('null')
+    closed(False); opened(); icon('Messages'); says('onor'); s = never('null'); shot('broken_messages'); print('    messages:', ' | '.join(s)[:200].replace('&#10;', ' '))
+
+@check
+def broken_stories():
+    """One broken story, as a tampered app could post it, never takes the good ones away."""
+    quiet_start(); wipe('community_stories'); story('good'); put('community_stories/bare', {'author_uid': OTHER, 'created_at': now(-60)}); story('aspect', image_aspect='wide', image_url='x'); story('odd', topic=5, blood_group=7)
+    opened(); tap('Community'); says('Story good', 10); reach('Story good'); never('null'); shot('broken_stories')
+
+@check
+def broken_history():
+    """Donation records with holes, and one the list can't place: rows and certificate still come, with sensible words."""
+    quiet_start(); donation(1, 200); put('donation_history/h2', {'donor_id': ME, 'donation_date': now(-100 * 86400)}); put('donation_history/h3', {'donor_id': ME, 'hospital': 'No date hospital'}); update(f'donors/{ME}', {'name': None})
+    opened(); time.sleep(1); open_my_page('Donation history &amp; certificates'); says('Hospital 1'); says('Blood donation'); s = never('null'); shot('broken_history'); tap('View certificate, donation at Blood donation'); says('A Rakta Bandhan donor'); never('null'); shot('broken_certificate')
+
+# ---------------------------------------------------------------- the donation happened (7, 8)
+
+def impact(): return int((get('public_stats/impact') or {}).get('donations_this_month', 0))
+
+@check
+def donor_confirms_first():
+    """The donor presses three times: one line in Notifications, without a name; then the requester confirms by hand and it is completed once."""
+    quiet_start(); before = impact(); rid = helped(); opened(); race((OTHER, 'donated', rid, 3)); icon('Notifications'); s = says('Donation confirmed'); never('Priya', where=s); shot('feed_donor_confirmed')
+    assert sum('A donor has confirmed the donation for your blood request.' in t for t in s) == 1, list(s); tap('View request'); past_safety('says they donated'); shot('please_confirm'); press('Confirm donation received'); says('Did Priya Sharma donate?'); shot('did_they_donate'); tap('Yes, donation received')
+    until(lambda: get(f'requests/{rid}')['status'] == 'fulfilled', 8, 'completion'); says('Donation received', 8); shot('completed_requester'); time.sleep(3); key('BACK'); time.sleep(1); s = says('Donation completed', 8); never('Donation confirmed', where=s); shot('feed_completed')
+    assert impact() == before + 1, f'the impact counter went from {before} to {impact()}'; assert len(ls('donation_history')) == 1, ls('donation_history')
+
+@check
+def requester_confirms_first():
+    """The requester confirms first: still matched, "waiting" on every page; the donor confirms: completed once, also after a second press."""
+    quiet_start(); before = impact(); rid = helped(); opened(); show('track', rid); past_safety('Mark donation received'); press('Mark donation received'); tap('Yes, donation received'); until(lambda: get(f'requests/{rid}').get('requester_confirmed_at'), 8, 'the confirmation')
+    assert get(f'requests/{rid}')['status'] == 'matched'; says('waiting for Priya Sharma'); never('Mark donation received', 'Cancel this request'); shot('waiting_for_donor'); key('BACK'); time.sleep(1); tap('Yours'); says('Waiting for the donor to confirm'); shot('waiting_in_list')
+    icon('Notifications'); s = says('accepted your request'); never('Donation confirmed', where=s); shot('feed_requester_first'); race((OTHER, 'donated', rid)); until(lambda: get(f'requests/{rid}')['status'] == 'fulfilled', 8, 'completion'); says('Donation completed', 8)
+    race((ME, 'received', rid, 2)); time.sleep(3); assert impact() == before + 1 and len(ls('donation_history')) == 1, (before, impact(), ls('donation_history'))
+
+@check
+def donor_sees_completion():
+    """The donor confirmed and still looks at the page when the requester confirms too: it says so by itself, and the rest period starts."""
+    quiet_start(); update(f'donors/{ME}', {'active_request_id': REQ}); match(); opened(); show('match'); press('I’ve donated'); says('Did you donate for this request?'); shot('did_you_donate'); tap('Yes, I donated'); until(lambda: get(f'requests/{REQ}').get('donor_confirmed_at'), 8, 'the confirmation'); says('Waiting for Priya'); shot('donor_waits')
+    race((OTHER, 'received', REQ)); time.sleep(4); s = screen(); shot('donor_completed'); print('    the donor sees:', ' | '.join(s)[:300].replace('&#10;', ' ')); assert any('onation' in t for t in s) and not any('Waiting for Priya' in t for t in s), list(s)
+    until(lambda: get(f'donors/{ME}').get('reactivation_scheduled_at'), 15, 'the rest period')
+
+@check
+def both_flags_but_still_matched():
+    """Both confirmations saved but the request not closed (a phone died in between): no page asks for either again."""
+    quiet_start(); both = {'donor_confirmed_at': now(-60), 'requester_confirmed_at': now(-30)}; rid = helped(**both); opened(); show('track', rid); time.sleep(3)
+    if 'Got it' in screen(): tap('Got it')
+    s = never('Confirm donation received', 'Mark donation received', 'Cancel this request'); shot('flags_requester'); print('    requester sees:', ' | '.join(s)[:300].replace('&#10;', ' '))
+    delete('requests/mine'); update(f'donors/{ME}', {'active_request_id': REQ}); match(**both); show('match'); time.sleep(3); s = never('I’ve donated', 'I can’t make it'); shot('flags_donor'); print('    donor sees:', ' | '.join(s)[:300].replace('&#10;', ' '))
+
+# ---------------------------------------------------------------- messages (7, 8, 9)
+
+def wrote(text, by=OTHER, rid=REQ): message(text); update(f'requests/{rid}', {'last_message': {'text': text, 'sender_uid': by, 'sent_at': now()}})
+
+@check
+def conversation_row():
+    """A conversation: name, what it is about, the last message; a new one is marked until it is opened; after the donation it moves to "Earlier" and is closed."""
+    clear_chat(); opened(); wrote('On my way down'); s = until(lambda: any('unread' in t for t in screen()) and screen(), 10, 'the unread mark'); shot('unread_badge')
+    icon('Messages'); s = says('Priya Sharma'); assert any('On my way down' in t for t in s) and any('You’re donating A+' in t for t in s) and any('unread' in t for t in s), list(s); shot('unread_row')
+    tap('Conversation with Priya Sharma'); says('On my way down'); find('(input)'); time.sleep(2); key('BACK'); time.sleep(1.5); never('unread'); shot('read_row')
+    update(f'requests/{REQ}', {'status': 'fulfilled', 'fulfilled_at': now(), 'donor_confirmed_at': now(), 'requester_confirmed_at': now()}); says('Earlier', 8); says('Priya Sharma'); shot('earlier_row'); tap('Conversation with Priya Sharma'); says('Donation completed'); never('(input)'); shot('closed_chat')
+
+@check
+def block_and_report():
+    """Report from the chat's menu reaches the team; "Block and close" asks first and then nobody can write."""
+    clear_chat(); wipe('reports'); opened(); show('chat'); find('(input)', 10); icon('More'); shot('chat_menu'); tap('Report'); says('Report Priya'); shot('report_reasons'); tap('Asked for or offered money'); says('Report sent'); r = until(lambda: ls('reports'), 6, 'the report'); assert OTHER in str(r) and ME in str(r), r
+    time.sleep(4); icon('More'); tap('Block and close chat'); says('Block Priya and close this chat?'); shot('block_asks'); tap('Not now'); time.sleep(1); find('(input)'); icon('More'); tap('Block and close chat'); tap('Block and close'); says('You closed this chat.', 8); never('(input)'); shot('blocked'); assert get(f'requests/{REQ}')['chat_closed_by'] == ME
+
+@check
+def share_number():
+    """The number goes out only after asking, and as a message."""
+    clear_chat(); opened(); show('chat'); find('(input)', 10); never('98765'); icon('More'); tap('Share my number'); says('Share your number with Priya?'); shot('share_number_asks'); tap('Not now'); time.sleep(1); assert not ls(f'requests/{REQ}/messages')
+    icon('More'); tap('Share my number'); time.sleep(0.6); tap('Share my number'); m = until(lambda: ls(f'requests/{REQ}/messages'), 8, 'the message'); assert '9876543210' in str(m).replace(' ', ''), m; shot('number_shared')
+
+@check
+def long_message():
+    """1200 letters of Tamil pasted: the box stops at 1000 letters, not in the middle of one, and what fits arrives whole."""
+    word = 'அம்மா '; clear_chat(); opened(); tell(ME, 'copy ' + word * 300); show('chat'); tap('(input)', 10); time.sleep(1); sh('input keycombination 113 50'); time.sleep(1.5); shot('long_message'); tap('Send'); m = until(lambda: ls(f'requests/{REQ}/messages'), 15, 'the message')
+    text, = [v['text'] for v in m.values()]; print(f'    {len(text)} signs sent of {len(word) * 300}'); assert text.strip() == (word * 250).strip(), f'{len(text)} signs: …{text[-20:]!r}'
+
+@check
+def pushes_lead_there():
+    """A tap on a message or on "please confirm" opens that chat or request, once."""
+    def note(kind, title, rid): push(kind, '', rid=rid, **{'gcm.n.e': '1', 'gcm.notification.title': title, 'gcm.notification.body': 'Test', 'gcm.notification.android_channel_id': 'requests'}); sh('cmd statusbar expand-notifications'); tap(title, 10)
+    clear_chat(); message('Hello-from-Priya'); opened(); home(); time.sleep(1); note('chat', 'New message', REQ); says('Hello-from-Priya', 15); find('(input)'); shot('push_chat'); one_app()
+    helped('mine', donor_confirmed_at=now(-5)); home(); time.sleep(1); note('request', 'Please confirm', 'mine'); past_safety('says they donated'); shot('push_confirm'); one_app()
+    closed(); note('chat', 'Message while closed', REQ); says('Hello-from-Priya', 40); shot('push_chat_closed')
+
+@check
+def without_notifications():
+    """Notifications refused: the app works, its own list still fills, and the chat says why the phone won't ring."""
+    quiet_start(); rid = helped(); notifications(False)
+    try: opened(); icon('Notifications'); says('accepted your request'); shot('refused_feed'); key('BACK'); time.sleep(1); show('chat', rid); past_safety('Notifications are off'); shot('refused_chat')
+    finally: notifications(True)
+
+@check
+def alert_topic():
+    """The phone listens for its own blood group; when the group is corrected, for the new one. Needs Google's push service, not the live server."""
+    def topic(): return (re.findall(r'rb_push_topic">([^<]*)', sh(f'cat /data/data/{PKG}/shared_prefs/FlutterSharedPreferences.xml')) or [None])[0]
+    opened(); until(lambda: topic() == 'bg_Opos', 40, 'the alerts for O+'); update(f'donors/{ME}', {'blood_group': 'B-'}); update(f'donors_public/{ME}', {'blood_group': 'B-'}); closed(); opened(); until(lambda: topic() == 'bg_Bneg', 40, f'the alerts for B-, it has {topic()}')
+
+# ---------------------------------------------------------------- the server refuses, the network fails (9, 10, 12, 15)
+
+@check
+def refused_reads():
+    """The server refuses: friendly words with a way on, never a code; and once it works again, "Retry" is enough."""
+    quiet_start(); wipe('community_stories'); story('good'); donation(1, 200); RAW = ('permission-denied', 'PERMISSION', 'cloud_firestore', 'Exception')
+    with refuses('community_stories', 'donation_history') as back:
+        opened(); tap('Community'); s = says("Couldn't load stories", 12); never(*RAW, where=s); assert any('Sign out and back in' in t for t in s), list(s); shot('refused_stories'); open_my_page('Donation history &amp; certificates'); s = says("Couldn't load donation history", 12); never(*RAW, where=s); shot('refused_history')
+        back(); tap('Retry'); says('Hospital 1', 12); key('BACK'); time.sleep(1); tap('Community'); press('Retry' if any(t.startswith('Retry') for t in screen()) else 'Try again'); says('Story good', 12); shot('stories_back')
+
+@check
+def refused_requests():
+    """The same for requests, messages and notifications."""
+    RAW = ('permission-denied', 'PERMISSION', 'cloud_firestore', 'Exception'); closed(False) if pid() else None; sh(f'pm clear {PKG}')
+    for p in ('POST_NOTIFICATIONS', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'): sh(f'pm grant {PKG} android.permission.{p}')
+    with refuses('requests') as back:
+        opened(); s = says('Couldn’t load requests', 12); never(*RAW, where=s); shot('refused_requests'); icon('Messages'); s = says('Couldn’t load your messages', 12); never(*RAW, where=s); shot('refused_messages'); key('BACK'); time.sleep(1)
+        icon('Notifications'); time.sleep(4); s = never(*RAW); shot('refused_notifications'); print('    notifications:', ' | '.join(s)[:200]); key('BACK'); time.sleep(1); back(); tap('Retry' if any(t.startswith('Retry') for t in screen()) else 'Try again'); says('You accepted', 12)
+
+@check
+def start_without_internet():
+    """No internet at the start: the app opens from what the phone has, within seconds, and never calls something it hasn't loaded empty."""
+    wipe('community_stories'); story('unseen'); opened(); says('Test hospital'); closed()
+    with no_internet():
+        t = time.time(); sh(f'am start -n {PKG}/.MainActivity'); until(lambda: 'My Page' in screen(), 30, 'the app to open'); print(f'    open after {time.time() - t:.0f}s'); says('Test hospital', 10); shot('offline_start')
+        tap('Community'); time.sleep(6); s = screen(); shot('offline_community'); print('    community:', ' | '.join(s)[:200].replace('&#10;', ' ')); never('No stories yet', where=s); tap('My Page'); time.sleep(2); never('Couldn’t load your profile'); shot('offline_my_page')
+    tap('Community'); says('Story unseen', 60)
+
+@check
+def back_online_by_itself():
+    """The internet goes and comes while a list is open: the new request appears without touching anything."""
+    quiet_start(); opened(); says('No requests near you right now')
+    with no_internet(): ask('later', location_label='Later hospital'); time.sleep(5)
+    t = time.time(); says('Later hospital', 60); print(f'    there {time.time() - t:.0f}s after the internet came back')
+
+@check
+def weak_signal():
+    """A very weak signal: something moves or is said while it loads, and it does load."""
+    quiet_start(); wipe('community_stories'); story('slow'); opened()
+    for what, value in (('speed', 'gsm'), ('delay', '1500:3000')): adb('emu', 'network', what, value)
+    try: t = time.time(); tap('Community'); shot('weak_first'); s = screen(); never('No stories yet', where=s); says('Story slow', 60); print(f'    loaded after {time.time() - t:.0f}s'); tap('Request'); show('ask'); says('Who needs blood?'); tap('Alert nearby donors'); until(mine, 45, 'the request'); time.sleep(6); assert len(mine()) == 1; shot('weak_sent')
+    finally:
+        for what, value in (('speed', 'full'), ('delay', 'none')): adb('emu', 'network', what, value)
+
+# ---------------------------------------------------------------- community and testimonials (10, 11)
+
+@check
+def other_peoples_stories():
+    """Others' stories: only @username, or "A donor"; hidden ones not at all; report and hide work, and hiding lasts after a restart."""
+    quiet_start(); wipe('community_stories', 'reports'); story('first', created_at=now(-60)); story('older', uid=THIRD, author_username=None, body='Without a username'); story('hidden', is_hidden=True)
+    opened(); tap('Community'); s = says('Story first', 10); assert any('@lab_other' in t for t in s) and not any('Priya' in t or 'Story hidden' in t for t in s), list(s); shot('stories'); reach('Without a username'); s = says('A donor'); never('Meena', where=s); shot('story_no_username')
+    sh('input swipe 500 800 500 2000 300'); time.sleep(1); icon('More', card=0); s = says('Report post'); never('Edit story', 'Delete story', where=s); assert any('Hide posts from @lab_other' in t for t in s), list(s); shot('story_menu'); tap('Report post'); says('Why are you reporting this post?'); tap('Spam or advertising'); says('our team will review', 8); assert ls('reports'), 'no report'
+    time.sleep(4); icon('More', card=0); tap('Hide posts from @lab_other'); says('You won’t see posts from this person.'); never('Story first'); closed(); opened(); tap('Community'); says('Without a username', 10); never('Story first'); shot('story_hidden')
+
+@check
+def story_by_hand():
+    """Write, change and delete a story by hand."""
+    quiet_start(); wipe('community_stories'); opened(); tap('Community'); press('Share your donation story'); says('Share an experience'); shot('story_form'); write('I gave blood for the first time'); press('Gratitude'); shot('story_filled'); press('Share experience'); says('Shared with the community.', 10); (sid, d), = ls('community_stories').items()
+    assert (d['author_username'], d['topic'], d['body']) == (ME, 'Gratitude', 'I gave blood for the first time') and 'Arun' not in str(d), d; says('@lab_me'); shot('story_posted'); reach('I gave blood')
+    icon('Story options', card=0); tap('Edit story'); says('Your story'); write('It was easy', clear=True); press('Save changes'); says('Story updated.', 10); says('edited'); says('It was easy'); shot('story_edited'); assert get(f'community_stories/{sid}')['body'] == 'It was easy'
+    time.sleep(4); icon('Story options', card=0); tap('Delete story'); says('Delete this story?'); shot('story_delete_asks'); tap('Delete'); until(lambda: not ls('community_stories'), 8, 'the story to go'); says('No stories yet', 8)
+
+def testimonial_sheet(): tap('Community'); press('Testimonials'); tap('Add a testimonial', 10); return says('Your testimonial')
+
+@check
+def testimonial_by_hand():
+    """One short sentence is enough, with consent; blanks are not; without internet the text stays and sending again works, once."""
+    quiet_start(); wipe('testimonials', 'testimonial_submissions'); opened(); testimonial_sheet(); s = never('10 words', 'inimum'); shot('testimonial_form'); send = lambda: can_press('Send for review')
+    consent = lambda: press('I agree to Rakta Bandhan'); reach('Send for review'); assert not send(), 'an empty one can be sent'; consent(); reach('Send for review'); assert not send(), 'an empty one with consent can be sent'
+    sh('input swipe 500 900 500 1900 300'); time.sleep(1); write('   '); reach('Send for review'); assert not send(), 'blanks can be sent'; sh('input swipe 500 900 500 1900 300'); time.sleep(1); write('Rakta Bandhan helped me find a donor.', clear=True); reach('Send for review'); assert send(), 'a short sentence with consent is refused'
+    consent(); reach('Send for review'); assert not send(), 'it can be sent without consent'; consent(); reach('Send for review'); shot('testimonial_filled')
+    with no_internet(): tap('Send for review'); time.sleep(0.5); shot('testimonial_sending'); s = says('Could not send it', 40); shot('testimonial_offline')
+    time.sleep(8); assert not ls('testimonial_submissions'), 'it went out by itself'; sh('input swipe 500 900 500 1900 300'); time.sleep(1); says('Rakta Bandhan helped me'); reach('Send for review'); x, y = find('Send for review'); sh(f'input tap {x} {y}; input tap {x} {y}'); says('Thank you!', 12); time.sleep(2)
+    (_, d), = ls('testimonial_submissions').items(); assert d['consent_to_publish'] is True and d['username'] == ME and d['quote'] == 'Rakta Bandhan helped me find a donor.', d
+
+@check
+def testimonial_600_letters():
+    """600 letters fit, the 601st doesn't go in; and on a small phone with the keyboard open the button can still be reached."""
+    quiet_start(); wipe('testimonial_submissions'); sh('wm size 1080x1920; wm density 540'); time.sleep(3)
+    try:
+        opened(); testimonial_sheet(); write('a' * 300, keep=True); sh('input text ' + 'b' * 299); sh('input text cd'); time.sleep(1); shot('testimonial_keyboard'); reach('I agree to Rakta Bandhan'); press('I agree to Rakta Bandhan'); reach('Send for review'); shot('testimonial_small_phone'); tap('Send for review'); says('Thank you!', 12)
+        (_, d), = ls('testimonial_submissions').items(); assert d['quote'] == 'a' * 300 + 'b' * 299 + 'c', f'{len(d["quote"])} letters: …{d["quote"][-5:]}'
+    finally: sh('wm size reset; wm density reset'); time.sleep(3)
+
+@check
+def published_testimonials():
+    """In quotation marks with @username; without one "Rakta Bandhan community"; never the real name."""
+    quiet_start(); wipe('testimonials'); put('testimonials/a', {'quote': 'They came within an hour', 'username': 'lab_other', 'name': 'Priya Sharma', 'created_at': now(-86400 * 40)}); put('testimonials/b', {'quote': 'Thank you all', 'name': 'Meena Iyer', 'created_at': now(-60)})
+    opened(); tap('Community'); press('Testimonials'); says('They came within an hour', 10); says('— @lab_other'); s = says('— Rakta Bandhan community'); never('Priya', 'Meena', 'null', where=s); shot('testimonials')
+
+# ---------------------------------------------------------------- history and certificates (12, 13)
+
+@check
+def history_and_certificate():
+    """Three donations, newest first; the certificate of the newest is the 3rd; Save puts it in the gallery, Share opens the phone's own sheet."""
+    quiet_start(); donation(1, 400); opened(); tap('My Page'); time.sleep(1); reach('Your impact'); s = says('Confirmed donations recorded'); shot('impact_one'); press('Donation history &amp; certificates'); s = says('Hospital 1'); assert any(t == 'donation' or '1 donation' in t.replace('&#10;', ' ') for t in s) and not any('donations' in t for t in s if len(t) < 14), list(s); shot('history_one')
+    donation(2, 250); donation(3, 100); closed(); opened(); open_my_page('Donation history &amp; certificates'); says('Hospital 3'); s = screen(); shot('history_three'); y = [next(p[1] for t, p in s.items() if f'at Hospital {i}' in t) for i in (3, 2, 1)]; assert y == sorted(y), y
+    tap('View certificate, donation at Hospital 3'); says('Arun Kumar'); s = says('3rd donation'); assert any('Thank you for donating' in t for t in s), list(s); shot('certificate'); tap('Save'); says('Certificate saved to your photos.', 15); g = sh('content query --uri content://media/external/images/media --projection _display_name:_size'); assert 'rakta-bandhan-certificate-3' in g, g[-300:]
+    time.sleep(4); tap('Share'); until(lambda: PKG not in top() or any('hooser' in w for w in top().split('/')), 12, 'the sharing sheet'); time.sleep(2); shot('certificate_share'); print('    sharing:', top()); key('BACK'); time.sleep(1.5); says('Thank you for donating', 8)
+
+@check
+def long_names_on_certificate():
+    """A very long name and hospital, on a small phone: nothing runs out of the certificate."""
+    quiet_start(); donation(1, 100, hospital='Rajiv Gandhi Government General Hospital and Madras Medical College Blood Bank, Park Town, Chennai'); update(f'donors/{ME}', {'name': 'Venkatanarasimharajuvaripeta Subramaniya Krishnamoorthy Iyer'}); sh('wm size 1080x1920; wm density 540'); time.sleep(3)
+    try: opened(); open_my_page('Donation history &amp; certificates'); shot('long_history'); tap('View certificate, donation at', 10); says('Venkatanarasimharajuvaripeta'); find('Save'); find('Share'); shot('long_certificate')
+    finally: sh('wm size reset; wm density reset'); time.sleep(3)
+
+# ---------------------------------------------------------------- my page, settings, privacy (2, 3, 14, 19)
+
+@check
+def settings_page():
+    """What others see and don't, in that order; the switch for urgent alerts; the phone's own settings; the legal pages."""
+    opened(); open_my_page('Settings, your data &amp; account'); says('Settings &amp; privacy'); shot('settings'); press('Ring me for urgent requests'); says('Turn on alerts'); shot('urgent_sheet'); tap('Turn on alerts'); until(lambda: get(f'donors/{ME}').get('urgent_alerts') is True, 8, 'the switch to be saved'); time.sleep(4)
+    press('Ring me for urgent requests'); until(lambda: get(f'donors/{ME}').get('urgent_alerts') is False, 8, 'the switch to be off again'); press('Request alerts'); shot('request_alerts'); tap('Urgent and critical only'); until(lambda: get(f'donors/{ME}').get('request_alerts') == 'urgent', 8, 'the choice to be saved'); time.sleep(1)
+    press('Phone notifications'); until(lambda: 'settings' in top().lower(), 10, 'the phone’s settings'); shot('phone_settings'); key('BACK'); time.sleep(2); a = reach('What others can see'); shot('others_can'); reach('Chats and calls'); s = screen(); reach('What others cannot see'); reach('Your ID proof'); s = screen(); shot('others_cannot')
+    assert all(any(t.startswith(w) for t in s) for w in ('Your phone number', 'Your exact location', 'Your profile photo', 'Your ID proof')), list(s)
+    for row, word in (('Privacy policy', '@username'), ('Terms of use', None), ('Community guidelines', None)): press(row); time.sleep(2); s = screen(); shot('legal_' + row.split()[0]); assert len(' '.join(s)) > 400, list(s); print(f'    {row}: {len(" ".join(s))} letters on the first page'); key('BACK'); time.sleep(1)
+
+@check
+def my_data():
+    """Everything about me as text, to copy. Without internet it says so instead of giving half of it."""
+    donation(1, 200); opened(); open_my_page('Settings, your data &amp; account'); press('Download my data'); s = says('Copy all', 15); s = screen(); whole = ' '.join(s); assert 'lab_me@example.com' in whole and 'donation_history' in whole, whole[:600]; shot('my_data'); tap('Copy all'); says('Copied to clipboard.'); time.sleep(4); closed(); raised('later_one'); opened(); open_my_page('Settings, your data &amp; account'); reach('Download my data')
+    with no_internet(): tap('Download my data'); time.sleep(14); s = screen(); shot('my_data_offline'); whole = ' '.join(s); print('    offline:', whole[:200].replace('&#10;', ' ')); assert 'Could not prepare your data' in whole or 'later_one' in whole, 'half of it was handed out as everything'
+
+@check
+def nothing_private_on_screen():
+    """Another person's phone number, exact place or full name shows up nowhere; my own number only as its last digits."""
+    seen = {}
+    def read(where): time.sleep(1.5); s = screen(); shot('private_' + where.replace(' ', '_')); seen[where] = ' | '.join(s)
+    clear_chat(); free(THIRD); ask('near', requester=OTHER); match(); wipe('community_stories'); story('good'); opened(); read('requests'); show('detail', 'near'); read('detail'); show('match'); read('match'); show('chat'); read('chat'); key('BACK'); time.sleep(1); icon('Messages'); read('messages'); key('BACK'); time.sleep(1); icon('Notifications'); read('notifications'); key('BACK'); time.sleep(1)
+    tap('Find'); time.sleep(5); read('find'); tap('O+&#10;Meena', 25); read('donor'); key('BACK'); time.sleep(1); tap('Community'); read('community'); tap('My Page'); read('my page'); press('Personal information'); read('personal information')
+    for where, text in seen.items():
+        assert '98765' not in text.replace(' ', ''), f'a phone number on {where}: {text[:300]}'; assert not re.search(r'\b(13|80)\.\d{3,}', text), f'coordinates on {where}: {text[:300]}'
+    assert 'Iyer' not in seen['find'] + seen['donor'] and '@lab_third' in seen['donor'], seen['donor'][:300]; print('    a donor as others see them:', seen['donor'][:300].replace('&#10;', ' ')); assert '210' in seen['personal information'], seen['personal information'][:300]
+
+@check
+def edit_details():
+    """An impossible number is refused; a new name and number are saved at once, and others see the new first name only."""
+    opened(); open_my_page('Personal information'); press('Edit name'); says('Edit your details'); write('Arun Prakash', clear=True); write('1234567890', box=1); shot('edit_details'); press('Save changes'); says('Enter a valid 10-digit mobile number'); shot('bad_number'); assert get(f'donors/{ME}')['name'] == 'Arun Kumar'
+    write('9123456780', box=1, clear=True); press('Save changes'); says('Profile updated.', 10); d, p = get(f'donors/{ME}'), get(f'donors_public/{ME}'); assert (d['name'], d['phone'], p['name']) == ('Arun Prakash', '9123456780', 'Arun') and 'phone' not in p, (d, p); shot('details_saved')
+
+@check
+def available_switch():
+    """Off and on: saved for me and for those who search; during the rest period it stays off and says why."""
+    both = lambda want: (get(f'donors/{ME}')['is_available'], get(f'donors_public/{ME}')['is_available']) == (want, want)
+    opened(); tap('My Page'); time.sleep(1); switch('Available to donate'); until(lambda: both(False), 8, 'the switch to be saved'); says('hidden from the donor map'); shot('not_available'); switch('Available to donate'); until(lambda: both(True), 8, 'the switch to be on again'); says('nearby requesters can find you'); shot('available')
+    for c in ('donors', 'donors_public'): update(f'{c}/{ME}', {'is_available': False})
+    update(f'donors/{ME}', {'reactivation_scheduled_at': now(60 * 86400), 'active_request_id': None}); says('Paused during your recovery', 8); shot('resting_my_page'); n = next(n for n in nodes() if n['checkable'] == 'true'); assert n['enabled'] == 'false', n; touch(n); time.sleep(2); assert both(False)
+
+@check
+def username_rules():
+    """Too short, wrong letters or taken: refused with the reason. Changed ten days ago: not yet, with the date."""
+    opened(); open_my_page('@lab_me'); says('Your username'); shot('username')
+    for bad, why in (('ab', 'Use 3–20'), ('9lives', 'Use 3–20'), ('Lab_Me', 'Use 3–20'), ('lab_other', 'Already taken')): write(bad, clear=True); says(why, 8); shot('username_' + bad)
+    write('arun_gives', clear=True); says('Available', 8); tap('Save username'); until(lambda: get(f'donors/{ME}')['username'] == 'arun_gives' and get(f'donors_public/{ME}')['username'] == 'arun_gives', 10, 'the new name'); assert get('usernames/arun_gives')['uid'] == ME and not get(f'usernames/{ME}'), 'the old name is still held'
+    time.sleep(2); closed(); opened(); open_my_page('@arun_gives'); says('You can change it again on'); assert not can_press('Save username'); shot('username_wait'); delete('usernames/arun_gives')
+
+@check
+def id_photo():
+    """No photo server here: choosing a picture ends in a clear message and the profile stays as it was. The camera can be left again."""
+    from PIL import Image
+    os.makedirs(SHOTS, exist_ok=True); path = f'{SHOTS}/id_card.png'; Image.new('RGB', (800, 500), (200, 220, 240)).save(path); adb('push', path, '/sdcard/Pictures/id_card.png'); sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/id_card.png; content call --uri content://media --method scan_volume --arg external_primary'); time.sleep(3)
+    before = get(f'donors/{ME}'); opened(); open_my_page('Personal information'); press('Upload'); shot('id_choice'); tap('Take a photo'); until(lambda: PKG not in top(), 12, 'the camera'); time.sleep(2); shot('id_camera'); print('    camera:', top())
+    for _ in range(3):
+        if PKG in top() and 'Personal information' in ' '.join(screen()): break
+        key('BACK'); time.sleep(1.5)
+    says('Personal information'); s = screen()
+    if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
+    tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); pic = next((n for n in nodes() if n['name'].startswith(('Photo taken', 'Photo'))  and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in nodes() if n['clickable'] == 'true' and n['y'] > h * .4 and n['x'] < w * .4 and not n['name']), None)
+    assert pic, [n['name'] for n in nodes()]; touch(pic); time.sleep(2)
+    if PKG not in top(): (tap('Add') if any(t.startswith('Add') for t in screen()) else tap('Done'))
+    says('Could not upload ID proof', 40); shot('id_refused'); after = get(f'donors/{ME}'); assert after['name'] == before['name'] and not after.get('has_id_proof') and get(f'donors_public/{ME}'), after
+
+@check
+def location_switched_off():
+    """The phone's location is off: Find still opens, says where it looks and offers to search."""
+    quiet_start(); free(THIRD); google['answer'] = False; sh('settings put secure location_mode 0; cmd location set-location-enabled false')
+    try:
+        opened(); tap('Find'); time.sleep(12); s = screen(); shot('location_off'); no = next((t for t in s if t.lower() == 'no thanks'), None)
+        if no: tap(no); time.sleep(8); s = screen(); shot('location_off_refused')
+        print('    find:', ' | '.join(s)[:300].replace('&#10;', ' ')); assert any('earch' in t or 'in your area' in t for t in s), list(s); never('near you', where=[t for t in s if 'donor' in t.lower()])
+    finally: google['answer'] = True; sh('settings put secure location_mode 3; cmd location set-location-enabled true')
+
+# ---------------------------------------------------------------- leaving, coming back, restarting (1, 3, 18)
+
+@check
+def log_out_by_hand():
+    """Logging out asks first; Back never leads into the app again."""
+    opened(); open_my_page('Log out'); says('Log out?'); shot('log_out_asks'); tap('Cancel'); time.sleep(1); reach('Log out'); press('Log out'); says('Log out?'); tap('Log out'); find('Send me a code', 20); shot('logged_out'); key('BACK'); time.sleep(2); assert PKG not in top() or 'Send me a code' in screen(), list(screen())
+
+@check
+def suspended_at_the_start():
+    """Suspended while the app was closed: the sign-in page, with the reason."""
+    opened(); closed(); update(f'donors/{ME}', {'is_banned': True}); sh(f'am start -n {PKG}/.MainActivity'); says('This account has been suspended', 40); find('Send me a code', 10); shot('suspended')
+
+@check
+def deleted_on_the_other_phone():
+    """The account is deleted on another phone: this one leaves and says why."""
+    with browser(f'?as={ME}&name={SECOND}'):
+        opened(); opened(SECOND); put(f'lab/{SECOND}', {'n': int(time.time()) + 5, 'do': 'delete'}); s = says('This account was deleted', 40); shot('deleted_elsewhere'); find('Send me a code', 10)
+
+@check
+def delete_by_hand():
+    """Delete my account, with one request open and one accepted: it asks, then everything of mine is gone, and the other request looks for a donor again."""
+    raised('mine_open'); wipe('community_stories'); story('my_own', uid=ME); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); says('Delete your account permanently?'); shot('delete_asks'); tap('Keep my account'); time.sleep(1.5); assert get(f'donors/{ME}'), 'deleted without a yes'
+    press('Delete my account'); time.sleep(1); tap('Delete my account'); find('Send me a code', 60); shot('deleted'); assert not get(f'donors/{ME}') and not get(f'donors_public/{ME}') and not get(f'usernames/{ME}') and not get('community_stories/my_own'), 'something of theirs is left'
+    assert get('requests/mine_open')['status'] == 'cancelled', get('requests/mine_open'); until(lambda: get(f'requests/{REQ}')['status'] == 'open', 15, 'the accepted request to be open again'); assert not get(f'requests/{REQ}').get('matched_donor_id')
+
+@check
+def closed_and_opened():
+    """Closed by Android and opened again: the main page within seconds, no advertisement, no page in between."""
+    opened(); closed(); t = time.time(); sh(f'am start -n {PKG}/.MainActivity'); pages = []
+    while time.time() < t + 40:
+        s = screen(); pages.append(' | '.join(x for x in s if len(x) > 6)[:80])
+        if 'My Page' in s: break
+    print(f'    open after {time.time() - t:.0f}s'); assert 'My Page' in s, pages; never('ponsor', 'Skip', where=pages); shot('opened_again')
+
+@check
+def half_a_screen():
+    """Turned on its side and squeezed to half the screen: it stays upright, nothing written is lost, nothing runs out of the page."""
+    opened(); tap('Community'); press('Share your donation story'); says('Share an experience'); write('Half written'); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3)
+    try:
+        shot('turned'); assert 'mCurrentRotation=ROTATION_0' in sh('dumpsys window displays') or 'ROTATION_0' in sh('dumpsys window | grep -i mRotation'), 'the page turned'; says('Half written'); sh('settings put system user_rotation 0; wm size 1080x1150'); time.sleep(4); says('Half written', 10); shot('half_form'); reach('Share experience')
+        key('BACK'); time.sleep(1); tap('Leave') if any(t.startswith('Leave') for t in screen()) else None; time.sleep(1)
+        for tab in ('Request', 'Find', 'Community', 'My Page'): tap(tab); time.sleep(2); shot('half_' + tab.replace(' ', '_'))
+    finally: sh('wm size reset; settings put system user_rotation 0'); time.sleep(3)
+
+if __name__ == '__main__': sys.exit(call_states_test.main(sys.argv[1:]))

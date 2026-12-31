@@ -206,15 +206,6 @@ class _RequestsScreenState extends State<RequestsScreen> {
 
   // ------------------------------------------------------------- Near you
 
-  /// One malformed request document must never blank a whole list.
-  static Widget _safe(Widget Function() build) {
-    try {
-      return build();
-    } catch (_) {
-      return const SizedBox.shrink();
-    }
-  }
-
   Widget _nearbyList() {
     if (!_profileLoaded) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     final compatible = _myBloodGroup == null ? const <String>[] : Backend.instance.compatibleRecipientGroups(_myBloodGroup!);
@@ -251,7 +242,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
               children: [
                 if (accepted.isNotEmpty) ...[
                   _sectionLabel('You’ve accepted'),
-                  for (final doc in accepted) ...[_safe(() => _acceptedCard(doc.id, doc.data)), const SizedBox(height: 12)],
+                  for (final doc in accepted) ...[safeCard(() => _acceptedCard(doc.id, doc.data)), const SizedBox(height: 12)],
                   const SizedBox(height: 8),
                 ],
                 if (open.isEmpty && accepted.isEmpty)
@@ -265,7 +256,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                     ),
                   ),
                 if (open.isNotEmpty) _sectionLabel('${open.length} ${open.length == 1 ? 'request' : 'requests'} ${_resting || accepted.isNotEmpty ? 'near you' : 'you can help with'}'),
-                for (final doc in open) ...[_safe(() => _nearbyCard(doc.id, doc.data)), const SizedBox(height: 12)],
+                for (final doc in open) ...[safeCard(() => _nearbyCard(doc.id, doc.data)), const SizedBox(height: 12)],
                 const SizedBox(height: 8),
                 _createRequestCta(),
               ],
@@ -337,7 +328,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
             message: 'Requests you raise appear here, with their status and who accepted them.',
           )
         else
-          for (final doc in docs) ...[_safe(() => _yoursCard(doc.id, doc.data)), const SizedBox(height: 12)],
+          for (final doc in docs) ...[safeCard(() => _yoursCard(doc.id, doc.data)), const SizedBox(height: 12)],
       ],
     );
   }

@@ -1,3 +1,13 @@
 {"include": [
-  {"android": 34, "group": {"name": "find", "script": "app_states_test", "checks": "find_asks_first find_without_location"}}
+  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "nothing_yet broken_requests block_and_report start_without_internet history_and_certificate id_photo"}},
+  {"android": 34, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "own_requests broken_stories share_number back_online_by_itself long_names_on_certificate location_switched_off"}},
+  {"android": 34, "group": {"name": "cases 3", "script": "edge_cases_test", "checks": "finished_requests broken_history long_message weak_signal settings_page log_out_by_hand"}},
+  {"android": 34, "group": {"name": "cases 4", "script": "edge_cases_test", "checks": "request_by_hand donor_confirms_first pushes_lead_there other_peoples_stories my_data suspended_at_the_start"}},
+  {"android": 34, "group": {"name": "cases 5", "script": "edge_cases_test", "checks": "request_without_location requester_confirms_first without_notifications story_by_hand nothing_private_on_screen deleted_on_the_other_phone"}},
+  {"android": 34, "group": {"name": "cases 6", "script": "edge_cases_test", "checks": "cancel_by_hand donor_sees_completion alert_topic testimonial_by_hand edit_details delete_by_hand"}},
+  {"android": 34, "group": {"name": "cases 7", "script": "edge_cases_test", "checks": "request_not_there both_flags_but_still_matched refused_reads testimonial_600_letters available_switch closed_and_opened"}},
+  {"android": 34, "group": {"name": "cases 8", "script": "edge_cases_test", "checks": "nobody_to_help conversation_row refused_requests published_testimonials username_rules half_a_screen"}},
+  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "bad_email code_limits closed_on_the_code_page refuses_everything next_person_on_this_phone"}},
+  {"android": 34, "group": {"name": "newcomer 2", "script": "newcomer_test", "checks": "wrong_code pasted_code consent_first register_once nothing_invented"}},
+  {"android": 34, "group": {"name": "newcomer 3", "script": "newcomer_test", "checks": "old_code sign_in_offline registration_mistakes delete_and_come_back store_permissions"}}
 ]}

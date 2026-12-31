@@ -152,7 +152,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
             return Column(
               children: [
                 for (final doc in docs) ...[
-                  _storyCard(doc.id, doc.data),
+                  safeCard(() => _storyCard(doc.id, doc.data)),
                   const SizedBox(height: 14),
                 ],
               ],

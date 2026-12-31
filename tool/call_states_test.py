@@ -142,9 +142,9 @@ def shot(name):
     os.makedirs(SHOTS, exist_ok=True)
     with open(f'{SHOTS}/{name}.png', 'wb') as f: f.write(adb('exec-out', 'screencap', '-p', raw=True))
 def heard(name):
-    """The phone's own lists of sounds and vibrations: whether it was silent, or this file misread it."""
+    """The words on the screen, and the phone's own lists of sounds and vibrations: whether it was silent, or this file misread it."""
     try:
-        with open(f'{SHOTS}/{name}.txt', 'w', encoding='utf-8') as f: f.write(sh(f'pidof {PKG}; dumpsys media.audio_flinger; dumpsys audio; dumpsys vibrator_manager'))
+        with open(f'{SHOTS}/{name}.txt', 'w', encoding='utf-8') as f: f.write('\n'.join(screen()) + '\n\n' + sh(f'pidof {PKG}; dumpsys media.audio_flinger; dumpsys audio; dumpsys vibrator_manager'))
     except subprocess.TimeoutExpired: pass
 def online(on):
     word = 'enable' if on else 'disable'
@@ -865,6 +865,26 @@ def hangs():
     try: return int(sh("dumpsys dropbox | grep -cE 'system_server_(anr|pre_watchdog|watchdog)'"))
     except (subprocess.TimeoutExpired, ValueError): return -1
 
+def run(words, reset):
+    """The checks, one after another, each after a [reset]. Returns those that failed, and whether the phone froze."""
+    unknown = [w for w in words if not any(w in name for name in CHECKS)]; assert not unknown, f'no such check: {unknown}'
+    failed, before, hung = [], hangs(), False
+    for name, f in CHECKS.items():
+        if words and name not in words and not any(w in name for w in words if w not in CHECKS): continue  # a whole name, or a part of several
+        if hung: failed.append(name); print(f'      {name}: not run, the phone froze'); continue
+        t = time.time()
+        try: reset(); f(); until(lambda: not on_phone(), 8, "Android's own list of calls to be empty"); print(f'PASS  {name} ({time.time() - t:.0f}s): {f.__doc__}')
+        except Exception as e:
+            failed.append(name); hung = not 0 <= hangs() <= before; at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
+            try: hung or (shot('FAIL_' + name), heard('FAIL_' + name))
+            except subprocess.TimeoutExpired: hung = True
+            print(f'{"FROZE" if hung else "FAIL "} {name} ({time.time() - t:.0f}s): {f.__doc__}\n      {type(e).__name__}: {e}', *(f'\n      line {s.lineno}: {s.line[:200]}' for s in at))
+            try: print('      states:', {u: state(u) for u in (ME, OTHER, SECOND)}, 'calls:', {k: {a: v.get(a) for a in ('status', 'created_at', 'answered_at', 'ended_at')} for k, v in calls().items()})
+            except Exception as x: print('      no states:', x)
+            if hung: print('      THE PHONE ITSELF FROZE, not the app: start it again and run this and the rest')
+        sys.stdout.flush()
+    return failed, hung
+
 def main(words):
     sys.stdout.reconfigure(encoding='utf-8')
     adb('root'); subprocess.run([ADB, '-s', SERIAL, 'wait-for-device'], timeout=60)
@@ -873,26 +893,12 @@ def main(words):
     sh(f'svc power stayon true; locksettings set-pin {PIN}; settings put global window_animation_scale 0; settings put global transition_animation_scale 0'); adb('emu', 'geo', 'fix', '80.27', '13.08')
     sh('settings put system vibrate_when_ringing 1; settings put system ring_vibration_intensity 2')  # the person's own choice, off at first before Android 12 and on some simulated 12s
     sh('settings put global wifi_scan_always_enabled 1')  # else Google's "turn on device location" covers the app whenever Wi-Fi is off
-    unknown = [w for w in words if not any(w in name for name in CHECKS)]; assert not unknown, f'no such check: {unknown}'
-    seed(); serve(); failed = []; before = hangs(); hung = False
+    seed(); serve()
     try:
         with browser():
             opened(OTHER); opened(); end = time.time() + 15
             while time.time() < end and 'asked' not in google: screen()  # a new phone: before the checks, not in the middle of one
-            for name, f in CHECKS.items():
-                if words and name not in words and not any(w in name for w in words if w not in CHECKS): continue  # a whole name, or a part of several
-                if hung: failed.append(name); print(f'      {name}: not run, the phone froze'); continue
-                t = time.time()
-                try: reset(); f(); until(lambda: not on_phone(), 8, "Android's own list of calls to be empty"); print(f'PASS  {name} ({time.time() - t:.0f}s): {f.__doc__}')
-                except Exception as e:
-                    failed.append(name); hung = not 0 <= hangs() <= before; at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
-                    try: hung or (shot('FAIL_' + name), heard('FAIL_' + name))
-                    except subprocess.TimeoutExpired: hung = True
-                    print(f'{"FROZE" if hung else "FAIL "} {name} ({time.time() - t:.0f}s): {f.__doc__}\n      {type(e).__name__}: {e}', *(f'\n      line {s.lineno}: {s.line[:200]}' for s in at))
-                    try: print('      states:', {u: state(u) for u in (ME, OTHER, SECOND)}, 'calls:', {k: {a: v.get(a) for a in ('status', 'created_at', 'answered_at', 'ended_at')} for k, v in calls().items()})
-                    except Exception as x: print('      no states:', x)
-                    if hung: print('      THE PHONE ITSELF FROZE, not the app: start it again and run this and the rest')
-                sys.stdout.flush()
+            failed, hung = run(words, reset)
             if not hung: reset()
     finally:
         try: sh(f'locksettings clear --old {PIN}')
