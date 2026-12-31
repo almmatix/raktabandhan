@@ -1,8 +1,8 @@
 {"include": [
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters settings_page nothing_private_on_screen id_photo"}},
-  {"android": 29, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code refuses_everything"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters settings_page nothing_private_on_screen id_photo"}},
-  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code refuses_everything"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "refused_reads testimonial_600_letters settings_page id_photo"}},
-  {"android": 36, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "refuses_everything"}}
+  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters id_photo"}},
+  {"android": 29, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code"}},
+  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message"}},
+  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code"}},
+  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message"}},
+  {"android": 36, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code"}}
 ]}

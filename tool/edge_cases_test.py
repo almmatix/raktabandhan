@@ -82,6 +82,19 @@ def empty(n):
     """Takes out what stands there, from the end and from the front."""
     long = len(n.get('text', '')) + 3; sh('input keyevent 123 ' + '67 ' * long); sh('input keyevent ' + '112 ' * long)
 
+def finger(x, y, to_y=None, ms=900):
+    """A finger put down there, moved up to [to_y] or held still, and lifted.
+    Before Android 12 `input` doesn't say that it is a finger. Flutter then shows no small menu, and closes the keyboard at a touch beside the text: there the simulated phone's own glass is used."""
+    to_y = y if to_y is None else to_y
+    if sdk() >= 31: sh(f'input swipe {x} {y} {x} {to_y} {ms}'); return
+    (pw, ph), (w, h) = [tuple(map(int, s)) for s in re.findall(r'(\d+)x(\d+)', sh('wm size'))][0], size(); k = min(pw / w, ph / h)  # a smaller page stands in the middle of the glass
+    at = lambda v, down: adb('emu', 'event', 'mouse', str(round((pw - w * k) / 2 + x * k)), str(round((ph - h * k) / 2 + v * k)), '0', str(down))
+    end = time.time() + ms / 1000; at(y, 1)
+    for i in range(1, 9):
+        if to_y != y: at(round(y + (to_y - y) * i / 8), 1)
+        time.sleep(max(0, end - time.time()) / (9 - i))
+    at(to_y, 0)
+
 def pick(what):
     """Presses [what] in the small menu of a text box: by the picture, or else by Android's list."""
     name = 'menu_' + what.replace(' ', '_'); shot(name); at = in_picture(what, name)
@@ -90,10 +103,11 @@ def pick(what):
 
 def held(n, what):
     """A long press there, then [what] in the small menu: how a person cuts and pastes."""
+    if not keyboard(): touch(n); until(keyboard, 8, 'the keyboard'); time.sleep(1.2); n = place()  # first, for it moves the page
     for again in (False, True):
-        sh(f'input swipe {n["x"]} {n["y"]} {n["x"]} {n["y"]} 900'); time.sleep(0.8)
+        finger(n['x'], n['y']); time.sleep(0.8)
         try: pick(what); break
-        except AssertionError:  # the keyboard that came up moved the page and closed the menu: it is open now
+        except AssertionError:
             if again: raise
             print(f'    "{what}" came with the second long press'); n = place()
     time.sleep(0.8)
@@ -438,9 +452,9 @@ def testimonial_600_letters():
             for _ in range(10):
                 hit = seen(screen(), label)
                 if hit and hit[1] < h * .48: return hit  # the keyboard covers the lower half
-                sh(f'input swipe {int(w * .96)} {int(h * .46)} {int(w * .96)} {int(h * .3)} 700'); time.sleep(1)
+                finger(int(w * .96), int(h * .46), int(h * .3), 700); time.sleep(1)
             raise AssertionError(f'"{label}" can\'t be reached with the keyboard open')
-        x, y = up('I agree to Rakta Bandhan'); sh(f'input tap {x} {y}'); x, y = up('Send for review'); assert keyboard(), 'the keyboard is gone'; shot('testimonial_small_phone'); sh(f'input tap {x} {y}'); says('Thank you!', 12)
+        x, y = up('I agree to Rakta Bandhan'); finger(x, y, ms=80); x, y = up('Send for review'); assert keyboard(), 'the keyboard is gone'; shot('testimonial_small_phone'); finger(x, y, ms=80); says('Thank you!', 12)
         (_, d), = ls('testimonial_submissions').items(); assert d['quote'] == 'a' * 300 + 'b' * 299 + 'c', f'{len(d["quote"])} letters: …{d["quote"][-5:]}'
     finally: sh('wm size reset; wm density reset'); time.sleep(3)
 
@@ -537,7 +551,11 @@ def id_photo():
     if PKG not in top(): opened(); open_my_page('Personal information')  # the camera of the simulated Android 10 crashes and takes the page under it along
     says('Personal information'); s = screen()
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
-    tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); pic = next((n for n in nodes() if n['name'].startswith(('Photo taken', 'Photo'))  and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in nodes() if n['clickable'] == 'true' and n['y'] > h * .4 and n['x'] < w * .4 and not n['name']), None)
+    for again in range(3):
+        tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); all_ = nodes()
+        pic = next((n for n in all_ if n['name'].startswith('Photo') and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in all_ if n['clickable'] == 'true' and n['y'] > h * .3 and n['x'] < w * .4 and not n['name']), None)
+        if pic or again == 2: break
+        print('    the gallery opened empty: once more'); key('BACK'); time.sleep(1.5); press('Upload')
     assert pic, [n['name'] for n in nodes()]; touch(pic); time.sleep(1)
     if PKG not in top(): (tap('Add') if any(t.startswith('Add') for t in screen()) else tap('Done'))
     for _ in range(12):  # the message stays 4 seconds: pictures first, they are quicker than Android's list

@@ -110,7 +110,7 @@ Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an
 
 - [ ] **In-app feed empty** — *Expected:* short empty state, no fake items. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Donor confirmed first → requester feed** — *Expected:* "Donation confirmed — A donor has confirmed the donation for your blood request." with no donor name. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Both confirmed → requester feed** — *Expected:* "Thanks for donating!" replaces the donor-confirmed item. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Both confirmed → requester feed** — *Expected:* "Donation completed" replaces the donor-confirmed item. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Requester confirmed first → requester feed** — *Expected:* normal "accepted your request" item (no donor-confirmed item). *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Donor taps confirm repeatedly** — *Expected:* one feed item; one push **[Functions]**. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Push on donor confirmation** **[Functions]** — *Expected:* requester gets "Please confirm the donation"; tap opens the request. *Actual:* · *Status:* Not tested · *Notes:*
