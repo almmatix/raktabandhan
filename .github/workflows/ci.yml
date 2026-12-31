@@ -8,7 +8,7 @@ on:
   pull_request:
     branches: [master, 'release/**']
   push:
-    branches: [master]
+    branches: [master, testing]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -28,6 +28,33 @@ jobs:
       # No --no-fatal-infos: an info is a failure here, as it is locally.
       - run: flutter analyze
       - run: flutter test
+
+  # The build that goes to Google Play, without the owner's signing key and map key.
+  store-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.0'
+          cache: true
+      - run: |
+          mkdir -p ~/.gradle/init.d  # nothing is sent to Crashlytics from here
+          echo 'allprojects { tasks.matching { it.name.startsWith("uploadCrashlytics") }.configureEach { enabled = false } }' > ~/.gradle/init.d/no-upload.gradle
+          flutter pub get
+          flutter build appbundle --release --dart-define=GOOGLE_MAPS=true
+      # Google Play refuses or questions these; the full-screen one is for incoming calls and has to be there.
+      - run: |
+          m=$(find build/app/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1); [ -n "$m" ]
+          grep -o 'uses-permission[^>]*android:name="[^"]*"' "$m" | grep -o '"[^"]*"$' | sort -u
+          if grep -E 'uses-permission' -A1 "$m" | grep -E 'READ_CALL_LOG|WRITE_CALL_LOG|CALL_PHONE|permission\.CAMERA|AD_ID|ACCESS_ADSERVICES|ACCESS_NOTIFICATION_POLICY|READ_MEDIA|MANAGE_EXTERNAL|QUERY_ALL_PACKAGES'; then echo "a permission that must not be there"; exit 1; fi
+          grep -q USE_FULL_SCREEN_INTENT "$m"
 
   functions:
     runs-on: ubuntu-latest

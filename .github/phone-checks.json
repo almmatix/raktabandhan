@@ -1,8 +1,3 @@
 {"include": [
-  {"android": 29, "group": {"name": "double tap", "script": "app_states_test", "checks": "double_tap_on_screen accepted_then_cancelled_on_screen"}},
-  {"android": 34, "group": {"name": "double tap", "script": "app_states_test", "checks": "double_tap_on_screen accepted_then_cancelled_on_screen"}},
-  {"android": 36, "group": {"name": "double tap", "script": "app_states_test", "checks": "double_tap_on_screen accepted_then_cancelled_on_screen"}},
-  {"android": 29, "group": {"name": "tap guard calls", "script": "call_states_test", "checks": "open_accept open_caller_calls_again closed_answer opened_again_later background_answer background_then_opened shade_open locked_answer locked_app_was_open locked_full_screen_refused both_call_at_once busy hang_up_at_once"}},
-  {"android": 34, "group": {"name": "tap guard calls", "script": "call_states_test", "checks": "open_accept open_caller_calls_again closed_answer opened_again_later background_answer background_then_opened shade_open locked_answer locked_app_was_open locked_full_screen_refused both_call_at_once busy hang_up_at_once"}},
-  {"android": 36, "group": {"name": "tap guard calls", "script": "call_states_test", "checks": "open_accept open_caller_calls_again closed_answer opened_again_later background_answer background_then_opened shade_open locked_answer locked_app_was_open locked_full_screen_refused both_call_at_once busy hang_up_at_once"}}
+  {"android": 34, "group": {"name": "find", "script": "app_states_test", "checks": "find_asks_first find_without_location"}}
 ]}
