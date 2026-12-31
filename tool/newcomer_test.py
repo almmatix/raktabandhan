@@ -86,7 +86,7 @@ def code_limits():
 @check
 def pasted_code():
     """The whole code pasted: fills the six boxes and signs in."""
-    mail, code = 'paste@example.com', '135790'; fresh(); write(code); held(place(), 'Cut'); time.sleep(9); ask_code(mail)
+    mail, code = 'paste@example.com', '135790'; fresh(); write(code); held(place(), 'Select all'); tap('Cut'); time.sleep(9); ask_code(mail)
     update(letter(mail), {'code_hash': hashlib.sha256(f'rakta-bandhan-login-v1|{mail}|{code}'.encode()).hexdigest()}); shot('before_paste'); held(place(), 'Paste'); says('Your data, handled carefully', 30)
 
 @check
@@ -115,10 +115,10 @@ def consent_first():
 @check
 def registration_mistakes():
     """Nothing filled in, an impossible number, a bad or taken username: each said at its place, and nothing is saved."""
-    mail = 'mistakes@example.com'; put('usernames/taken_name', {'uid': 'somebody', 'created_at': now()}); fresh(ALL); sign_in(mail); agree(); says('Complete registration', 20); touch(button('Complete registration')); time.sleep(1); shot('nothing_filled_bottom'); seen = set(screen()); swipe(up=False); swipe(up=False); seen |= set(screen()); shot('nothing_filled_top')
+    mail = 'mistakes@example.com'; put('usernames/taken_name', {'uid': 'somebody', 'created_at': now()}); fresh(ALL); sign_in(mail); agree(); says('Complete registration', 20); touch(button('Complete registration')); s = says('Name is required'); shot('nothing_filled_top'); seen = set(s); swipe(); swipe(); seen |= set(screen()); shot('nothing_filled_bottom'); swipe(up=False); swipe(up=False)
     for word in ('Name is required', 'Mobile number is required', 'Please select a blood group'): assert any(word in t for t in seen), f'{word}: {seen}'
     for bad, why in (('ab', 'Use 3–20'), ('9lives', 'Use 3–20'), ('taken_name', 'Already taken')): write(bad, box=1, clear=True); says(why, 8)
-    shot('taken_username'); write('Kavitha Raman'); write('1234567890', box=2, clear=True); press('O+'); touch(button('Complete registration')); time.sleep(1); swipe(up=False); swipe(up=False); says('Enter a valid 10-digit Indian mobile number'); shot('impossible_number'); assert papers(uid_of(mail)) == [None, None]
+    shot('taken_username'); write('Kavitha Raman'); write('1234567890', box=2, clear=True); press('O+'); shot('all_filled'); touch(button('Complete registration')); says('Enter a valid 10-digit Indian mobile number'); shot('impossible_number'); assert papers(uid_of(mail)) == [None, None]
 
 @check
 def refuses_everything():
@@ -127,7 +127,9 @@ def refuses_everything():
     mail = 'refuses@example.com'; fresh(); sign_in(mail); agree(); says('Allow location access', 20); shot('location_asks'); tap('Continue'); no(); time.sleep(1)
     if any(t.startswith('Not now') for t in screen()): tap('Not now')
     write('Kavitha Raman'); write('kavitha_no', box=1); write('9123456780', box=2); told = 'Location is off for Rakta Bandhan'; press('Use current location'); tap('Continue'); no(); says(told); until(lambda: not any(told in x for x in screen()), 20, 'the message to go')
-    press('Use current location'); tap('Continue'); says(told); shot('location_refused'); time.sleep(4); write('Adyar', box=3, keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); press('A+'); touch(button('Complete registration')); says('Turn on alerts', 30); shot('turn_on_alerts')
+    press('Use current location'); time.sleep(1.5)
+    if 'Continue' in screen(): tap('Continue')  # Android asks a second time, or not at all
+    says(told); shot('location_refused'); time.sleep(4); write('Adyar', box=3, keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); press('A+'); touch(button('Complete registration')); says('Turn on alerts', 30); shot('turn_on_alerts')
     d, p = papers(uid_of(mail)); print('    stored:', d['location_label'], d['lat'], d['lng']); assert 'Adyar' in d['location_label'] and abs(d['lat'] - 13.0) < .05 and abs(d['lng'] - 80.25) < .05, d
     tap('Allow'); no(); shot('alerts_refused'); tap('Not now'); says('You’re registered'); shot('registered'); tap('Continue to Rakta Bandhan'); find('My Page', 20)
     for page_ in ('Find', 'Community', 'My Page', 'Request'): tap(page_); time.sleep(3); shot('refused_' + page_.replace(' ', '_'))

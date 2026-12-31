@@ -197,7 +197,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             return FutureBuilder<int>(
               future: Backend.instance.myDonationCount(),
               builder: (context, donationSnap) {
-                final donationCount = donationSnap.data ?? 0;
+                // Null offline or still loading: a donor is never told "0 donations".
+                final donationCount = donationSnap.data;
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
                   children: [
@@ -222,13 +223,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const RbSectionLabel('Donation recovery'),
                       _recoveryCard(reactivateAt),
                     ],
-                    const RbSectionLabel('Your impact'),
-                    DonationJourney(
-                      count: donationCount,
-                      message: donationCount == 0
-                          ? 'Your first donation starts your journey. Every confirmed donation will appear here.'
-                          : 'Confirmed donations recorded through Rakta Bandhan.',
-                    ),
+                    if (donationCount != null) ...[
+                      const RbSectionLabel('Your impact'),
+                      DonationJourney(
+                        count: donationCount,
+                        message: donationCount == 0
+                            ? 'Your first donation starts your journey. Every confirmed donation will appear here.'
+                            : 'Confirmed donations recorded through Rakta Bandhan.',
+                      ),
+                    ],
                     if (donationCount == 0) ...[
                       const SizedBox(height: 12),
                       const Align(alignment: Alignment.centerLeft, child: SeeWhoNeedsHelpButton()),

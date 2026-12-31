@@ -158,7 +158,7 @@ def own_requests():
     quiet_start(); raised('one'); opened(); tap('Yours'); says('Searching for a donor'); find('Track request'); shot('one_request')
     icon('Messages'); says('Your request is active'); shot('one_messages'); tap('View my request'); says('Searching for a donor'); says('Test hospital'); closed(False)
     raised('two', location_label='Second hospital'); opened(); tap('Yours'); says('Test hospital'); says('Second hospital'); shot('two_requests')
-    icon('Messages'); says('Your requests are active'); tap('View my requests'); says('Need blood yourself?'); shot('view_my_requests')
+    icon('Messages'); says('Your requests are active'); tap('View my requests'); says('Second hospital'); shot('view_my_requests')
     icon('Messages'); tap('Find donors'); time.sleep(3); shot('messages_find'); assert any('Search' in t or 'near you' in t or 'O+' in t for t in screen()), list(screen())
     for r in ('one', 'two'): update(f'requests/{r}', {'status': 'cancelled', 'cancelled_at': now()})
     closed(); opened(); icon('Messages'); says('No conversations yet'); find('Request blood')
@@ -355,7 +355,7 @@ def start_without_internet():
     wipe('community_stories'); story('unseen'); opened(); says('Test hospital'); closed()
     with no_internet():
         t = time.time(); sh(f'am start -n {PKG}/.MainActivity'); until(lambda: 'My Page' in screen(), 30, 'the app to open'); print(f'    open after {time.time() - t:.0f}s'); says('Test hospital', 10); shot('offline_start')
-        tap('Community'); time.sleep(6); s = screen(); shot('offline_community'); print('    community:', ' | '.join(s)[:200].replace('&#10;', ' ')); never('No stories yet', where=s); tap('My Page'); time.sleep(2); never('Couldn’t load your profile'); shot('offline_my_page')
+        tap('Community'); time.sleep(6); s = screen(); shot('offline_community'); print('    community:', ' | '.join(s)[:200].replace('&#10;', ' ')); never('No stories yet', where=s); tap('My Page'); time.sleep(2); never('Couldn’t load your profile', 'Your first donation starts your journey'); shot('offline_my_page')
     tap('Community'); says('Story unseen', 60)
 
 @check
@@ -410,7 +410,17 @@ def testimonial_600_letters():
     """600 letters fit, the 601st doesn't go in; and on a small phone with the keyboard open the button can still be reached."""
     quiet_start(); wipe('testimonial_submissions'); sh('wm size 1080x1920; wm density 540'); time.sleep(3)
     try:
-        opened(); testimonial_sheet(); write('a' * 300, keep=True); sh('input text ' + 'b' * 299); sh('input text cd'); time.sleep(1); assert keyboard(); shot('testimonial_keyboard'); press('I agree to Rakta Bandhan'); reach('Send for review'); shot('testimonial_small_phone'); tap('Send for review'); says('Thank you!', 12)
+        opened(); testimonial_sheet(); touch(place()); until(keyboard, 8, 'the keyboard')
+        for part in ['a' * 50] * 6 + ['b' * 50] * 5 + ['b' * 49, 'cd']: sh('input text ' + part)
+        time.sleep(1); shot('testimonial_keyboard'); w, h = size()
+        def up(label):
+            """With the keyboard open: a finger beside the text box, for inside it only the text would move."""
+            for _ in range(8):
+                s = screen(); hit = seen(s, label)
+                if hit and hit[1] < h * .6: return hit
+                c = seen(s, 'characters remaining'); y = c[1] if c and h * .42 < c[1] < h * .62 else int(h * .6); sh(f'input swipe {w // 2} {y} {w // 2} {y - int(h * .15)} 700'); time.sleep(1)
+            raise AssertionError(f'"{label}" can\'t be reached with the keyboard open')
+        x, y = up('I agree to Rakta Bandhan'); sh(f'input tap {x} {y}'); x, y = up('Send for review'); assert keyboard(), 'the keyboard is gone'; shot('testimonial_small_phone'); sh(f'input tap {x} {y}'); says('Thank you!', 12)
         (_, d), = ls('testimonial_submissions').items(); assert d['quote'] == 'a' * 300 + 'b' * 299 + 'c', f'{len(d["quote"])} letters: …{d["quote"][-5:]}'
     finally: sh('wm size reset; wm density reset'); time.sleep(3)
 
@@ -442,8 +452,8 @@ def long_names_on_certificate():
 @check
 def settings_page():
     """What others see and don't, in that order; the switch for urgent alerts; the phone's own settings; the legal pages."""
-    opened(); open_my_page('Settings, your data &amp; account'); says('Settings &amp; privacy'); shot('settings'); press('Ring me for urgent requests'); says('Turn on alerts'); shot('urgent_sheet'); tap('Turn on alerts'); until(lambda: get(f'donors/{ME}').get('urgent_alerts') is True, 8, 'the switch to be saved'); time.sleep(4)
-    press('Ring me for urgent requests'); until(lambda: get(f'donors/{ME}').get('urgent_alerts') is False, 8, 'the switch to be off again'); press('Request alerts'); shot('request_alerts'); tap('Urgent and critical only'); until(lambda: get(f'donors/{ME}').get('request_alerts') == 'urgent', 8, 'the choice to be saved'); time.sleep(1)
+    opened(); open_my_page('Settings, your data &amp; account'); says('Settings &amp; privacy'); shot('settings'); switch('Ring me for urgent requests'); says('Turn on alerts'); shot('urgent_sheet'); tap('Turn on alerts'); until(lambda: get(f'donors/{ME}').get('urgent_alerts') is True, 8, 'the switch to be saved'); time.sleep(4)
+    switch('Ring me for urgent requests'); until(lambda: get(f'donors/{ME}').get('urgent_alerts') is False, 8, 'the switch to be off again'); press('Request alerts'); shot('request_alerts'); tap('Urgent and critical only'); until(lambda: get(f'donors/{ME}').get('request_alerts') == 'urgent', 8, 'the choice to be saved'); time.sleep(1)
     press('Phone notifications'); until(lambda: 'settings' in top().lower(), 10, 'the phone’s settings'); shot('phone_settings'); key('BACK'); time.sleep(2); a = reach('What others can see'); shot('others_can'); reach('Chats and calls'); s = screen(); reach('What others cannot see'); reach('Your ID proof'); s = screen(); shot('others_cannot')
     assert all(any(t.startswith(w) for t in s) for w in ('Your phone number', 'Your exact location', 'Your profile photo', 'Your ID proof')), list(s)
     for row, word in (('Privacy policy', '@username'), ('Terms of use', None), ('Community guidelines', None)): press(row); time.sleep(2); s = screen(); shot('legal_' + row.split()[0]); assert len(' '.join(s)) > 400, list(s); print(f'    {row}: {len(" ".join(s))} letters on the first page'); key('BACK'); time.sleep(1)
@@ -461,7 +471,7 @@ def nothing_private_on_screen():
     seen = {}
     def read(where): time.sleep(1.5); s = screen(); shot('private_' + where.replace(' ', '_')); seen[where] = ' | '.join(s)
     clear_chat(); free(THIRD); ask('near', requester=OTHER); match(); wipe('community_stories'); story('good'); opened(); read('requests'); show('detail', 'near'); read('detail'); show('match'); read('match'); show('chat'); read('chat'); key('BACK'); time.sleep(1); icon('Messages'); read('messages'); key('BACK'); time.sleep(1); icon('Notifications'); read('notifications'); key('BACK'); time.sleep(1)
-    tap('Find'); time.sleep(5); read('find'); tap('O+&#10;Meena', 25); read('donor'); key('BACK'); time.sleep(1); tap('Community'); read('community'); tap('My Page'); read('my page'); press('Personal information'); read('personal information')
+    tap('Find'); time.sleep(5); read('find'); tap('O+&#10;Meena', 25); read('donor'); tap('Community'); read('community'); tap('My Page'); read('my page'); press('Personal information'); read('personal information')
     for where, text in seen.items():
         assert '98765' not in text.replace(' ', ''), f'a phone number on {where}: {text[:300]}'; assert not re.search(r'\b(13|80)\.\d{3,}', text), f'coordinates on {where}: {text[:300]}'
     assert 'Iyer' not in seen['find'] + seen['donor'] and '@lab_third' in seen['donor'], seen['donor'][:300]; print('    a donor as others see them:', seen['donor'][:300].replace('&#10;', ' ')); assert '210' in seen['personal information'], seen['personal information'][:300]

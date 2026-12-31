@@ -153,7 +153,7 @@ class _EmptyMessages extends StatelessWidget {
                     onPressed: () => many
                         ? Navigator.pushAndRemoveUntil(
                             context,
-                            MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+                            MaterialPageRoute(builder: (_) => const MainNavigationScreen(yourRequests: true)),
                             (_) => false,
                           )
                         : Navigator.push(

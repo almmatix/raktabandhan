@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rakta_bandhan/screens/certificate_screen.dart';
 import 'package:rakta_bandhan/services/donation_history_service.dart';
 import 'package:rakta_bandhan/theme/app_theme.dart';
+import 'package:rakta_bandhan/widgets/certificate_card.dart';
 
 /// The certificate is a fixed A4-like card scaled to the screen: it must
 /// lay out without overflow on small and large phones, with a long hospital
@@ -32,4 +33,24 @@ void main() {
           tester.getSize(find.ancestor(of: find.text('Share'), matching: find.byType(OutlinedButton))).height);
     });
   }
+
+  testWidgets('a very long name and hospital stay whole and inside the gold frame', (tester) async {
+    const name = 'Venkatanarasimharajuvaripeta Subramaniya Krishnamoorthy Iyer';
+    await tester.pumpWidget(const MaterialApp(
+      home: Center(
+        child: DonationCertificateCard(
+          record: DonationRecord(hospital: 'Rajiv Gandhi Government General Hospital and Madras Medical College Blood Bank, Park Town, Chennai', date: '2 October 2026', bloodGroup: 'O+'),
+          donationNumber: 12,
+          name: name,
+        ),
+      ),
+    ));
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<Text>(find.text(name)).maxLines, isNull);
+    final frame = tester.getRect(find.byType(DonationCertificateCard)).deflate(28);
+    for (final text in find.byType(RichText).evaluate()) {
+      final box = tester.getRect(find.byWidget(text.widget));
+      expect(frame.contains(box.topLeft) && frame.contains(box.bottomRight), isTrue, reason: '${(text.widget as RichText).text.toPlainText()}: $box, the frame: $frame');
+    }
+  });
 }

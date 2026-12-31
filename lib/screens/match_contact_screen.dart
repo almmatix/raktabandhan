@@ -247,7 +247,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
               Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.onEmberMuted, height: 1.5)),
               const SizedBox(height: 14),
               OutlinedButton(
-                style: OutlinedButton.styleFrom(foregroundColor: AppColors.onEmber, side: const BorderSide(color: AppColors.onEmberOutline)),
+                style: OutlinedButton.styleFrom(foregroundColor: AppColors.onEmber, side: const BorderSide(color: AppColors.onEmberOutline), padding: const EdgeInsets.symmetric(horizontal: 22)),
                 onPressed: () => Navigator.pop(context),
                 child: const Text('Go back'),
               ),

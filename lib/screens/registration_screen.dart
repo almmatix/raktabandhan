@@ -44,6 +44,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   String? _whatsappError;
   String? _bloodGroupError;
   bool _isSubmitting = false;
+  final _nameBox = GlobalKey(), _usernameBox = GlobalKey(), _phoneBox = GlobalKey();
 
   List<Map<String, dynamic>> _addressSuggestions = [];
   double? _selectedLat;
@@ -219,7 +220,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           : null;
     });
 
-    if (_nameError != null || _usernameError != null || _whatsappError != null || _bloodGroupError != null) return;
+    // The button is at the bottom, the mistake may be far above it. (The blood
+    // group is right above the button.)
+    final wrong = _nameError != null ? _nameBox : _usernameError != null ? _usernameBox : _whatsappError != null ? _phoneBox : null;
+    if (wrong != null) {
+      Scrollable.ensureVisible(wrong.currentContext!, alignment: 0.1, duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 250), curve: Curves.easeOut);
+    }
+    if (wrong != null || _bloodGroupError != null) return;
 
     setState(() => _isSubmitting = true);
     try {
@@ -312,6 +319,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
               // Name Field
               RbField(
+                key: _nameBox,
                 'Full name',
                 TextField(
                   controller: _nameController,
@@ -334,13 +342,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               const SizedBox(height: 24),
 
               // Mobile number field
-              UsernameField(controller: _usernameController),
+              UsernameField(key: _usernameBox, controller: _usernameController),
               if (_usernameError != null) Text(_usernameError!, style: const TextStyle(color: AppColors.primary)),
               Wrap(spacing: 8, children: [for (final suggestion in suggestUsernames(_nameController.text))
                 ActionChip(label: Text('@$suggestion'), onPressed: () => _usernameController.text = suggestion),
               ]),
               const SizedBox(height: 24),
               RbField(
+                key: _phoneBox,
                 'Mobile number',
                 TextField(
                   controller: _whatsappController,

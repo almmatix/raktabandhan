@@ -146,6 +146,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                 title: 'No stories yet',
                 message: 'Be the first to share what donating — or receiving — meant to you.',
                 actionLabel: 'Share your story',
+                actionIcon: RbGlyph.pen,
                 onAction: _openComposer,
               );
             }

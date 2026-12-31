@@ -85,8 +85,8 @@ class FirestoreNotificationsService implements NotificationsService {
     final diff = DateTime.now().difference(time);
     if (diff.inMinutes < 1) return 'just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-    if (diff.inHours < 24) return '${diff.inHours} hour(s) ago';
-    return '${diff.inDays} day(s) ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
   }
 
   (AppNotification, DateTime)? _fromRequesterDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) => requesterEntry(doc.id, doc.data(), _timeAgo);
@@ -107,7 +107,7 @@ class FirestoreNotificationsService implements NotificationsService {
           return (
             AppNotification(
               id: '${docId}_donor_confirmed',
-              kind: NotificationKind.donationConfirmed,
+              kind: NotificationKind.request, // needs them: shown first, with a button
               title: 'Donation confirmed',
               body: 'A donor has confirmed the donation for your blood request.',
               time: timeAgo(donorDoneAt),

@@ -183,7 +183,10 @@ class _ShareTestimonialButton extends StatelessWidget {
 
 @visibleForTesting
 class TestimonialSheet extends StatefulWidget {
-  const TestimonialSheet({super.key});
+  /// Only tests give their own; else it goes to the review queue.
+  final Future<void> Function(String quote, String role)? send;
+
+  const TestimonialSheet({super.key, this.send});
 
   @override
   State<TestimonialSheet> createState() => _TestimonialSheetState();
@@ -194,6 +197,7 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
   final _role = TextEditingController();
   bool _consent = false;
   bool _sending = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -205,14 +209,23 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
   Future<void> _send() async {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
     try {
-      await Backend.instance.submitTestimonial(quote: _quote.text, role: _role.text);
+      final send = widget.send ?? (quote, role) => Backend.instance.submitTestimonial(quote: quote, role: role);
+      await send(_quote.text, _role.text);
       navigator.pop();
       messenger.showSnackBar(const SnackBar(content: Text('Thank you! Our team will review it before it appears here.')));
     } catch (e) {
-      if (mounted) setState(() => _sending = false);
-      messenger.showSnackBar(SnackBar(content: Text('Could not send it. Please try again.${_detail(e)}')));
+      // In the sheet itself: a message on the page behind it can't be seen.
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _error = 'Could not send it. Please try again.${_detail(e)}';
+        });
+      }
     }
   }
 
@@ -242,7 +255,7 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
               TextField(
                 controller: _quote,
                 minLines: 3,
-                maxLines: 6,
+                maxLines: 4, // on a small phone with the keyboard open, more would leave nothing beside it to scroll by
                 maxLength: 600,
                 textCapitalization: TextCapitalization.sentences,
                 onChanged: (_) => setState(() {}),
@@ -312,6 +325,10 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
                 ),
               ),
             ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Text(_error!, style: const TextStyle(fontSize: 13, color: AppColors.brandRed)),
+            ],
             const SizedBox(height: 18),
             SizedBox(
               height: 48,

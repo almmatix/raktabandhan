@@ -21,6 +21,7 @@ class DonationCertificateCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final longestWord = name.split(' ').fold(0, (n, word) => word.length > n ? word.length : n);
     // A picture to save and share: the same whatever the phone's text size.
     return MediaQuery.withNoTextScaling(
       child: Container(
@@ -56,88 +57,91 @@ class DonationCertificateCard extends StatelessWidget {
               ),
             ),
             // A long name or hospital scales the content down as a unit
-            // instead of overflowing the fixed card.
+            // instead of overflowing the fixed card: always inside the gold frame.
             Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: SizedBox(
-                  width: size.width - 40,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Image.asset('assets/branding/final-logo-transparent.png', width: 84),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Certificate of donation',
-                        style: TextStyle(fontSize: 12, letterSpacing: 0.1, fontWeight: FontWeight.w600, color: AppColors.goldDeep),
-                      ),
-                      Container(height: 1, color: const Color(0xFFEFCE8C), margin: const EdgeInsets.symmetric(vertical: 14, horizontal: 24)),
-                      const Text('This certifies that', style: TextStyle(fontSize: 12, color: AppColors.ink2)),
-                      const SizedBox(height: 4),
-                      Text(
-                        name,
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        style: AppTextStyles.display(fontSize: 26, color: AppColors.ink, height: 1.2),
-                      ),
-                      const SizedBox(height: 8),
-                      Text.rich(
-                        textAlign: TextAlign.center,
-                        TextSpan(
-                          style: const TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.6),
-                          children: [
-                            const TextSpan(text: 'voluntarily donated '),
-                            TextSpan(
-                              text: record.bloodGroup.isEmpty ? 'blood' : '${record.bloodGroup} blood',
-                              style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700),
-                            ),
-                            TextSpan(text: '\nat ${record.hospital}${record.date.isEmpty ? '' : '\non ${record.date}'}'),
-                            const TextSpan(text: ',\nanswering a request made through Rakta Bandhan.'),
-                          ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SizedBox(
+                    width: size.width - 72,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Image.asset('assets/branding/final-logo-transparent.png', width: 84),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Certificate of donation',
+                          style: TextStyle(fontSize: 12, letterSpacing: 0.1, fontWeight: FontWeight.w600, color: AppColors.goldDeep),
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      const BloodGroupDroplet(label: '', size: 18, filled: true, color: AppColors.brandRed),
-                      const SizedBox(height: 7),
-                      Text('${_ordinal(donationNumber)} donation', style: const TextStyle(fontSize: 11.5, color: AppColors.ink2)),
-                      Container(height: 1, color: const Color(0xFFEFCE8C), margin: const EdgeInsets.fromLTRB(24, 16, 24, 12)),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 26,
-                              height: 26,
-                              decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.goldTint),
-                              alignment: Alignment.center,
-                              child: const RbIcon(RbGlyph.certificate, size: 14, color: AppColors.goldDeep),
-                            ),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text.rich(
-                                textAlign: TextAlign.left,
-                                const TextSpan(
-                                  style: TextStyle(fontSize: 10.5, height: 1.4, color: AppColors.ink2),
-                                  children: [
-                                    TextSpan(text: 'A service project of\n'),
-                                    TextSpan(
-                                      text: 'Rotary Club of Madras Cosmos',
-                                      style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.ink),
-                                    ),
-                                  ],
+                        Container(height: 1, color: const Color(0xFFEFCE8C), margin: const EdgeInsets.symmetric(vertical: 14, horizontal: 24)),
+                        const Text('This certifies that', style: TextStyle(fontSize: 12, color: AppColors.ink2)),
+                        const SizedBox(height: 4),
+                        Text(
+                          name,
+                          textAlign: TextAlign.center,
+                          // Whole, never broken inside a word.
+                          style: AppTextStyles.display(fontSize: longestWord > 20 ? 26 * 20 / longestWord : 26, color: AppColors.ink, height: 1.2),
+                        ),
+                        const SizedBox(height: 8),
+                        Text.rich(
+                          textAlign: TextAlign.center,
+                          TextSpan(
+                            style: const TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.6),
+                            children: [
+                              const TextSpan(text: 'voluntarily donated '),
+                              TextSpan(
+                                text: record.bloodGroup.isEmpty ? 'blood' : '${record.bloodGroup} blood',
+                                style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: '\nat ${record.hospital}${record.date.isEmpty ? '' : '\non ${record.date}'}'),
+                              const TextSpan(text: ',\nanswering a request made through Rakta Bandhan.'),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        const BloodGroupDroplet(label: '', size: 18, filled: true, color: AppColors.brandRed),
+                        const SizedBox(height: 7),
+                        Text('${_ordinal(donationNumber)} donation', style: const TextStyle(fontSize: 11.5, color: AppColors.ink2)),
+                        Container(height: 1, color: const Color(0xFFEFCE8C), margin: const EdgeInsets.fromLTRB(24, 16, 24, 12)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 26,
+                                height: 26,
+                                decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.goldTint),
+                                alignment: Alignment.center,
+                                child: const RbIcon(RbGlyph.certificate, size: 14, color: AppColors.goldDeep),
+                              ),
+                              const SizedBox(width: 10),
+                              Flexible(
+                                child: Text.rich(
+                                  textAlign: TextAlign.left,
+                                  const TextSpan(
+                                    style: TextStyle(fontSize: 10.5, height: 1.4, color: AppColors.ink2),
+                                    children: [
+                                      TextSpan(text: 'A service project of\n'),
+                                      TextSpan(
+                                        text: 'Rotary Club of Madras Cosmos',
+                                        style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.ink),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text('Platform by Almmatix', style: TextStyle(fontSize: 10, color: AppColors.mutedInk)),
-                      const SizedBox(height: 4),
-                      const Text('Issued by the Rakta Bandhan app. Not a medical record.', style: TextStyle(fontSize: 9.5, color: AppColors.mutedInk)),
-                    ],
+                        const SizedBox(height: 10),
+                        const Text('Platform by Almmatix', style: TextStyle(fontSize: 10, color: AppColors.mutedInk)),
+                        const SizedBox(height: 4),
+                        const Text('Issued by the Rakta Bandhan app. Not a medical record.', style: TextStyle(fontSize: 9.5, color: AppColors.mutedInk)),
+                      ],
+                    ),
                   ),
                 ),
               ),

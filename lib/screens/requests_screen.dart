@@ -28,7 +28,10 @@ import '../widgets/rb_icon.dart';
 /// way — urgency and group, the place (tap to open it in Google Maps),
 /// distance · age · units — with one dominant action.
 class RequestsScreen extends StatefulWidget {
-  const RequestsScreen({super.key});
+  /// Opens on "Yours" instead of "Near you".
+  final bool yours;
+
+  const RequestsScreen({super.key, this.yours = false});
 
   @override
   State<RequestsScreen> createState() => _RequestsScreenState();
@@ -40,7 +43,7 @@ enum _Tab { nearby, yours }
 typedef _Doc = ({String id, Map<String, dynamic> data});
 
 class _RequestsScreenState extends State<RequestsScreen> {
-  _Tab _tab = _Tab.nearby;
+  late _Tab _tab = widget.yours ? _Tab.yours : _Tab.nearby;
   String? _myBloodGroup;
   double? _myLat;
   double? _myLng;

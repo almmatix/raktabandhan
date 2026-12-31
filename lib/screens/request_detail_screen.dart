@@ -256,14 +256,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                                 BloodGroupDroplet(label: bloodGroup, size: 44, filled: true, color: AppColors.primary, textColor: AppColors.onEmber, fontSize: 15, serif: true),
                                 const SizedBox(width: 10),
                                 if (urgency != 'normal')
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                                    decoration: BoxDecoration(color: AppColors.gradientHeroEnd, borderRadius: BorderRadius.circular(9)),
-                                    child: Text(
-                                      urgency == 'critical' ? 'Critical' : 'Urgent',
-                                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.whiteTextOnPrimary),
-                                    ),
-                                  ),
+                                  // The same colours as on the request list.
+                                  Flexible(child: urgency == 'critical' ? const RbChip('Critical', tone: RbTone.red) : const RbChip('Urgent', tone: RbTone.orange)),
                               ],
                             ),
                             const SizedBox(height: 16),

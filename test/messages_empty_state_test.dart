@@ -54,6 +54,7 @@ void main() {
     final page = await tapAndGetDestination(t, (openIds: const ['r1', 'r2'], hasAny: true), 'View my requests');
     expect(page, isA<MainNavigationScreen>());
     expect((page as MainNavigationScreen).initialTab, 0);
+    expect(page.yourRequests, isTrue, reason: 'their own requests, not the ones nearby');
   });
 
   testWidgets('tap Request blood -> CreateRequestScreen', (t) async {

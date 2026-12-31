@@ -33,6 +33,28 @@ void main() {
     expect(find.byType(RegistrationScreen), findsNothing);
   });
 
+  testWidgets('a small phone: the button at the bottom shows the mistake at the top', (tester) async {
+    tester.view.physicalSize = const Size(320, 569);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: RegistrationScreen()));
+    Future<void> register() async {
+      final button = find.widgetWithText(ElevatedButton, 'Complete registration');
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await register();
+    expect(find.text('Name is required').hitTestable(), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), 'Kavitha Raman');
+    await tester.enterText(find.byType(TextField).at(1), 'ab');
+    await tester.enterText(find.byType(TextField).at(2), '1234567890');
+    await register();
+    expect(find.textContaining('Use 3–20').hitTestable(), findsWidgets);
+  });
+
   testWidgets('back arrow on the consent page falls back to Login instead of leaving a black screen', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: ConsentScreen()));
     await tester.pump();

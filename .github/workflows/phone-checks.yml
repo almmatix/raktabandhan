@@ -145,11 +145,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           printf 'SMTP_URL=emulator-no-mail\nREVIEW_CODE=246810\n' > functions/.secret.local
+          again() { "$@" || { sleep 20; "$@"; }; }  # a download that fails gets a second try
           # Four that don't need each other, at the same time.
-          (sudo apt-get update -q && sudo apt-get install -qy libpulse0 libgl1 xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libgles2 mesa-vulkan-drivers) & a=$!
-          pip install --break-system-packages pillow & b=$!
-          npm install --global firebase-tools@15 & c=$!
-          (cd functions && npm ci && npm run build) & d=$!
+          (again sudo apt-get update -q && again sudo apt-get install -qy libpulse0 libgl1 xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libgles2 mesa-vulkan-drivers) & a=$!
+          again pip install --break-system-packages pillow & b=$!
+          again npm install --global firebase-tools@15 & c=$!
+          (cd functions && again npm ci && npm run build) & d=$!
           for p in $a $b $c $d; do wait $p || exit 1; done
       # The second lock: this machine can't reach the live server at all.
       - run: echo '0.0.0.0 firestore.googleapis.com identitytoolkit.googleapis.com securetoken.googleapis.com firebasestorage.googleapis.com us-central1-rakta-bandhan-india.cloudfunctions.net asia-south1-rakta-bandhan-india.cloudfunctions.net rakta-bandhan-edge.raktabandhan.workers.dev' | sudo tee -a /etc/hosts
