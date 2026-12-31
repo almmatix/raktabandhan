@@ -165,7 +165,7 @@ class _NoDonorFoundScreenState extends State<NoDonorFoundScreen> {
                         over
                             ? 'Your request closed after $requestExpiryHours hours, so donors no longer see it. If you still need blood, ask again.'
                             : request['notified_count'] == 0
-                                ? 'No available donor in range has a matching blood group right now. Anyone who becomes available can still see your request.'
+                                ? 'We couldn’t alert a matching donor in range yet. Donors who open the app can still see your request.'
                                 : 'We’ve alerted the compatible donors in range, and we’ll tell you the moment one accepts.',
                         style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.55),
                       ),

@@ -1005,7 +1005,7 @@ export function useAdminActions() {
             confirmed_by: 'admin',
             verified_by: adminUid,
             hospital: req.location_label ?? '',
-            blood_group: req.blood_group ?? '',
+            blood_group: donor.blood_group ?? '', // what they gave, not what the patient has
           });
         }
       });

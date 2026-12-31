@@ -115,7 +115,7 @@ String? requestOutcomeNote(Map<String, dynamic> r, {required bool forRequester})
   final status = r['status'];
   final cancelReason = r['cancel_reason'];
   if (status == 'cancelled' && cancelReason == 'limit' && forRequester) {
-    return 'This request was not sent: you already have active requests, or reached 5 today.';
+    return 'This request was not sent: you can have 2 active requests at a time, and raise 5 in 24 hours.';
   }
   if (status == 'cancelled' && (cancelReason == 'banned' || cancelReason == 'admin')) return 'This request was closed by the Rakta Bandhan team.';
   if (status == 'fulfilled' && r['auto_completed'] != null) return 'Completed automatically after 48 hours with one confirmation.';
@@ -791,7 +791,7 @@ class Backend {
             .collection(collection)
             .where('geohash', isGreaterThanOrEqualTo: cell)
             .where('geohash', isLessThan: '$cell~');
-        return extraFilters(q).snapshots().map((snap) => snap.docs);
+        return extraFilters(q).answers().map((snap) => snap.docs);
       },
     );
   }
@@ -845,7 +845,7 @@ class Backend {
       .collection('requests')
       .where('requester_uid', isEqualTo: _uid)
       .orderBy('created_at', descending: true)
-      .snapshots();
+      .answers();
 
   List<String> compatibleRecipientGroups(String donorBloodGroup) => bloodCompatibility.entries
       .where((e) => e.value.contains(donorBloodGroup))
@@ -1140,7 +1140,7 @@ class Backend {
         if (closed) 'fulfilled_at': FieldValue.serverTimestamp(),
       });
       if (closed && donor?['active_request_id'] == requestId) {
-        _writeDonorCompletion(tx, _uid, requestId, req, confirmedBy: 'self');
+        _writeDonorCompletion(tx, _uid, requestId, req, donor!, confirmedBy: 'self');
       }
     });
     if (alreadyConfirmed) return closed;
@@ -1192,7 +1192,7 @@ class Backend {
       if (donor?['active_request_id'] != activeId || req == null) return false;
       if (req['status'] == 'cancelled') tx.update(_db.collection('donors').doc(uid), {'active_request_id': null});
       if (req['status'] != 'fulfilled' || req['matched_donor_id'] != uid) return false;
-      _writeDonorCompletion(tx, uid, activeId, req, confirmedBy: 'self');
+      _writeDonorCompletion(tx, uid, activeId, req, donor!, confirmedBy: 'self');
       return true;
     });
   }
@@ -1200,7 +1200,7 @@ class Backend {
   /// The donor-side effects of a completed donation, inside the caller's
   /// transaction: cooldown, availability off (private + public), lock
   /// released, and one history record keyed by the request id.
-  void _writeDonorCompletion(Transaction tx, String donorId, String requestId, Map<String, dynamic> req,
+  void _writeDonorCompletion(Transaction tx, String donorId, String requestId, Map<String, dynamic> req, Map<String, dynamic> donor,
       {required String confirmedBy, String? verifiedBy}) {
     // The rules refuse a rest that ends too soon, which a phone clock that is
     // days behind would write; these times came from the server.
@@ -1224,7 +1224,7 @@ class Backend {
       'confirmed_by': confirmedBy,
       'verified_by': ?verifiedBy,
       'hospital': req['location_label'] ?? '',
-      'blood_group': req['blood_group'] ?? '',
+      'blood_group': donor['blood_group'] ?? '', // what they gave, not what the patient has
     });
   }
 
@@ -1267,7 +1267,7 @@ class Backend {
 
   /// Live "donations this month" for the Community Impact tab.
   Stream<int> impactThisMonthStream() =>
-      _db.collection('public_stats').doc('impact').snapshots().map((snap) {
+      answered(_db.collection('public_stats').doc('impact').snapshots(includeMetadataChanges: true), (s) => !s.exists && s.metadata.isFromCache).map((snap) {
         if (!snap.exists) return 0;
         final data = snap.data()!;
         if (data['month_key'] != _currentMonthKey()) return 0;
@@ -1282,12 +1282,16 @@ class Backend {
     return snap.count ?? 0;
   }
 
-  /// Requests this donor has been matched to (any status) — the other
-  /// half of "my requests" alongside [myRequestsStream], used to derive
-  /// the notifications feed (see FirestoreNotificationsService) without a
-  /// separate notifications collection.
-  Stream<QuerySnapshot<Map<String, dynamic>>> myMatchedRequestsStream() =>
-      _db.collection('requests').where('matched_donor_id', isEqualTo: _uid).snapshots();
+  /// Every request this person raised or accepted, any status: what Messages
+  /// and the notifications feed are made of.
+  Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> myRequestsInBothRolesStream() {
+    final uid = _uid;
+    return mergeCellStreams(
+      cells: const ['requester_uid', 'matched_donor_id'],
+      open: (role) => _db.collection('requests').where(role, isEqualTo: uid).answers().map((s) => s.docs),
+      idOf: (doc) => doc.id,
+    );
+  }
 
   // ------------------------------------------------------------- Admin
   //
@@ -1389,7 +1393,7 @@ class Backend {
         'fulfilled_by': _uid,
       });
       if (donor?['active_request_id'] == requestId) {
-        _writeDonorCompletion(tx, donorId, requestId, req, confirmedBy: 'admin', verifiedBy: _uid);
+        _writeDonorCompletion(tx, donorId, requestId, req, donor!, confirmedBy: 'admin', verifiedBy: _uid);
       }
     });
     await _bumpImpactCounter();
@@ -1413,14 +1417,14 @@ class Backend {
       .collection('announcements')
       .orderBy('created_at', descending: true)
       .limit(50)
-      .snapshots();
+      .answers();
 
   /// More → Testimonials. Curated, admin-authored quotes.
   Stream<QuerySnapshot<Map<String, dynamic>>> testimonialsStream() => _db
       .collection('testimonials')
       .orderBy('created_at', descending: true)
       .limit(50)
-      .snapshots();
+      .answers();
 
   /// Create (id == null) or edit an announcement. `created_at` is only set
   /// on create so editing a post doesn't jump it back to the top of the feed.
@@ -1781,7 +1785,7 @@ class Backend {
       .collection('community_stories')
       .orderBy('created_at', descending: true)
       .limit(50)
-      .snapshots();
+      .answers();
 
   /// "Report an issue" (Help & support). One-way — admins read it in the
   /// console, nothing writes back to the reporter.

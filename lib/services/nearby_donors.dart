@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
 import 'backend.dart';
+import 'live_merge.dart';
 
 /// Available donors around a point — the bounded replacement for scanning
 /// the whole `donors_public` collection.
@@ -64,8 +65,7 @@ class NearbyDonors {
       cells.any((cell) => (donor['geohash'] as String? ?? '').startsWith(cell));
 
   final _updates = StreamController<List<QueryDocumentSnapshot<Map<String, dynamic>>>>.broadcast();
-  final _byCell = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
-  final _subs = <StreamSubscription<dynamic>>[];
+  late final StreamSubscription<dynamic> _sub;
   List<QueryDocumentSnapshot<Map<String, dynamic>>>? _latest;
   Object? _error;
 
@@ -75,40 +75,37 @@ class NearbyDonors {
         for (final dx in const [-1, 0, 1]) cellOf(lat + dy * _cellDegrees, lng + dx * _cellDegrees),
     };
     final db = FirebaseFirestore.instance;
-    for (final cell in cells) {
-      _subs.add(db
+    _sub = mergeCellStreams(
+      cells: cells,
+      idOf: (doc) => doc.id,
+      open: (cell) => db
           .collection('donors_public')
           .where('is_available', isEqualTo: true)
           .where('geohash', isGreaterThanOrEqualTo: cell)
           .where('geohash', isLessThan: '$cell~')
           .limit(perCellLimit)
-          .snapshots()
-          .listen((snap) {
-        _byCell[cell] = snap.docs;
-        // Wait until every cell has answered once, so the list doesn't
-        // flicker in cell by cell on first load.
-        if (_byCell.length == cells.length) {
-          _latest = [for (final docs in _byCell.values) ...docs];
-          _updates.add(_latest!);
-        }
-      }, onError: (Object e) {
-        _error = e;
-        _updates.addError(e);
-      }));
-    }
+          .answers()
+          .map((snap) => snap.docs),
+    ).listen((donors) {
+      _error = null;
+      _latest = donors;
+      _updates.add(donors);
+    }, onError: (Object e) {
+      _error = e;
+      _updates.addError(e);
+    });
   }
 
   Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> get stream async* {
-    if (_error != null) throw _error!;
+    // Not thrown: after a lost connection the donors still follow.
+    if (_error != null) yield* Stream.error(_error!);
     final latest = _latest;
-    if (latest != null) yield latest;
+    if (_error == null && latest != null) yield latest;
     yield* _updates.stream;
   }
 
   Future<void> dispose() async {
-    for (final s in _subs) {
-      await s.cancel();
-    }
+    await _sub.cancel();
     await _updates.close();
   }
 }

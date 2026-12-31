@@ -19,9 +19,8 @@ const _months = [
   '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
-/// Real `donation_history` query, joined against the matched request for
-/// hospital/blood-group context (donation_history itself only stores
-/// donor_id/request_id — see backend/README.md schema table).
+/// Real `donation_history` query. The records carry the place and the donor's
+/// own blood group; very old ones lack the place, which their request has.
 class FirestoreDonationHistoryService implements DonationHistoryService {
   final _db = FirebaseFirestore.instance;
 
@@ -42,15 +41,13 @@ class FirestoreDonationHistoryService implements DonationHistoryService {
       final date = (data['donation_date'] as Timestamp?)?.toDate();
       final requestId = data['request_id'] as String?;
       var hospital = data['hospital'] as String? ?? '';
-      var bloodGroup = data['blood_group'] as String? ?? '';
-      // Older records only point at the request — look it up.
-      if ((hospital.isEmpty || bloodGroup.isEmpty) && requestId != null) {
+      final bloodGroup = data['blood_group'] as String? ?? '';
+      // Older records only point at the request — look the place up there. Its
+      // blood group is the patient's, so that one is never taken from it.
+      if (hospital.isEmpty && requestId != null) {
         try {
           final req = (await _db.collection('requests').doc(requestId).get()).data();
-          if (req != null) {
-            if (hospital.isEmpty) hospital = req['location_label'] as String? ?? '';
-            if (bloodGroup.isEmpty) bloodGroup = req['blood_group'] as String? ?? '';
-          }
+          hospital = req?['location_label'] as String? ?? '';
         } catch (_) {}
       }
       records.add(DonationRecord(

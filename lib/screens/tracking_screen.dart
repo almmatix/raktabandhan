@@ -21,6 +21,53 @@ import 'testimonials_screen.dart';
 import 'create_request_screen.dart';
 import '../widgets/rb_icon.dart';
 
+/// The four steps on the tracking page: what has happened, in the words that
+/// fit how the request ended.
+List<TrackerStep> requestSteps(Map<String, dynamic> request) {
+  final status = request['status'] as String? ?? 'open';
+  final donor = request['matched_donor_name'] as String?;
+  final fulfilled = status == 'fulfilled';
+  final matched = status == 'matched' || fulfilled;
+  final over = status == 'cancelled' || status == 'expired';
+  return [
+    TrackerStep(label: 'Submitted', sub: request['cancel_reason'] == 'limit' ? 'Not sent to donors' : 'Request created', status: StepStatus.done, icon: RbGlyph.send),
+    TrackerStep(
+      label: 'Searching',
+      sub: switch (status) {
+        'expired' => 'Closed after $requestExpiryHours hours',
+        'cancelled' => 'Cancelled',
+        _ => matched ? 'Compatible donors nearby were alerted' : 'Alerting compatible donors nearby',
+      },
+      status: over ? StepStatus.pending : (matched ? StepStatus.done : StepStatus.current),
+      icon: RbGlyph.radar,
+    ),
+    TrackerStep(
+      label: 'Donor accepted',
+      sub: matched
+          ? '${donor ?? 'A donor'} accepted${fulfilled ? '' : ' · message or call in the app'}'
+          : over
+              ? (donor == null ? 'No donor accepted' : '$donor had accepted')
+              : 'Waiting for a donor to accept',
+      status: over || !matched ? StepStatus.pending : (fulfilled ? StepStatus.done : StepStatus.current),
+      icon: RbGlyph.connect,
+    ),
+    TrackerStep(
+      label: 'Donation completed',
+      sub: fulfilled
+          ? 'Donation completed — thank you'
+          : over
+              ? 'Not completed'
+              : request['requester_confirmed_at'] != null
+                  ? 'You confirmed · waiting for ${donor ?? 'the donor'}'
+                  : request['donor_confirmed_at'] != null
+                      ? '${donor ?? 'The donor'} says they donated · please confirm'
+                      : 'Completed once you and the donor both confirm',
+      status: fulfilled ? StepStatus.done : StepStatus.pending,
+      icon: RbGlyph.checkCircle,
+    ),
+  ];
+}
+
 /// Real request-status timeline. Watches the actual Firestore request
 /// document created by CreateRequestScreen directly (same pattern already
 /// used elsewhere in this codebase, e.g. requests_screen.dart) — not a mock.
@@ -132,7 +179,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
             if (data == null) {
               return ListView(
                 padding: const EdgeInsets.all(20),
-                children: const [RbStatePanel(icon: RbGlyph.search, title: 'Request not found', message: 'It may have been removed. Your other requests are on the Requests tab.')],
+                children: const [RbStatePanel(icon: RbGlyph.search, title: 'Request not found', message: 'It may have been removed. Your other requests are on the Request tab.')],
               );
             }
             Backend.instance.expireIfStale(widget.requestId, data);
@@ -158,33 +205,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
               });
             }
 
-            final steps = [
-              const TrackerStep(label: 'Submitted', sub: 'Request created', status: StepStatus.done, icon: RbGlyph.send),
-              TrackerStep(
-                label: 'Searching',
-                sub: isTerminalBad ? (status == 'expired' ? 'No donor accepted in time' : donorName == null ? 'Cancelled before a donor accepted' : 'Cancelled') : (isMatched ? 'Compatible donors nearby were alerted' : 'Alerting compatible donors nearby'),
-                status: isTerminalBad ? StepStatus.pending : (isMatched ? StepStatus.done : StepStatus.current),
-                icon: RbGlyph.radar,
-              ),
-              TrackerStep(
-                label: 'Donor accepted',
-                sub: isMatched ? '${donorName ?? 'A donor'} accepted · message or call in the app' : 'Waiting for a donor to accept',
-                status: isTerminalBad ? StepStatus.pending : (isFulfilled ? StepStatus.done : (isMatched ? StepStatus.current : StepStatus.pending)),
-                icon: RbGlyph.connect,
-              ),
-              TrackerStep(
-                label: 'Donation completed',
-                sub: isFulfilled
-                    ? 'Donation completed — thank you'
-                    : iConfirmed
-                        ? 'You confirmed · waiting for ${donorName ?? 'the donor'}'
-                        : donorConfirmed
-                            ? '${donorName ?? 'The donor'} says they donated · please confirm'
-                            : 'Completed once you and the donor both confirm',
-                status: isFulfilled ? StepStatus.done : StepStatus.pending,
-                icon: RbGlyph.checkCircle,
-              ),
-            ];
+            final steps = requestSteps(data);
 
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
@@ -254,7 +275,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
                                 child: OutlinedButton.icon(
                                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(requestId: widget.requestId))),
                                   icon: const RbIcon(RbGlyph.message, size: 16),
-                                  label: const Text('Message'),
+                                  label: Text(isFulfilled ? 'See messages' : 'Message'),
                                 ),
                               ),
                               if (status == 'matched') ...[

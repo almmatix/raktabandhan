@@ -567,7 +567,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Recognition is coming. Individual rankings and Donor of the Year need a public community identity, which hasn’t launched yet — nothing here is a placeholder score.',
+                  'Recognition is coming. Individual rankings and Donor of the Year need a public community identity, which hasn’t launched yet.',
                   style: TextStyle(fontSize: 12.5, color: AppColors.goldDeepest, height: 1.5),
                 ),
               ),

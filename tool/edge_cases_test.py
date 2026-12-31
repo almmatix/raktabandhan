@@ -214,7 +214,9 @@ def request_without_location():
     quiet_start(); fine = ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION')
     for p in fine: refused(p)
     try:
-        opened(); tap('Need blood yourself?'); says('Who needs blood?'); tap('AB+'); time.sleep(0.6); tap('Normal'); assert not can_press('Alert nearby donors'), 'sent without a place'; tap('Use current location'); says('We can', 12); shot('no_location_form')
+        opened(); tap('Need blood yourself?'); says('Who needs blood?'); tap('AB+'); time.sleep(0.6); tap('Normal'); assert not can_press('Alert nearby donors'), 'sent without a place'; tap('Use current location'); says('Open settings', 12); says('We can', 12); shot('no_location_form')
+        write('Zzqxv', keep=True); says('No place found', 20); shot('no_place_found'); empty(place(0)); time.sleep(1); write('Adyar', keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); time.sleep(1); shot('places_above_keyboard'); assert keyboard(), 'the keyboard is gone'
+        n = [p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar']; print('    places above the keyboard:', len(n)); assert n[0][1] < size()[1] * .55, n; never('Alert nearby donors'); sh(f'input tap {int(size()[0] * .865)} {place(0)["y"]}'); time.sleep(1); never('Adyar'); shot('place_cleared')
         write('Adyar', keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); shot('no_location_found')
         until(lambda: can_press('Alert nearby donors'), 8, 'the button'); tap('Alert nearby donors'); until(mine, 15, 'the request'); (_, r), = mine().items(); print('    stored:', r['location_label'], r['lat'], r['lng'])
         assert 'Adyar' in r['location_label'] and abs(r['lat'] - 13.0) < .05 and abs(r['lng'] - 80.25) < .05, r
@@ -293,7 +295,7 @@ def donor_sees_completion():
     """The donor confirmed and still looks at the page when the requester confirms too: it says so by itself, and the rest period starts."""
     quiet_start(); update(f'donors/{ME}', {'active_request_id': REQ}); match(); opened(); show('match'); press('I’ve donated'); says('Did you donate for this request?'); shot('did_you_donate'); tap('Yes, I donated'); until(lambda: get(f'requests/{REQ}').get('donor_confirmed_at'), 8, 'the confirmation'); says('Waiting for Priya'); shot('donor_waits')
     race((OTHER, 'received', REQ)); time.sleep(4); s = screen(); shot('donor_completed'); print('    the donor sees:', ' | '.join(s)[:300].replace('&#10;', ' ')); assert any('onation' in t for t in s) and not any('Waiting for Priya' in t for t in s), list(s)
-    until(lambda: get(f'donors/{ME}').get('reactivation_scheduled_at'), 15, 'the rest period')
+    until(lambda: get(f'donors/{ME}').get('reactivation_scheduled_at'), 15, 'the rest period'); g = until(lambda: get(f'donation_history/{REQ}'), 10, 'the record')['blood_group']; assert g == 'O+', f'the record says {g}: the group of the patient, not of the donor'
 
 @check
 def both_flags_but_still_matched():
@@ -383,6 +385,22 @@ def start_without_internet():
         t = time.time(); sh(f'am start -n {PKG}/.MainActivity'); until(lambda: 'My Page' in screen(), 30, 'the app to open'); print(f'    open after {time.time() - t:.0f}s'); says('Test hospital', 10); shot('offline_start')
         tap('Community'); time.sleep(6); s = screen(); shot('offline_community'); print('    community:', ' | '.join(s)[:200].replace('&#10;', ' ')); never('No stories yet', where=s); tap('My Page'); time.sleep(2); never('Couldn’t load your profile', 'Your first donation starts your journey'); shot('offline_my_page')
     tap('Community'); says('Story unseen', 60)
+
+@check
+def nothing_is_said_without_internet():
+    """Nothing in the phone's memory, no internet, and meanwhile a request nearby and a donor for one's own: no list may say that there is nothing; online again they fill by themselves."""
+    quiet_start(); opened(); says('No requests near you right now'); tap('Yours'); says('No requests yet'); icon('Messages'); says('No conversations yet'); closed()
+    with no_internet():
+        helped(); ask('near', location_label='Near hospital'); sh(f'am start -n {PKG}/.MainActivity'); until(lambda: 'My Page' in screen(), 30, 'the app to open')
+        s = says('Couldn’t load requests', 15); never('No requests near you', where=s); shot('offline_near'); tap('Yours'); s = says('Couldn’t load requests', 15); never('No requests yet', where=s); shot('offline_yours')
+        icon('Messages'); s = says('Couldn’t load your messages', 15); never('No conversations yet', where=s); shot('offline_messages'); key('BACK'); time.sleep(1)
+    says('Priya Sharma accepted', 60); shot('online_yours'); tap('Near you'); says('Near hospital', 30); icon('Messages'); says('Priya', 20); shot('online_messages')
+
+@check
+def own_request_first():
+    """A donor accepted while the app was closed: it opens on one's own request. Without one of one's own it opens on "Near you"."""
+    quiet_start(); helped(); opened(); says('Priya Sharma accepted'); find('Track request'); shot('own_request_first')
+    delete('requests/mine'); update(f'donors/{OTHER}', {'active_request_id': None}); closed(); opened(); says('No requests near you right now'); shot('near_you_first')
 
 @check
 def back_online_by_itself():

@@ -11,6 +11,7 @@ import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/map_tiles.dart';
+import '../widgets/no_place_found.dart';
 import '../widgets/pressable.dart';
 import '../widgets/rb_icon.dart';
 
@@ -91,6 +92,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   PickedLocation? _found;
   List<Map<String, dynamic>> _results = [];
   bool _searching = false;
+  bool _nothingFound = false;
 
   @override
   void initState() {
@@ -221,6 +223,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
 
   void _onSearchChanged(String q) {
     _searchDebounce?.cancel();
+    setState(() => _nothingFound = false);
     if (q.trim().length < 3) {
       setState(() {
         _results = [];
@@ -235,6 +238,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
       if (!mounted || q != _search.text) return; // they typed on, or chose a place
       setState(() {
         _results = results;
+        _nothingFound = results.isEmpty;
         _searching = false;
       });
     });
@@ -366,6 +370,13 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       ],
                     ),
                   ),
+                  if (_nothingFound)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(top: 6),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.warmBorder)),
+                      child: const NoPlaceFound(),
+                    ),
                   if (_results.isNotEmpty)
                     Container(
                       margin: const EdgeInsets.only(top: 6),

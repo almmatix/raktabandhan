@@ -14,6 +14,7 @@ import '../widgets/blood_group_droplet.dart';
 import '../widgets/filter_chip_row.dart';
 import '../widgets/map_markers.dart';
 import '../widgets/map_tiles.dart';
+import '../widgets/no_place_found.dart';
 import '../widgets/pressable.dart';
 import '../widgets/rb_ui.dart';
 import '../widgets/settings_snack_bar.dart';
@@ -70,6 +71,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
   List<Map<String, dynamic>> _suggestions = [];
   String? _searchedLabel;
   bool _searching = false;
+  bool _nothingFound = false;
   Timer? _debounce;
 
   String _bloodGroupFilter = 'All';
@@ -190,6 +192,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
 
   void _onSearchChanged(String value) {
     _debounce?.cancel();
+    setState(() => _nothingFound = false);
     if (value.trim().length < 3) {
       setState(() {
         _suggestions = [];
@@ -203,6 +206,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       if (!mounted || value != _searchController.text) return; // they typed on, or chose a place
       setState(() {
         _suggestions = results;
+        _nothingFound = results.isEmpty;
         _searching = false;
       });
     });
@@ -280,6 +284,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       _searchController.clear();
       _searchedLabel = null;
       _suggestions = [];
+      _nothingFound = false;
     });
     _open(gps: _located);
   }
@@ -624,6 +629,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
               contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
             ),
           ),
+          if (_nothingFound) const Align(alignment: Alignment.centerLeft, child: NoPlaceFound()),
           if (_suggestions.isNotEmpty) ...[
             const Divider(height: 1),
             Flexible(

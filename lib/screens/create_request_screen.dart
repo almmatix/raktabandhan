@@ -8,12 +8,14 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/loading_button.dart';
+import '../widgets/no_place_found.dart';
 import 'matching_screen.dart';
 import 'location_picker_screen.dart';
 import 'phone_code_screen.dart';
 import '../widgets/pressable.dart';
 import '../widgets/rb_icon.dart';
 import '../widgets/rb_ui.dart';
+import '../widgets/settings_snack_bar.dart';
 
 enum _LocationState { idle, checking, denied, error }
 
@@ -57,6 +59,8 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   late double? _selectedLng = (widget.like['lng'] as num?)?.toDouble();
   List<Map<String, dynamic>> _suggestions = [];
   bool _searching = false;
+  bool _nothingFound = false;
+  final _placeBox = GlobalKey();
   Timer? _debounce;
   _LocationState _locationState = _LocationState.idle;
 
@@ -86,6 +90,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
     _selectedLat = null;
     _selectedLng = null;
     _debounce?.cancel();
+    setState(() => _nothingFound = false);
     if (value.trim().length < 3) {
       setState(() {
         _suggestions = [];
@@ -99,9 +104,20 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       if (!mounted || value != _locationController.text) return; // they typed on, or chose a place
       setState(() {
         _suggestions = results;
+        _nothingFound = results.isEmpty;
         _searching = false;
       });
+      // The answers come below the box, which sits right above the keyboard.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final box = _placeBox.currentContext;
+        if (box != null) Scrollable.ensureVisible(box, duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(box) ? 0 : 200), curve: Curves.easeOut);
+      });
     });
+  }
+
+  void _clearPlace() {
+    _locationController.clear();
+    _onLocationChanged('');
   }
 
   void _pickAddress(Map<String, dynamic> suggestion) {
@@ -127,7 +143,12 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        if (mounted) setState(() => _locationState = _LocationState.denied);
+        if (!mounted) return;
+        setState(() => _locationState = _LocationState.denied);
+        // After a second refusal the phone no longer asks: only its settings help.
+        if (permission == LocationPermission.deniedForever && !silent) {
+          ScaffoldMessenger.of(context).showSnackBar(openSettingsSnackBar('Location is off for Rakta Bandhan. Search for the place, pin it on the map, or allow location in settings.'));
+        }
         return;
       }
       final position = await Backend.instance.preciseLocation();
@@ -334,7 +355,9 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                 ),
               ),
             ),
-            Padding(
+            // While they type a place, the room above the keyboard is for the answers.
+            if (MediaQuery.viewInsetsOf(context).bottom == 0)
+              Padding(
               padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
               child: Column(
                 children: [
@@ -606,8 +629,9 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
             const SizedBox(height: 12),
           ],
           Container(
+            key: _placeBox,
             decoration: BoxDecoration(border: Border.all(color: AppColors.dividerWarm), borderRadius: BorderRadius.circular(15), color: Colors.white),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.only(left: 14),
             child: Row(
               children: [
                 const RbIcon(RbGlyph.pin, size: 16, color: AppColors.textSecondary),
@@ -625,10 +649,16 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                     ),
                   ),
                 ),
-                if (_searching) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                if (_searching)
+                  const Padding(padding: EdgeInsets.all(16), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                else if (_locationController.text.isNotEmpty)
+                  IconButton(tooltip: 'Clear', icon: const RbIcon(RbGlyph.close, size: 18, color: AppColors.textSecondary), onPressed: _clearPlace)
+                else
+                  const SizedBox(width: 14),
               ],
             ),
           ),
+          if (_nothingFound && !_locationResolved) const NoPlaceFound(),
           if (_suggestions.isNotEmpty)
             Container(
               margin: const EdgeInsets.only(top: 6),

@@ -1,9 +1,9 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'backend.dart';
 import 'call_service.dart' show missedLine;
+import 'live_merge.dart';
 import 'support_service.dart';
 
 enum ChatMessageKind { text, system, call, location }
@@ -163,7 +163,7 @@ class ChatService {
 
   Stream<List<ChatMessage>> watchMessages(String requestId) => _messages(requestId)
       .orderBy('sent_at')
-      .snapshots(includeMetadataChanges: true)
+      .answers()
       .map((snap) => snap.docs.map(ChatMessage.fromDoc).toList());
 
   Future<void> _send(String requestId, bool amRequester, Map<String, dynamic> message, String? preview, {String? id}) {
@@ -220,36 +220,9 @@ class ChatService {
   /// requester (their own requests) and as donor (requests they accepted).
   Stream<List<Conversation>> watchConversations() {
     final uid = _uid;
-    final controller = StreamController<List<Conversation>>();
-    QuerySnapshot<Map<String, dynamic>>? mine;
-    QuerySnapshot<Map<String, dynamic>>? accepted;
-    void emit() {
-      if (mine == null || accepted == null) return;
-      final byId = <String, Conversation>{};
-      for (final doc in [...mine!.docs, ...accepted!.docs]) {
-        final c = Conversation.fromRequest(doc.id, doc.data(), uid);
-        if (c != null) byId[doc.id] = c;
-      }
-      controller.add(byId.values.toList()..sort((a, b) => b.sortKey.compareTo(a.sortKey)));
-    }
-
-    final subs = <StreamSubscription<dynamic>>[];
-    controller.onListen = () {
-      subs.add(_db.collection('requests').where('requester_uid', isEqualTo: uid).snapshots().listen((s) {
-        mine = s;
-        emit();
-      }, onError: controller.addError));
-      subs.add(_db.collection('requests').where('matched_donor_id', isEqualTo: uid).snapshots().listen((s) {
-        accepted = s;
-        emit();
-      }, onError: controller.addError));
-    };
-    controller.onCancel = () async {
-      for (final s in subs) {
-        await s.cancel();
-      }
-    };
-    return controller.stream;
+    return Backend.instance.myRequestsInBothRolesStream().map((docs) => [
+          for (final doc in docs) ?Conversation.fromRequest(doc.id, doc.data(), uid),
+        ]..sort((a, b) => b.sortKey.compareTo(a.sortKey)));
   }
 
   Stream<int> watchUnreadCount() =>

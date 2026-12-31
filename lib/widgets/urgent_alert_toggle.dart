@@ -116,7 +116,7 @@ class _UrgentAlertToggleState extends State<UrgentAlertToggle> {
           icon: on ? RbGlyph.bell : RbGlyph.bellOff,
           tone: on ? RbTone.red : RbTone.neutral,
           title: 'Ring me for urgent requests',
-          subtitle: on ? 'Full-screen alert with sound for urgent needs nearby' : 'Off — you’ll still see requests in the Requests tab',
+          subtitle: on ? 'Full-screen alert with sound for urgent needs nearby' : 'Off — you’ll still see requests in the Request tab',
           trailing: _busy
               ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
               : RbSwitch(label: 'Ring me for urgent requests', value: on, onChanged: snap.hasData ? ((v) => v ? _turnOn() : _turnOff()) : null),

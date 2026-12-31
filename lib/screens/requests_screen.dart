@@ -43,7 +43,9 @@ enum _Tab { nearby, yours }
 typedef _Doc = ({String id, Map<String, dynamic> data});
 
 class _RequestsScreenState extends State<RequestsScreen> {
-  late _Tab _tab = widget.yours ? _Tab.yours : _Tab.nearby;
+  /// Null until they choose one: whoever needs blood or waits for a donor
+  /// lands on their own request, everyone else on "Near you".
+  late _Tab? _tab = widget.yours ? _Tab.yours : null;
   String? _myBloodGroup;
   double? _myLat;
   double? _myLng;
@@ -182,12 +184,14 @@ class _RequestsScreenState extends State<RequestsScreen> {
           // unless the server cancelled it, which they need to be told.
           final mine = mineSnap.data?.where((d) => d.data['status'] != 'cancelled' || requestOutcomeNote(d.data, forRequester: true) != null).toList();
           final activeMine = mine?.where((d) => d.data['status'] == 'open' || d.data['status'] == 'matched').length ?? 0;
+          // Stays there: the page must not jump when the request ends.
+          if (activeMine > 0) _tab ??= _Tab.yours;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _tabRow(activeMine),
               Expanded(
-                child: _tab == _Tab.nearby
+                child: _tab != _Tab.yours
                     ? _nearbyList()
                     : mineSnap.hasError
                         ? _error(_resubscribe)
@@ -203,7 +207,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
   Widget _tabRow(int yoursCount) => RbTabBar(
         showDivider: false,
         tabs: [('Near you', 0), ('Yours', yoursCount)],
-        selected: _tab.index,
+        selected: (_tab ?? _Tab.nearby).index,
         onChanged: (i) => setState(() => _tab = _Tab.values[i]),
       );
 
@@ -220,11 +224,12 @@ class _RequestsScreenState extends State<RequestsScreen> {
         return StreamBuilder<List<_Doc>>(
           stream: _accepted,
           builder: (context, acceptedSnap) {
-            if (openSnap.hasError || acceptedSnap.hasError) return _error(_resubscribe);
-            if (!openSnap.hasData || !acceptedSnap.hasData) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+            // What they accepted shows even while the rest can't be loaded.
+            if (acceptedSnap.hasError || (openSnap.hasError && (acceptedSnap.data ?? const []).isEmpty)) return _error(_resubscribe);
+            if ((!openSnap.hasData && !openSnap.hasError) || !acceptedSnap.hasData) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
             final List<_Doc> open;
             try {
-              open = openSnap.data!.where((d) => d.data['requester_uid'] != myUid && compatible.contains(d.data['blood_group'])).toList();
+              open = (openSnap.data ?? const <_Doc>[]).where((d) => d.data['requester_uid'] != myUid && compatible.contains(d.data['blood_group'])).toList();
               for (final d in open) {
                 // Lazy stand-in for expiry — a no-op unless genuinely past due.
                 Backend.instance.expireIfStale(d.id, d.data);

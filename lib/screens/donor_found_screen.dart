@@ -76,7 +76,7 @@ class _DonorFoundScreenState extends State<DonorFoundScreen> {
               future: _match,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return _note(context, 'Couldn’t load your donor’s details. Your request is still matched — open it from the Requests tab.');
+                  return _note(context, 'Couldn’t load your donor’s details. Your request is still matched — open it from the Request tab.');
                 }
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onEmberAccent));

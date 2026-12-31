@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -190,35 +188,13 @@ class FirestoreNotificationsService implements NotificationsService {
   }
 
   @override
-  Stream<NotificationsFeed> watchNotifications() async* {
-    QuerySnapshot<Map<String, dynamic>>? asRequester;
-    QuerySnapshot<Map<String, dynamic>>? asDonor;
-
-    final controller = StreamController<NotificationsFeed>.broadcast();
-    void emit() {
-      if (asRequester == null || asDonor == null) return;
+  Stream<NotificationsFeed> watchNotifications() {
+    final uid = Backend.instance.currentUser?.uid;
+    return Backend.instance.myRequestsInBothRolesStream().map((docs) {
       final entries = [
-        for (final doc in asRequester!.docs) _fromRequesterDoc(doc),
-        for (final doc in asDonor!.docs) _fromDonorDoc(doc),
-      ].whereType<(AppNotification, DateTime)>().toList()
-        ..sort((a, b) => b.$2.compareTo(a.$2));
-      controller.add(NotificationsFeed(items: [for (final e in entries) e.$1], latestAt: entries.isEmpty ? null : entries.first.$2));
-    }
-
-    final subA = Backend.instance.myRequestsStream().listen((s) {
-      asRequester = s;
-      emit();
-    }, onError: controller.addError);
-    final subB = Backend.instance.myMatchedRequestsStream().listen((s) {
-      asDonor = s;
-      emit();
-    }, onError: controller.addError);
-
-    controller.onCancel = () {
-      subA.cancel();
-      subB.cancel();
-    };
-
-    yield* controller.stream;
+        for (final doc in docs) ?(doc.data()['requester_uid'] == uid ? _fromRequesterDoc(doc) : _fromDonorDoc(doc)),
+      ]..sort((a, b) => b.$2.compareTo(a.$2));
+      return NotificationsFeed(items: [for (final e in entries) e.$1], latestAt: entries.isEmpty ? null : entries.first.$2);
+    });
   }
 }

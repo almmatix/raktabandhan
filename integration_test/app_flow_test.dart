@@ -134,7 +134,9 @@ void main() {
     expect(req?['fields']?['status']?['stringValue'], 'fulfilled');
     await waitFor(t, find.text('Done'), why: 'thank-you screen once the requester confirmed', timeout: const Duration(seconds: 60));
     await snap(t, '10b_donation_recorded');
-    expect(await fsGet('donation_history/$_reqId'), isNotNull, reason: 'the donation record was written');
+    final record = await fsGet('donation_history/$_reqId');
+    expect(record, isNotNull, reason: 'the donation record was written');
+    expect(record?['fields']?['blood_group']?['stringValue'], 'O+', reason: 'what the donor gave, not the group of the patient (A+)');
     expect((await fsGet('donors/$me'))?['fields']?['reactivation_scheduled_at'], isNotNull, reason: 'the rest period started');
     await tapWhenReady(t, find.text('Done'));
     await snap(t, '11_cooldown');

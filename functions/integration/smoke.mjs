@@ -40,7 +40,7 @@ await db.doc('donors/d1').set({
   lat: 13.08, lng: 80.27, geohash: 'tf2ez0000', fcm_token: 'fake-token', urgent_alerts: true,
 });
 const req = await db.collection('requests').add({
-  requester_uid: 'r1', requester_name: 'R', blood_group: 'O+', units_needed: 1, urgency: 'urgent',
+  requester_uid: 'r1', requester_name: 'R', blood_group: 'A+', units_needed: 1, urgency: 'urgent',
   location_label: 'Apollo Hospital, Greams Road', lat: 13.06, lng: 80.25, geohash: 'tf2ez1111', status: 'open',
   created_at: FieldValue.serverTimestamp(), expires_at: Timestamp.fromMillis(Date.now() + 3600e3),
 });
@@ -77,6 +77,7 @@ assert.equal((await db.doc('donors_public/d1').get()).data().is_available, false
 const history = await db.collection('donation_history').where('request_id', '==', req.id).get();
 assert.equal(history.size, 1, 'exactly one donation record');
 assert.equal(history.docs[0].id, req.id);
+assert.equal(history.docs[0].get('blood_group'), 'O+', 'the record and the certificate name the donor\'s own group, not the patient\'s');
 const restEnds = history.docs[0].get('donation_date').toMillis() + 90 * 86400e3;
 await waitFor(async () => (await db.doc('donors/d1').get()).get('reactivation_scheduled_at').toMillis() === restEnds, 'rest period from the record time');
 console.log('✔ completion applied the donor cooldown once, at completion, timed from the donation record');

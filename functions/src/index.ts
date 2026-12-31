@@ -515,7 +515,7 @@ export async function applyDonorCompletion(requestId: string, req: DocumentData)
       donation_date: FieldValue.serverTimestamp(),
       confirmed_by: typeof req.auto_completed === 'string' ? req.auto_completed : 'both',
       hospital: req.location_label ?? '',
-      blood_group: req.blood_group ?? '',
+      blood_group: donor.get('blood_group') ?? '', // what they gave, not what the patient has
     });
   });
 }

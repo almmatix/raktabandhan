@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import 'backend.dart';
+import 'live_merge.dart';
 
 /// A private inbox for admins plus a safe copy for its author. Internal notes
 /// never enter support_submissions or support_replies.
@@ -32,7 +33,7 @@ class SupportService {
   }
 
   static Stream<QuerySnapshot<Map<String, dynamic>>> mySubmissions() => _db.collection('support_submissions')
-      .where('reporter_uid', isEqualTo: _uid).orderBy('created_at', descending: true).limit(50).snapshots();
+      .where('reporter_uid', isEqualTo: _uid).orderBy('created_at', descending: true).limit(50).answers();
   static Stream<QuerySnapshot<Map<String, dynamic>>> myReplies() => _db.collection('support_replies')
       .where('to_uid', isEqualTo: _uid).orderBy('created_at', descending: true).limit(100).snapshots();
 

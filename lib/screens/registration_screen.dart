@@ -13,6 +13,7 @@ import '../theme/app_text_styles.dart';
 import '../widgets/blood_group_droplet.dart';
 import 'turn_on_alerts_screen.dart';
 import 'verifying_screen.dart';
+import '../widgets/no_place_found.dart';
 import '../widgets/pressable.dart';
 import '../widgets/rb_icon.dart';
 import '../widgets/rb_ui.dart';
@@ -50,6 +51,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   double? _selectedLat;
   double? _selectedLng;
   bool _searchingAddress = false;
+  bool _nothingFound = false;
   bool _locatingCurrent = false;
   Timer? _addressDebounce;
 
@@ -175,6 +177,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _selectedLat = null;
     _selectedLng = null;
     _addressDebounce?.cancel();
+    setState(() => _nothingFound = false);
     if (value.trim().length < 3) {
       setState(() {
         _addressSuggestions = [];
@@ -188,6 +191,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       if (!mounted || value != _locationController.text) return; // they typed on, or chose a place
       setState(() {
         _addressSuggestions = results;
+        _nothingFound = results.isEmpty;
         _searchingAddress = false;
       });
     });
@@ -403,10 +407,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             ),
                           )
-                        : const RbIcon(RbGlyph.pin),
+                        : _locationController.text.isEmpty
+                            ? const RbIcon(RbGlyph.pin)
+                            : IconButton(
+                                tooltip: 'Clear',
+                                icon: const RbIcon(RbGlyph.close, size: 18, color: AppColors.textSecondary),
+                                onPressed: () {
+                                  _locationController.clear();
+                                  _onLocationChanged('');
+                                },
+                              ),
                   ),
                 ),
               ),
+              if (_nothingFound && _selectedLat == null) const NoPlaceFound(),
               if (_addressSuggestions.isNotEmpty)
                 Container(
                   margin: const EdgeInsets.only(top: 6),
