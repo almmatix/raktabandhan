@@ -114,7 +114,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
         child: StreamBuilder<Map<String, dynamic>?>(
           stream: _doc,
           builder: (context, snapshot) {
-            if (snapshot.hasError) {
+            final gone = snapshot.error is FirebaseException && (snapshot.error as FirebaseException).code == 'permission-denied'; // how the rules answer for one that isn't there
+            if (snapshot.hasError && !gone) {
               return ListView(
                 padding: const EdgeInsets.all(20),
                 children: [

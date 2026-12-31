@@ -81,10 +81,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       return; // no location plugin (widget tests)
     }
     if (!mounted) return;
+    // Android says "denied" here also after a refusal for good.
+    var granted = permission != LocationPermission.denied && permission != LocationPermission.deniedForever;
     if (permission == LocationPermission.denied) {
-      final granted = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const LocationPermissionScreen()));
-      if (granted != true || !mounted) return;
-    } else if (permission == LocationPermission.deniedForever) {
+      granted = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const LocationPermissionScreen())) == true;
+      if (!mounted) return;
+    }
+    if (!granted) {
       if (!silent) {
         ScaffoldMessenger.of(context).showSnackBar(openSettingsSnackBar('Location is off for Rakta Bandhan. Search for your area, pin it on the map, or allow location in settings.'));
       }

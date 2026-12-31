@@ -52,6 +52,7 @@ class _LiveEventsHostState extends State<LiveEventsHost> with WidgetsBindingObse
   StreamSubscription<ForegroundNotice>? _noticeSub;
   StreamSubscription<IncomingCall>? _acceptSub;
   StreamSubscription<dynamic>? _meSub;
+  bool _hadProfile = false;
   StreamSubscription<dynamic>? _authSub;
 
   /// Last activity already accounted for, per conversation. The first
@@ -84,7 +85,10 @@ class _LiveEventsHostState extends State<LiveEventsHost> with WidgetsBindingObse
     CallService.instance.live.addListener(_onCallChange);
     _meSub = Backend.instance.myDonorDocStream().listen((me) {
       if (me.data()?['is_banned'] == true) _leave('This account has been suspended. If you think that is a mistake, email $kLegalContactEmail.');
-      if (!me.exists && !me.metadata.isFromCache) _leave(null);
+      // It was there and is gone: deleted on another phone. The sign-in itself
+      // goes a moment later, so asking for it now can still find it.
+      if (me.exists) _hadProfile = true;
+      if (!me.exists && !me.metadata.isFromCache) _leave(_hadProfile ? 'This account was deleted.' : null);
     }, onError: (_) {});
     _authSub = Backend.instance.authState.listen((user) {
       if (user == null) _leave('You were signed out. Please sign in again.');

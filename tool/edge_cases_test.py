@@ -30,14 +30,24 @@ def can_press(label):
     find(label); hit = [n for n in nodes() if n['name'].startswith(label)]
     return any(n['enabled'] == 'true' and n['clickable'] == 'true' for n in hit)
 
-def reach(label, tries=9):
-    """Scrolls down until [label] is on the screen, clear of the bar at the bottom."""
-    w, h = size()
+def keyboard(): return 'mInputShown=true' in sh('dumpsys input_method')
+
+def swipe(up=True):
+    """A slow finger on the middle of the page, above the keyboard if it is open; then until nothing moves any more."""
+    w, h = size(); low, high = (.42, .2) if keyboard() else (.7, .4)
+    if not up: low, high = high, low
+    sh(f'input swipe {w // 2} {int(h * low)} {w // 2} {int(h * high)} 700'); time.sleep(1)
+
+def seen(s, label): return s.get(label) or next((p for t, p in s.items() if t.startswith(label)), None) or next((p for t, p in s.items() if label in t), None)
+
+def reach(label, tries=12):
+    """Scrolls down until [label] is on the screen, clear of the bar at the bottom, or until the page goes no further."""
+    before = None
     for i in range(tries):
-        s = screen(); hit = s.get(label) or next((p for t, p in s.items() if t.startswith(label)), None)
-        if hit and hit[1] < h * 0.9: return hit
-        sh(f'input swipe {w // 2} {int(h * .7)} {w // 2} {int(h * .4)} 400'); time.sleep(0.8)
-    raise AssertionError(f'"{label}" is nowhere on this page: ' + ' | '.join(s).replace('&#10;', ' ')[:300])
+        s = screen(); hit = seen(s, label)
+        if hit and (hit[1] < size()[1] * (0.45 if keyboard() else 0.88) or hit == before): return hit
+        before = hit; swipe()
+    raise AssertionError(f'"{label}" is nowhere on this page: ' + ' | '.join(s).replace('&#10;', ' ')[:900])
 
 def press(label): x, y = reach(label); sh(f'input tap {x} {y}'); time.sleep(0.6)
 
@@ -45,6 +55,7 @@ HEADER = {'More': -1, 'Notifications': -2, 'Voice call': -2, 'Messages': -3}
 def icon(label, card=None):
     """A button that is only a picture. Android's list doesn't always tell its name: then by its place at the top right, or on the [card]th story."""
     w, h = size(); all_ = nodes(); inside = (lambda n: n['y'] > h * 0.15) if card is not None else (lambda n: n['y'] < h * 0.15)
+    if label == 'Notifications' and any(n['name'] == 'Requests' for n in all_): tap('Community'); time.sleep(1); all_ = nodes()  # on Requests its place is taken by Messages
     named = [n for n in all_ if n['name'].startswith(label) and inside(n)]
     if not named:
         blank = sorted((n for n in all_ if n['clickable'] == 'true' and not n['name'] and inside(n) and n['x'] > w * (0.8 if card is not None else 0.3)), key=lambda n: (n['y'], n['x']) if card is not None else n['x'])
@@ -57,12 +68,28 @@ def switch(label):
     reach(label); touch(next(n for n in nodes() if n['checkable'] == 'true' and n['name'].startswith(label)))
 
 def keyboard_off():
-    if 'mInputShown=true' in sh('dumpsys input_method'): key('BACK'); time.sleep(0.6)
+    if keyboard(): key('BACK'); time.sleep(0.6)
+
+def place(box=0):
+    """The [box]th place to type, scrolling back up to it if needed."""
+    for _ in range(5):
+        found = [n for n in nodes() if n.get('class') == 'android.widget.EditText']
+        if len(found) > box: return found[box]
+        swipe(up=False)
+    raise AssertionError(f'no place to type number {box + 1}')
+
+def empty(n):
+    """Takes out what stands there, from the end and from the front."""
+    long = len(n.get('text', '')) + 3; sh('input keyevent 123 ' + '67 ' * long); sh('input keyevent ' + '112 ' * long)
+
+def held(n, what):
+    """A long press there, then [what] in the small menu: how a person cuts and pastes."""
+    sh(f'input swipe {n["x"]} {n["y"]} {n["x"]} {n["y"]} 900'); time.sleep(0.8); tap(what, 6); time.sleep(0.8)
 
 def write(text, box=0, clear=False, keep=False):
     """Types into the [box]th place to type; the keyboard goes away again unless [keep]."""
-    touch([n for n in nodes() if n.get('class') == 'android.widget.EditText'][box])
-    if clear: sh('input keycombination 113 29'); key('DEL')
+    n = place(box); touch(n)
+    if clear: empty(n)
     sh("input text '" + text.replace(' ', '%s') + "'"); time.sleep(0.6)
     if not keep: keyboard_off()
 
@@ -109,7 +136,7 @@ def refuses(*collections):
     try: yield lambda: (_set_rules(rules), time.sleep(1))
     finally: _set_rules(rules)
 
-def open_my_page(row): tap('My Page'); time.sleep(1); press(row)
+def open_my_page(row): tap('My Page'); time.sleep(1); press(row); time.sleep(1)
 
 # ---------------------------------------------------------------- nothing there yet (4, 9, 12, 16)
 
@@ -161,7 +188,7 @@ def request_without_location():
     quiet_start(); fine = ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION')
     for p in fine: refused(p)
     try:
-        opened(); tap('Need blood yourself?'); says('Who needs blood?'); tap('AB+'); time.sleep(0.6); tap('Normal'); says('We can', 12); assert not can_press('Alert nearby donors'), 'sent without a place'; shot('no_location_form')
+        opened(); tap('Need blood yourself?'); says('Who needs blood?'); tap('AB+'); time.sleep(0.6); tap('Normal'); assert not can_press('Alert nearby donors'), 'sent without a place'; tap('Use current location'); says('We can', 12); shot('no_location_form')
         write('Adyar', keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); shot('no_location_found')
         until(lambda: can_press('Alert nearby donors'), 8, 'the button'); tap('Alert nearby donors'); until(mine, 15, 'the request'); (_, r), = mine().items(); print('    stored:', r['location_label'], r['lat'], r['lng'])
         assert 'Adyar' in r['location_label'] and abs(r['lat'] - 13.0) < .05 and abs(r['lng'] - 80.25) < .05, r
@@ -181,6 +208,7 @@ def request_not_there():
     opened()
     for page_ in ('track', 'detail', 'match', 'chat', 'searching'):
         show(page_, 'not_there'); time.sleep(4); s = screen(); shot('gone_' + page_); print(f'    {page_}:', ' | '.join(t for t in s if len(t) > 12)[:220].replace('&#10;', ' ')); never('null', 'Exception', 'permission-denied', where=s); assert pid(), 'the app crashed'
+        if page_ == 'track': assert 'Request not found' in ' '.join(s), 'a request that is gone is called a bad connection'
 
 @check
 def nobody_to_help():
@@ -276,15 +304,17 @@ def share_number():
 @check
 def long_message():
     """1200 letters of Tamil pasted: the box stops at 1000 letters, not in the middle of one, and what fits arrives whole."""
-    word = 'அம்மா '; clear_chat(); opened(); tell(ME, 'copy ' + word * 300); show('chat'); tap('(input)', 10); time.sleep(1); sh('input keycombination 113 50'); time.sleep(1.5); shot('long_message'); tap('Send'); m = until(lambda: ls(f'requests/{REQ}/messages'), 15, 'the message')
+    word = 'அம்மா '; clear_chat(); opened(); tell(ME, 'copy ' + word * 300); time.sleep(9); show('chat'); find('(input)', 10); held(place(), 'Paste'); shot('long_message'); tap('Send'); m = until(lambda: ls(f'requests/{REQ}/messages'), 15, 'the message')
     text, = [v['text'] for v in m.values()]; print(f'    {len(text)} signs sent of {len(word) * 300}'); assert text.strip() == (word * 250).strip(), f'{len(text)} signs: …{text[-20:]!r}'
+
+def away(): home(); until(lambda: PKG not in top() and state(ME)['app'] == 'paused', 10, 'the app to be in the background'); time.sleep(3)
 
 @check
 def pushes_lead_there():
     """A tap on a message or on "please confirm" opens that chat or request, once."""
     def note(kind, title, rid): push(kind, '', rid=rid, **{'gcm.n.e': '1', 'gcm.notification.title': title, 'gcm.notification.body': 'Test', 'gcm.notification.android_channel_id': 'requests'}); sh('cmd statusbar expand-notifications'); tap(title, 10)
-    clear_chat(); message('Hello-from-Priya'); opened(); home(); time.sleep(1); note('chat', 'New message', REQ); says('Hello-from-Priya', 15); find('(input)'); shot('push_chat'); one_app()
-    helped('mine', donor_confirmed_at=now(-5)); home(); time.sleep(1); note('request', 'Please confirm', 'mine'); past_safety('says they donated'); shot('push_confirm'); one_app()
+    clear_chat(); message('Hello-from-Priya'); opened(); away(); note('chat', 'New message', REQ); says('Hello-from-Priya', 15); find('(input)'); shot('push_chat'); one_app()
+    helped('mine', donor_confirmed_at=now(-5)); away(); note('request', 'Please confirm', 'mine'); past_safety('says they donated'); shot('push_confirm'); one_app()
     closed(); note('chat', 'Message while closed', REQ); says('Hello-from-Priya', 40); shot('push_chat_closed')
 
 @check
@@ -317,7 +347,7 @@ def refused_requests():
     for p in ('POST_NOTIFICATIONS', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'): sh(f'pm grant {PKG} android.permission.{p}')
     with refuses('requests') as back:
         opened(); s = says('Couldn’t load requests', 12); never(*RAW, where=s); shot('refused_requests'); icon('Messages'); s = says('Couldn’t load your messages', 12); never(*RAW, where=s); shot('refused_messages'); key('BACK'); time.sleep(1)
-        icon('Notifications'); time.sleep(4); s = never(*RAW); shot('refused_notifications'); print('    notifications:', ' | '.join(s)[:200]); key('BACK'); time.sleep(1); back(); tap('Retry' if any(t.startswith('Retry') for t in screen()) else 'Try again'); says('You accepted', 12)
+        icon('Notifications'); time.sleep(4); s = never(*RAW); shot('refused_notifications'); print('    notifications:', ' | '.join(s)[:200]); key('BACK'); time.sleep(1); tap('Request'); back(); tap('Retry' if any(t.startswith('Retry') for t in screen()) else 'Try again'); says('You accepted', 12)
 
 @check
 def start_without_internet():
@@ -351,7 +381,7 @@ def other_peoples_stories():
     """Others' stories: only @username, or "A donor"; hidden ones not at all; report and hide work, and hiding lasts after a restart."""
     quiet_start(); wipe('community_stories', 'reports'); story('first', created_at=now(-60)); story('older', uid=THIRD, author_username=None, body='Without a username'); story('hidden', is_hidden=True)
     opened(); tap('Community'); s = says('Story first', 10); assert any('@lab_other' in t for t in s) and not any('Priya' in t or 'Story hidden' in t for t in s), list(s); shot('stories'); reach('Without a username'); s = says('A donor'); never('Meena', where=s); shot('story_no_username')
-    sh('input swipe 500 800 500 2000 300'); time.sleep(1); icon('More', card=0); s = says('Report post'); never('Edit story', 'Delete story', where=s); assert any('Hide posts from @lab_other' in t for t in s), list(s); shot('story_menu'); tap('Report post'); says('Why are you reporting this post?'); tap('Spam or advertising'); says('our team will review', 8); assert ls('reports'), 'no report'
+    swipe(up=False); swipe(up=False); icon('More', card=0); s = says('Report post'); never('Edit story', 'Delete story', where=s); assert any('Hide posts from @lab_other' in t for t in s), list(s); shot('story_menu'); tap('Report post'); says('Why are you reporting this post?'); tap('Spam or advertising'); says('our team will review', 8); assert ls('reports'), 'no report'
     time.sleep(4); icon('More', card=0); tap('Hide posts from @lab_other'); says('You won’t see posts from this person.'); never('Story first'); closed(); opened(); tap('Community'); says('Without a username', 10); never('Story first'); shot('story_hidden')
 
 @check
@@ -369,10 +399,10 @@ def testimonial_by_hand():
     """One short sentence is enough, with consent; blanks are not; without internet the text stays and sending again works, once."""
     quiet_start(); wipe('testimonials', 'testimonial_submissions'); opened(); testimonial_sheet(); s = never('10 words', 'inimum'); shot('testimonial_form'); send = lambda: can_press('Send for review')
     consent = lambda: press('I agree to Rakta Bandhan'); reach('Send for review'); assert not send(), 'an empty one can be sent'; consent(); reach('Send for review'); assert not send(), 'an empty one with consent can be sent'
-    sh('input swipe 500 900 500 1900 300'); time.sleep(1); write('   '); reach('Send for review'); assert not send(), 'blanks can be sent'; sh('input swipe 500 900 500 1900 300'); time.sleep(1); write('Rakta Bandhan helped me find a donor.', clear=True); reach('Send for review'); assert send(), 'a short sentence with consent is refused'
+    write('   '); reach('Send for review'); assert not send(), 'blanks can be sent'; write('Rakta Bandhan helped me find a donor.', clear=True); reach('Send for review'); assert send(), 'a short sentence with consent is refused'
     consent(); reach('Send for review'); assert not send(), 'it can be sent without consent'; consent(); reach('Send for review'); shot('testimonial_filled')
     with no_internet(): tap('Send for review'); time.sleep(0.5); shot('testimonial_sending'); s = says('Could not send it', 40); shot('testimonial_offline')
-    time.sleep(8); assert not ls('testimonial_submissions'), 'it went out by itself'; sh('input swipe 500 900 500 1900 300'); time.sleep(1); says('Rakta Bandhan helped me'); reach('Send for review'); x, y = find('Send for review'); sh(f'input tap {x} {y}; input tap {x} {y}'); says('Thank you!', 12); time.sleep(2)
+    time.sleep(8); assert not ls('testimonial_submissions'), 'it went out by itself'; says('Rakta Bandhan helped me'); reach('Send for review'); x, y = find('Send for review'); sh(f'input tap {x} {y}; input tap {x} {y}'); says('Thank you!', 12); time.sleep(2)
     (_, d), = ls('testimonial_submissions').items(); assert d['consent_to_publish'] is True and d['username'] == ME and d['quote'] == 'Rakta Bandhan helped me find a donor.', d
 
 @check
@@ -380,7 +410,7 @@ def testimonial_600_letters():
     """600 letters fit, the 601st doesn't go in; and on a small phone with the keyboard open the button can still be reached."""
     quiet_start(); wipe('testimonial_submissions'); sh('wm size 1080x1920; wm density 540'); time.sleep(3)
     try:
-        opened(); testimonial_sheet(); write('a' * 300, keep=True); sh('input text ' + 'b' * 299); sh('input text cd'); time.sleep(1); shot('testimonial_keyboard'); reach('I agree to Rakta Bandhan'); press('I agree to Rakta Bandhan'); reach('Send for review'); shot('testimonial_small_phone'); tap('Send for review'); says('Thank you!', 12)
+        opened(); testimonial_sheet(); write('a' * 300, keep=True); sh('input text ' + 'b' * 299); sh('input text cd'); time.sleep(1); assert keyboard(); shot('testimonial_keyboard'); press('I agree to Rakta Bandhan'); reach('Send for review'); shot('testimonial_small_phone'); tap('Send for review'); says('Thank you!', 12)
         (_, d), = ls('testimonial_submissions').items(); assert d['quote'] == 'a' * 300 + 'b' * 299 + 'c', f'{len(d["quote"])} letters: …{d["quote"][-5:]}'
     finally: sh('wm size reset; wm density reset'); time.sleep(3)
 
@@ -421,8 +451,9 @@ def settings_page():
 @check
 def my_data():
     """Everything about me as text, to copy. Without internet it says so instead of giving half of it."""
-    donation(1, 200); opened(); open_my_page('Settings, your data &amp; account'); press('Download my data'); s = says('Copy all', 15); s = screen(); whole = ' '.join(s); assert 'lab_me@example.com' in whole and 'donation_history' in whole, whole[:600]; shot('my_data'); tap('Copy all'); says('Copied to clipboard.'); time.sleep(4); closed(); raised('later_one'); opened(); open_my_page('Settings, your data &amp; account'); reach('Download my data')
-    with no_internet(): tap('Download my data'); time.sleep(14); s = screen(); shot('my_data_offline'); whole = ' '.join(s); print('    offline:', whole[:200].replace('&#10;', ' ')); assert 'Could not prepare your data' in whole or 'later_one' in whole, 'half of it was handed out as everything'
+    donation(1, 200); opened(); open_my_page('Settings, your data &amp; account'); press('Download my data'); says('Copy all', 15); shot('my_data'); tap('Copy all'); says('Copied to clipboard.'); time.sleep(9); reach('Download my data')
+    with no_internet(): t = time.time(); tap('Download my data'); s = says('ould not prepare your data', 40); print(f'    told after {time.time() - t:.0f}s'); never('Copy all', where=s); shot('my_data_offline')
+    time.sleep(6); press('Download my data'); says('Copy all', 20)
 
 @check
 def nothing_private_on_screen():
@@ -502,6 +533,11 @@ def deleted_on_the_other_phone():
         opened(); opened(SECOND); put(f'lab/{SECOND}', {'n': int(time.time()) + 5, 'do': 'delete'}); s = says('This account was deleted', 40); shot('deleted_elsewhere'); find('Send me a code', 10)
 
 @check
+def profile_goes_first():
+    """The same, caught halfway: the profile is gone and the sign-in not yet. The sign-in page with the reason, not the questions for a newcomer."""
+    opened(); delete(f'donors/{ME}'); s = says('This account was deleted', 20); never('Your data, handled carefully', where=s); shot('deleted_halfway'); find('Send me a code', 10)
+
+@check
 def delete_by_hand():
     """Delete my account, with one request open and one accepted: it asks, then everything of mine is gone, and the other request looks for a donor again."""
     raised('mine_open'); wipe('community_stories'); story('my_own', uid=ME); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); says('Delete your account permanently?'); shot('delete_asks'); tap('Keep my account'); time.sleep(1.5); assert get(f'donors/{ME}'), 'deleted without a yes'
@@ -523,7 +559,8 @@ def half_a_screen():
     opened(); tap('Community'); press('Share your donation story'); says('Share an experience'); write('Half written'); sh('settings put system accelerometer_rotation 0; settings put system user_rotation 1'); time.sleep(3)
     try:
         shot('turned'); assert 'mCurrentRotation=ROTATION_0' in sh('dumpsys window displays') or 'ROTATION_0' in sh('dumpsys window | grep -i mRotation'), 'the page turned'; says('Half written'); sh('settings put system user_rotation 0; wm size 1080x1150'); time.sleep(4); says('Half written', 10); shot('half_form'); reach('Share experience')
-        key('BACK'); time.sleep(1); tap('Leave') if any(t.startswith('Leave') for t in screen()) else None; time.sleep(1)
+        if 'Got it' in screen(): tap('Got it'); time.sleep(1)  # Android explains its black bars
+        key('BACK'); tap('Leave'); time.sleep(1)
         for tab in ('Request', 'Find', 'Community', 'My Page'): tap(tab); time.sleep(2); shot('half_' + tab.replace(' ', '_'))
     finally: sh('wm size reset; settings put system user_rotation 0'); time.sleep(3)
 

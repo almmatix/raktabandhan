@@ -160,7 +160,8 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
   /// Distances are read from the middle of the map, so say when that isn't them.
   Future<void> _sayNotLocated() async {
     const text = 'Couldn’t get your location, so this shows the area you registered with. You can also search for a place.';
-    final refused = await Geolocator.checkPermission() == LocationPermission.deniedForever;
+    // Android says "denied" here also after a refusal for good.
+    final refused = const [LocationPermission.denied, LocationPermission.deniedForever].contains(await Geolocator.checkPermission());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(refused ? openSettingsSnackBar(text) : const SnackBar(duration: Duration(seconds: 5), content: Text(text)));
   }

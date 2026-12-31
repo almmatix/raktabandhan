@@ -331,7 +331,7 @@ def closed(saved=True):
     home()
     if saved: until(lambda: not pid() or 'aveState=true' in sh('dumpsys activity activities | grep -A60 "Hist.*MainActivity"'), 10, 'Android to save the page')
     if pid(): sh(f'kill -9 {pid()}')
-    until(lambda: not pid(), 6, 'the app to close')
+    until(lambda: not pid(), 6, 'the app to close'); time.sleep(1.5)  # Android clears up after it: a start before that is thrown away
 
 def cards():
     """How often the app is in the list of recent apps: a second one would open a second copy."""

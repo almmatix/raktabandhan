@@ -24,15 +24,16 @@ class AccountService {
   /// ID-proof image is reported as present/absent rather than inlined — it
   /// can be megabytes of base64.
   Future<String> exportMyData() async {
-    final donor = (await _db.collection('donors').doc(_uid).get()).data() ?? {};
+    const server = GetOptions(source: Source.server); // offline the phone's memory would give half of it as if it were all
+    final donor = (await _db.collection('donors').doc(_uid).get(server)).data() ?? {};
     if (donor.containsKey('id_proof_base64')) {
       donor['id_proof_base64'] = '[image on file — ask us for a copy]';
     }
-    final asRequester = await _db.collection('requests').where('requester_uid', isEqualTo: _uid).get();
-    final asDonor = await _db.collection('requests').where('matched_donor_id', isEqualTo: _uid).get();
-    final history = await _db.collection('donation_history').where('donor_id', isEqualTo: _uid).get();
-    final submissions = await _db.collection('support_submissions').where('reporter_uid', isEqualTo: _uid).get();
-    final replies = await _db.collection('support_replies').where('to_uid', isEqualTo: _uid).get();
+    final asRequester = await _db.collection('requests').where('requester_uid', isEqualTo: _uid).get(server);
+    final asDonor = await _db.collection('requests').where('matched_donor_id', isEqualTo: _uid).get(server);
+    final history = await _db.collection('donation_history').where('donor_id', isEqualTo: _uid).get(server);
+    final submissions = await _db.collection('support_submissions').where('reporter_uid', isEqualTo: _uid).get(server);
+    final replies = await _db.collection('support_replies').where('to_uid', isEqualTo: _uid).get(server);
 
     final export = {
       'exported_at': DateTime.now().toUtc().toIso8601String(),

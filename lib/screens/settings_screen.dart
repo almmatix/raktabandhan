@@ -70,7 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 const Text('Your data', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.ink)),
                 const SizedBox(height: 4),
-                const Text('Everything stored against your account, as JSON. Copy it to keep a record.', style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.4)),
+                const Text('Your profile, requests, donations and support messages, as JSON. Copy it to keep a record.', style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.4)),
                 const SizedBox(height: 12),
                 Expanded(
                   child: Container(
@@ -172,7 +172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               RbRow(
                 icon: RbGlyph.download,
                 title: 'Download my data',
-                subtitle: 'Everything stored against your account',
+                subtitle: 'Your profile, requests, donations and support messages',
                 onTap: _exporting ? null : _downloadData,
                 trailing: _exporting ? _smallSpinner() : null,
               ),

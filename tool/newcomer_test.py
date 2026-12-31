@@ -14,13 +14,13 @@ CHECKS.clear()
 ALL = ('POST_NOTIFICATIONS', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION')
 
 def start(): sh(f'am start -n {PKG}/.MainActivity')
-def killed(): home(); time.sleep(1); sh(f'am force-stop {PKG}'); start()
+def killed(): home(); time.sleep(1); sh(f'am force-stop {PKG}'); time.sleep(2); start()
 
 def fresh(allowed=()):
     """A phone that has never seen the app, with these permissions already given."""
     online(True); sh(f'am force-stop {PKG}; pm clear {PKG}; input keyevent 224; wm dismiss-keyguard')
     for p in allowed: sh(f'pm grant {PKG} android.permission.{p}')
-    start(); find('Send me a code', 40)
+    time.sleep(2); start(); find('Send me a code', 40)  # at once, and Android's own clean-up takes the new one with it
 
 def letter(mail):
     """What the server keeps about this address's code."""
@@ -39,11 +39,10 @@ def agree(): press('I am 18 or older'); press('I agree, continue')
 
 def button(label):
     """The button, not a headline with the same words."""
-    w, h = size()
     for _ in range(9):
-        n = next((n for n in nodes() if n['name'].startswith(label) and n['clickable'] == 'true' and n['y'] < h * .96), None)
+        n = next((n for n in nodes() if n['name'].startswith(label) and n['clickable'] == 'true' and n['y'] < size()[1] * .96), None)
         if n: return n
-        sh(f'input swipe {w // 2} {int(h * .7)} {w // 2} {int(h * .4)} 400'); time.sleep(0.8)
+        swipe()
     raise AssertionError(f'no button "{label}"')
 
 def fill(name, username, phone, group):
@@ -87,8 +86,8 @@ def code_limits():
 @check
 def pasted_code():
     """The whole code pasted: fills the six boxes and signs in."""
-    mail, code = 'paste@example.com', '135790'; fresh(); write(code, keep=True); sh('input keycombination 113 29'); sh('input keycombination 113 52'); time.sleep(0.5); ask_code(mail)
-    update(letter(mail), {'code_hash': hashlib.sha256(f'rakta-bandhan-login-v1|{mail}|{code}'.encode()).hexdigest()}); sh('input keycombination 113 50'); says('Your data, handled carefully', 30)
+    mail, code = 'paste@example.com', '135790'; fresh(); write(code); held(place(), 'Cut'); time.sleep(9); ask_code(mail)
+    update(letter(mail), {'code_hash': hashlib.sha256(f'rakta-bandhan-login-v1|{mail}|{code}'.encode()).hexdigest()}); shot('before_paste'); held(place(), 'Paste'); says('Your data, handled carefully', 30)
 
 @check
 def sign_in_offline():
@@ -116,10 +115,10 @@ def consent_first():
 @check
 def registration_mistakes():
     """Nothing filled in, an impossible number, a bad or taken username: each said at its place, and nothing is saved."""
-    mail = 'mistakes@example.com'; put('usernames/taken_name', {'uid': 'somebody', 'created_at': now()}); fresh(ALL); sign_in(mail); agree(); says('Complete registration', 20); touch(button('Complete registration')); time.sleep(1); shot('nothing_filled_bottom'); seen = set(screen()); sh('input swipe 500 700 500 1900 300'); time.sleep(1); seen |= set(screen()); shot('nothing_filled_top')
+    mail = 'mistakes@example.com'; put('usernames/taken_name', {'uid': 'somebody', 'created_at': now()}); fresh(ALL); sign_in(mail); agree(); says('Complete registration', 20); touch(button('Complete registration')); time.sleep(1); shot('nothing_filled_bottom'); seen = set(screen()); swipe(up=False); swipe(up=False); seen |= set(screen()); shot('nothing_filled_top')
     for word in ('Name is required', 'Mobile number is required', 'Please select a blood group'): assert any(word in t for t in seen), f'{word}: {seen}'
     for bad, why in (('ab', 'Use 3–20'), ('9lives', 'Use 3–20'), ('taken_name', 'Already taken')): write(bad, box=1, clear=True); says(why, 8)
-    shot('taken_username'); write('Kavitha Raman'); write('1234567890', box=2, clear=True); press('O+'); touch(button('Complete registration')); time.sleep(1); sh('input swipe 500 700 500 1900 300'); time.sleep(1); says('Enter a valid 10-digit Indian mobile number'); shot('impossible_number'); assert papers(uid_of(mail)) == [None, None]
+    shot('taken_username'); write('Kavitha Raman'); write('1234567890', box=2, clear=True); press('O+'); touch(button('Complete registration')); time.sleep(1); swipe(up=False); swipe(up=False); says('Enter a valid 10-digit Indian mobile number'); shot('impossible_number'); assert papers(uid_of(mail)) == [None, None]
 
 @check
 def refuses_everything():
@@ -127,10 +126,8 @@ def refuses_everything():
     def no(): x = until(lambda: next((p for t, p in screen().items() if t in ('Don’t allow', "Don't allow", 'Deny')), None), 12, 'the question of Android'); shot('android_asks'); sh(f'input tap {x[0]} {x[1]}'); time.sleep(1.5)
     mail = 'refuses@example.com'; fresh(); sign_in(mail); agree(); says('Allow location access', 20); shot('location_asks'); tap('Continue'); no(); time.sleep(1)
     if any(t.startswith('Not now') for t in screen()): tap('Not now')
-    write('Kavitha Raman'); write('kavitha_no', box=1); write('9123456780', box=2); press('Use current location'); time.sleep(2); s = screen()
-    if any(t.startswith('Allow location access') for t in s): tap('Continue'); no(); s = screen()
-    if any(t.startswith('Not now') for t in s): tap('Not now')
-    press('Use current location'); says('Location is off for Rakta Bandhan', 8); shot('location_refused'); time.sleep(4); write('Adyar', box=3, keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); press('A+'); touch(button('Complete registration')); says('Turn on alerts', 30); shot('turn_on_alerts')
+    write('Kavitha Raman'); write('kavitha_no', box=1); write('9123456780', box=2); told = 'Location is off for Rakta Bandhan'; press('Use current location'); tap('Continue'); no(); says(told); until(lambda: not any(told in x for x in screen()), 20, 'the message to go')
+    press('Use current location'); tap('Continue'); says(told); shot('location_refused'); time.sleep(4); write('Adyar', box=3, keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); press('A+'); touch(button('Complete registration')); says('Turn on alerts', 30); shot('turn_on_alerts')
     d, p = papers(uid_of(mail)); print('    stored:', d['location_label'], d['lat'], d['lng']); assert 'Adyar' in d['location_label'] and abs(d['lat'] - 13.0) < .05 and abs(d['lng'] - 80.25) < .05, d
     tap('Allow'); no(); shot('alerts_refused'); tap('Not now'); says('You’re registered'); shot('registered'); tap('Continue to Rakta Bandhan'); find('My Page', 20)
     for page_ in ('Find', 'Community', 'My Page', 'Request'): tap(page_); time.sleep(3); shot('refused_' + page_.replace(' ', '_'))
@@ -174,7 +171,7 @@ def store_permissions():
 
 def main(words):
     sys.stdout.reconfigure(encoding='utf-8'); adb('root'); subprocess.run([ADB, '-s', SERIAL, 'wait-for-device'], timeout=60)
-    sh('svc power stayon true; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global wifi_scan_always_enabled 1'); adb('emu', 'geo', 'fix', '80.27', '13.08')
+    sh('svc power stayon true; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global wifi_scan_always_enabled 1'); adb('emu', 'geo', 'fix', '80.2754', '13.0836')
     failed, _ = run(words, lambda: None); print(f'\n{len(failed)} failed: {", ".join(failed)}' if failed else '\nAll passed'); return 1 if failed else 0
 
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))
