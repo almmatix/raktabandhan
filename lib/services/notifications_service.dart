@@ -16,7 +16,6 @@ class AppNotification {
   final String time;
 
   /// The request this notification is about, so "View request" can open it.
-  /// Null for the mock fixtures, which have no real document behind them.
   final String? requestId;
 
   const AppNotification({

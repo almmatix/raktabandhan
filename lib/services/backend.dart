@@ -335,10 +335,15 @@ class Backend {
 
   FirebaseFunctions get _functions => FirebaseFunctions.instanceFor(region: kFunctionsRegion);
 
+  /// The code functions: a person is waiting. When the internet goes while an
+  /// older connection is still open, only this limit ends the wait (else 60 s).
+  HttpsCallable _codeFunction(String name) =>
+      _functions.httpsCallable(name, options: HttpsCallableOptions(timeout: const Duration(seconds: 30)));
+
   /// Sends a sign-in code to [email]. Returns how many seconds to wait
   /// before offering "Resend".
   Future<int> requestLoginCode(String email) async {
-    final result = await _functions.httpsCallable('requestLoginCode').call<Map<String, dynamic>>({
+    final result = await _codeFunction('requestLoginCode').call<Map<String, dynamic>>({
       'channel': 'email',
       'email': email.trim(),
     });
@@ -349,7 +354,7 @@ class Backend {
   /// Checks the code and signs in. Throws [FirebaseFunctionsException]
   /// with a human message on a wrong / expired code.
   Future<User> verifyLoginCode(String email, String code) async {
-    final result = await _functions.httpsCallable('verifyLoginCode').call<Map<String, dynamic>>({
+    final result = await _codeFunction('verifyLoginCode').call<Map<String, dynamic>>({
       'email': email.trim(),
       'code': code.trim(),
     });
@@ -404,13 +409,13 @@ class Backend {
   /// Sends a code on WhatsApp to the number on this profile. Returns the
   /// seconds to wait before "Resend", or null when it is already confirmed.
   Future<int?> requestPhoneCode() async {
-    final result = await _functions.httpsCallable('requestPhoneCode').call<Map<String, dynamic>>();
+    final result = await _codeFunction('requestPhoneCode').call<Map<String, dynamic>>();
     if (result.data['alreadyConfirmed'] == true) return null;
     return (result.data['resendAfterS'] as num?)?.toInt() ?? 30;
   }
 
   Future<void> verifyPhoneCode(String code) =>
-      _functions.httpsCallable('verifyPhoneCode').call<Map<String, dynamic>>({'code': code.trim()});
+      _codeFunction('verifyPhoneCode').call<Map<String, dynamic>>({'code': code.trim()});
 
   /// Human wording for sign-in errors. The sign-in functions already send
   /// a readable message; anything else gets a generic one. Never echoes a

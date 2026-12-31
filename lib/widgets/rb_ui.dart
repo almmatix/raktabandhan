@@ -399,9 +399,10 @@ class RbSwitch extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
 
-  /// Its spoken name. Not needed inside an [RbRow], which says its title.
-  final String? label;
-  const RbSwitch({super.key, required this.value, this.onChanged, this.label});
+  /// Its spoken name, also inside an [RbRow]: a screen reader stops at the
+  /// switch by itself.
+  final String label;
+  const RbSwitch({super.key, required this.label, required this.value, this.onChanged});
 
   @override
   Widget build(BuildContext context) => MergeSemantics(

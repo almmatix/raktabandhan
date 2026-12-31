@@ -84,7 +84,13 @@ def empty(n):
 
 def held(n, what):
     """A long press there, then [what] in the small menu: how a person cuts and pastes."""
-    sh(f'input swipe {n["x"]} {n["y"]} {n["x"]} {n["y"]} 900'); time.sleep(0.8); tap(what, 6); time.sleep(0.8)
+    for again in (False, True):
+        sh(f'input swipe {n["x"]} {n["y"]} {n["x"]} {n["y"]} 900'); time.sleep(0.8)
+        try: tap(what, 6); break
+        except AssertionError:  # the keyboard that came up moved the page and closed the menu: it is open now
+            if again: raise
+            print(f'    "{what}" came with the second long press'); n = place()
+    time.sleep(0.8)
 
 def write(text, box=0, clear=False, keep=False):
     """Types into the [box]th place to type; the keyboard goes away again unless [keep]."""
@@ -365,12 +371,20 @@ def back_online_by_itself():
     with no_internet(): ask('later', location_label='Later hospital'); time.sleep(5)
     t = time.time(); says('Later hospital', 60); print(f'    there {time.time() - t:.0f}s after the internet came back')
 
+def weak_send():
+    """Sent within ten seconds, or told that it wasn't: then once more, as a person would."""
+    for n in range(1, 6):
+        tap('Alert nearby donors'); r = until(lambda: mine() or [t for t in screen() if 'onnection' in t], 20, 'the request, or the reason'); time.sleep(3)
+        if mine(): return print(f'    sent at press {n}')
+        print('    ', r[0]); time.sleep(3)
+    raise AssertionError('five times "no connection"')
+
 @check
 def weak_signal():
     """A very weak signal: something moves or is said while it loads, and it does load."""
     quiet_start(); wipe('community_stories'); story('slow'); opened()
     for what, value in (('speed', 'gsm'), ('delay', '1500:3000')): adb('emu', 'network', what, value)
-    try: t = time.time(); tap('Community'); shot('weak_first'); s = screen(); never('No stories yet', where=s); says('Story slow', 60); print(f'    loaded after {time.time() - t:.0f}s'); tap('Request'); show('ask'); says('Who needs blood?'); tap('Alert nearby donors'); until(mine, 45, 'the request'); time.sleep(6); assert len(mine()) == 1; shot('weak_sent')
+    try: t = time.time(); tap('Community'); shot('weak_first'); s = screen(); never('No stories yet', where=s); says('Story slow', 60); print(f'    loaded after {time.time() - t:.0f}s'); tap('Request'); show('ask'); says('Who needs blood?'); weak_send(); time.sleep(6); assert len(mine()) == 1, mine(); shot('weak_sent')
     finally:
         for what, value in (('speed', 'full'), ('delay', 'none')): adb('emu', 'network', what, value)
 
@@ -414,11 +428,11 @@ def testimonial_600_letters():
         for part in ['a' * 50] * 6 + ['b' * 50] * 5 + ['b' * 49, 'cd']: sh('input text ' + part)
         time.sleep(1); shot('testimonial_keyboard'); w, h = size()
         def up(label):
-            """With the keyboard open: a finger beside the text box, for inside it only the text would move."""
-            for _ in range(8):
-                s = screen(); hit = seen(s, label)
+            """With the keyboard open: a finger on the sheet's edge, beside the text box, for inside it only the text would move."""
+            for _ in range(10):
+                hit = seen(screen(), label)
                 if hit and hit[1] < h * .6: return hit
-                c = seen(s, 'characters remaining'); y = c[1] if c and h * .42 < c[1] < h * .62 else int(h * .6); sh(f'input swipe {w // 2} {y} {w // 2} {y - int(h * .15)} 700'); time.sleep(1)
+                sh(f'input swipe {int(w * .96)} {int(h * .6)} {int(w * .96)} {int(h * .45)} 700'); time.sleep(1)
             raise AssertionError(f'"{label}" can\'t be reached with the keyboard open')
         x, y = up('I agree to Rakta Bandhan'); sh(f'input tap {x} {y}'); x, y = up('Send for review'); assert keyboard(), 'the keyboard is gone'; shot('testimonial_small_phone'); sh(f'input tap {x} {y}'); says('Thank you!', 12)
         (_, d), = ls('testimonial_submissions').items(); assert d['quote'] == 'a' * 300 + 'b' * 299 + 'c', f'{len(d["quote"])} letters: …{d["quote"][-5:]}'
@@ -471,10 +485,10 @@ def nothing_private_on_screen():
     seen = {}
     def read(where): time.sleep(1.5); s = screen(); shot('private_' + where.replace(' ', '_')); seen[where] = ' | '.join(s)
     clear_chat(); free(THIRD); ask('near', requester=OTHER); match(); wipe('community_stories'); story('good'); opened(); read('requests'); show('detail', 'near'); read('detail'); show('match'); read('match'); show('chat'); read('chat'); key('BACK'); time.sleep(1); icon('Messages'); read('messages'); key('BACK'); time.sleep(1); icon('Notifications'); read('notifications'); key('BACK'); time.sleep(1)
-    tap('Find'); time.sleep(5); read('find'); tap('O+&#10;Meena', 25); read('donor'); tap('Community'); read('community'); tap('My Page'); read('my page'); press('Personal information'); read('personal information')
+    tap('Find'); time.sleep(5); read('find'); tap('O+&#10;Meena', 25); read('donor'); tap('View profile'); says('Donor profile'); read('donor profile'); key('BACK'); time.sleep(1); tap('Community'); read('community'); tap('My Page'); read('my page'); press('Personal information'); read('personal information')
     for where, text in seen.items():
         assert '98765' not in text.replace(' ', ''), f'a phone number on {where}: {text[:300]}'; assert not re.search(r'\b(13|80)\.\d{3,}', text), f'coordinates on {where}: {text[:300]}'
-    assert 'Iyer' not in seen['find'] + seen['donor'] and '@lab_third' in seen['donor'], seen['donor'][:300]; print('    a donor as others see them:', seen['donor'][:300].replace('&#10;', ' ')); assert '210' in seen['personal information'], seen['personal information'][:300]
+    assert 'Iyer' not in seen['find'] + seen['donor'] + seen['donor profile'] and 'Meena' in seen['donor profile'], seen['donor profile'][:300]; print('    a donor as others see them:', seen['donor profile'][:300].replace('&#10;', ' ')); assert '210' in seen['personal information'], seen['personal information'][:300]
 
 @check
 def edit_details():
@@ -504,9 +518,12 @@ def id_photo():
     from PIL import Image
     os.makedirs(SHOTS, exist_ok=True); path = f'{SHOTS}/id_card.png'; Image.new('RGB', (800, 500), (200, 220, 240)).save(path); adb('push', path, '/sdcard/Pictures/id_card.png'); sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/id_card.png; content call --uri content://media --method scan_volume --arg external_primary'); time.sleep(3)
     before = get(f'donors/{ME}'); opened(); open_my_page('Personal information'); press('Upload'); shot('id_choice'); tap('Take a photo'); until(lambda: PKG not in top(), 12, 'the camera'); time.sleep(2); shot('id_camera'); print('    camera:', top())
-    for _ in range(3):
-        if PKG in top() and 'Personal information' in ' '.join(screen()): break
-        key('BACK'); time.sleep(1.5)
+    for _ in range(6):
+        s = screen()
+        if PKG in top() and 'Personal information' in ' '.join(s): break
+        if 'Deny' in s: tap('Deny')  # the camera's own question about the place, on Android 10
+        else: key('BACK')
+        time.sleep(1.5)
     says('Personal information'); s = screen()
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
     tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); pic = next((n for n in nodes() if n['name'].startswith(('Photo taken', 'Photo'))  and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in nodes() if n['clickable'] == 'true' and n['y'] > h * .4 and n['x'] < w * .4 and not n['name']), None)

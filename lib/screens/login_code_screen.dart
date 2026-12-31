@@ -138,6 +138,7 @@ class _CodeEntryScreenState extends State<CodeEntryScreen> {
       final wait = await widget.onResend();
       if (!mounted) return;
       _code.clear();
+      _focus.requestFocus();
       _startCountdown(wait);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A new code is on its way. The old one no longer works.')));
     } catch (e) {
@@ -264,9 +265,10 @@ class CodeBoxes extends StatelessWidget {
       child: Stack(
         children: [
           // The real input: invisible, but it owns focus, the keyboard,
-          // paste and autofill.
+          // paste and autofill. Not 0: what isn't drawn at all has no place,
+          // and the "Paste" menu of a long press then stays hidden.
           Opacity(
-            opacity: 0,
+            opacity: 0.01,
             // Keep the real input in the semantics tree (screen readers).
             alwaysIncludeSemantics: true,
             child: SizedBox(

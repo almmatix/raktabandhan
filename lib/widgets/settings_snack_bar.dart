@@ -7,5 +7,6 @@ import 'package:geolocator/geolocator.dart';
 SnackBar openSettingsSnackBar(String message) => SnackBar(
       content: Text(message),
       duration: const Duration(seconds: 8),
+      persist: false, // with a button it would otherwise stay, over the bottom of the page
       action: SnackBarAction(label: 'Open settings', onPressed: () => Geolocator.openAppSettings()),
     );

@@ -15,7 +15,8 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # el
 
 firebase emulators:start --project rakta-bandhan-india --only auth,firestore,functions > "$out/server.log" 2>&1 &
 yes 2>/dev/null | sdkmanager --licenses > /dev/null 2>&1
-sdkmanager "$image" emulator platform-tools > "$out/sdk.log" 2>&1 || { tail -5 "$out/sdk.log"; exit 1; }
+phone() { sdkmanager "$image" emulator platform-tools > "$out/sdk.log" 2>&1; }
+phone || { sleep 20; phone; } || { tail -5 "$out/sdk.log"; exit 1; }  # a broken download gets a second try
 curl -fsS -m 300 -o /tmp/emulator.zip https://dl.google.com/android/repository/emulator-linux_x64-14214601.zip && mv "$sdk/emulator" /tmp/newest_emulator && unzip -q /tmp/emulator.zip -d "$sdk" || { echo "NO EMULATOR"; exit 1; }
 cp /tmp/newest_emulator/package.xml "$sdk/emulator/"
 Xvfb :99 -screen 0 1280x2400x24 +extension GLX > "$out/xvfb.log" 2>&1 & export DISPLAY=:99

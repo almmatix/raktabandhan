@@ -33,7 +33,7 @@ void main() {
                         icon: RbGlyph.bell,
                         title: 'A very long settings row title that would overflow a naive Row layout',
                         subtitle: 'And an equally long subtitle explaining exactly what this setting does on the phone',
-                        trailing: RbSwitch(value: true, onChanged: (_) {}),
+                        trailing: RbSwitch(label: 'A switch', value: true, onChanged: (_) {}),
                       ),
                       RbRow(icon: RbGlyph.trash, destructive: true, title: 'Delete my account', onTap: () {}),
                     ],
