@@ -48,11 +48,14 @@ void main() {
 
     await register();
     expect(find.text('Name is required').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Use 3–20'), findsOneWidget, reason: 'the username is missing');
     await tester.enterText(find.byType(TextField).at(0), 'Kavitha Raman');
     await tester.enterText(find.byType(TextField).at(1), 'ab');
     await tester.enterText(find.byType(TextField).at(2), '1234567890');
+    await tester.pumpAndSettle(); // the page still moves to what was typed
+    expect(find.textContaining('Use 3–20'), findsOneWidget, reason: 'said once, by the field');
     await register();
-    expect(find.textContaining('Use 3–20').hitTestable(), findsWidgets);
+    expect(find.textContaining('Use 3–20').hitTestable(), findsOneWidget);
   });
 
   testWidgets('back arrow on the consent page falls back to Login instead of leaving a black screen', (tester) async {

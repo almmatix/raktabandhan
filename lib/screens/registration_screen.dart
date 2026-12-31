@@ -68,6 +68,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   void initState() {
     super.initState();
     _whatsappController.text = widget.phoneNumber;
+    _usernameController.addListener(() {
+      if (_usernameError != null) setState(() => _usernameError = null);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) => _locate(silent: true));
   }
 
@@ -343,7 +346,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
               // Mobile number field
               UsernameField(key: _usernameBox, controller: _usernameController),
-              if (_usernameError != null) Text(_usernameError!, style: const TextStyle(color: AppColors.primary)),
+              // Once something is typed the field itself says what is wrong.
+              if (_usernameError != null && _usernameController.text.trim().isEmpty) Text(_usernameError!, style: const TextStyle(color: AppColors.primary)),
               Wrap(spacing: 8, children: [for (final suggestion in suggestUsernames(_nameController.text))
                 ActionChip(label: Text('@$suggestion'), onPressed: () => _usernameController.text = suggestion),
               ]),

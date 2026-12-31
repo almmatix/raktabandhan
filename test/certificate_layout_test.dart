@@ -49,6 +49,7 @@ void main() {
     expect(tester.widget<Text>(find.text(name)).maxLines, isNull);
     final frame = tester.getRect(find.byType(DonationCertificateCard)).deflate(28);
     for (final text in find.byType(RichText).evaluate()) {
+      if ((text.widget as RichText).text.toPlainText().isEmpty) continue; // the droplet without a letter
       final box = tester.getRect(find.byWidget(text.widget));
       expect(frame.contains(box.topLeft) && frame.contains(box.bottomRight), isTrue, reason: '${(text.widget as RichText).text.toPlainText()}: $box, the frame: $frame');
     }
