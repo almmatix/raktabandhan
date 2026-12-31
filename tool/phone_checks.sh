@@ -62,7 +62,8 @@ while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt 14 ] && [ $SECONDS -lt 4
   timeout -k 10 $((5400 - SECONDS)) python3 "tool/$script.py" $todo 2>&1 | grep --line-buffered -v "Broken pipe" | tee "$out/round.txt" | tee -a "$out/results.txt"
   counts='ANR in com.raktabandhan.app|Process: com.raktabandhan.app'; [ "$(to 15 shell echo alive 2>/dev/null | tr -d '\r')" = alive ] && ! grep -q "^FROZE" "$out/round.txt" || { counts='Process: com.raktabandhan.app'; frozen=$((frozen + 1)); echo "THE SIMULATED PHONE FROZE"; why_frozen; }
   kill $log 2>/dev/null
-  broke+=$(grep -ahE "$counts" "$out/logcat_$round.txt" | sort | uniq -c)  # on a frozen phone every app stops answering, ours too: only a crash counts then
+  # On a frozen phone every app stops answering, ours too: only a crash counts then, and not one because Android itself died.
+  broke+=$(awk -v w="$counts" 'held { if ($0 !~ /DeadSystemException/) print held; held = "" } $0 ~ w { held = $0 } END { if (held) print held }' "$out/logcat_$round.txt" | sort | uniq -c)
 done
 missing=$(for c in "$@"; do passed "$c" || echo -n "$c "; done); again=$(for c in "$@"; do [ "$(fails "$c")" = 0 ] || echo -n "$c "; done)
 { echo "### Android API $api, $script: $(($# - $(wc -w <<< "$missing"))) of $# passed"; [ -z "$again" ] || echo "- Failed at least once: $again"; [ -z "$missing" ] || echo "- **Not passed: $missing**"

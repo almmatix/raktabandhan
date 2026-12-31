@@ -301,7 +301,7 @@ def donor_sees_completion():
 def donor_confirms_second():
     """The requester has confirmed; the donor's press completes it, so their own app writes the record: with their own blood group, on the certificate too."""
     quiet_start(); update(f'donors/{ME}', {'active_request_id': REQ}); match(); opened(); race((OTHER, 'received', REQ)); until(lambda: get(f'requests/{REQ}').get('requester_confirmed_at'), 8, "the requester's confirmation")
-    show('match'); press('I’ve donated'); tap('Yes, I donated'); until(lambda: get(f'requests/{REQ}')['status'] == 'fulfilled', 10, 'completion'); g = until(lambda: get(f'donation_history/{REQ}'), 10, 'the record')['blood_group']; shot('donor_completes'); assert g == 'O+', f'the record says {g}'
+    show('match'); press('Confirm my donation'); tap('Yes, I donated'); until(lambda: get(f'requests/{REQ}')['status'] == 'fulfilled', 10, 'completion'); g = until(lambda: get(f'donation_history/{REQ}'), 10, 'the record')['blood_group']; shot('donor_completes'); assert g == 'O+', f'the record says {g}'
     closed(); opened(); open_my_page('Donation history &amp; certificates'); tap('View certificate, donation at'); s = says('O+ blood', 10); never('A+ blood', where=s); shot('certificate_own_group')
 
 @check
@@ -380,6 +380,7 @@ def refused_requests():
     """The same for requests, messages and notifications."""
     RAW = ('permission-denied', 'PERMISSION', 'cloud_firestore', 'Exception'); closed(False) if pid() else None; sh(f'pm clear {PKG}')
     for p in ('POST_NOTIFICATIONS', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'): sh(f'pm grant {PKG} android.permission.{p}')
+    for k in ls('requests'): k == REQ or delete(f'requests/{k}')  # with one of their own the app opens on that
     with refuses('requests') as back:
         opened(); s = says('Couldn’t load requests', 12); never(*RAW, where=s); shot('refused_requests'); icon('Messages'); s = says('Couldn’t load your messages', 12); never(*RAW, where=s); shot('refused_messages'); key('BACK'); time.sleep(1)
         icon('Notifications'); time.sleep(4); s = never(*RAW); shot('refused_notifications'); print('    notifications:', ' | '.join(s)[:200]); key('BACK'); time.sleep(1); tap('Request'); back(); tap('Retry' if any(t.startswith('Retry') for t in screen()) else 'Try again'); says('You accepted', 12)

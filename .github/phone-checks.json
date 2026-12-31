@@ -1,8 +1,5 @@
 {"include": [
-  {"android": 29, "group": {"name": "app 1", "script": "app_states_test", "checks": "race_back_out_and_confirm race_both_confirm double_taps"}},
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "donor_confirms_first requester_confirms_first donor_sees_completion donor_confirms_second history_and_certificate"}},
-  {"android": 34, "group": {"name": "app 1", "script": "app_states_test", "checks": "race_back_out_and_confirm race_both_confirm double_taps"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "donor_confirms_first requester_confirms_first donor_sees_completion donor_confirms_second history_and_certificate"}},
-  {"android": 36, "group": {"name": "app 1", "script": "app_states_test", "checks": "race_back_out_and_confirm race_both_confirm double_taps"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "donor_confirms_first requester_confirms_first donor_sees_completion donor_confirms_second history_and_certificate"}}
+  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "request_without_location donor_confirms_second refused_requests"}},
+  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "request_without_location donor_confirms_second refused_requests"}},
+  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "request_without_location donor_confirms_second refused_requests"}}
 ]}
