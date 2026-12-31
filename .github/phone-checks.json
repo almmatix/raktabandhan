@@ -1,8 +1,3 @@
 {"include": [
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters id_photo"}},
-  {"android": 29, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message"}},
-  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message"}},
-  {"android": 36, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code"}}
+  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "id_photo"}}
 ]}

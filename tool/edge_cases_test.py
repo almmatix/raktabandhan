@@ -552,6 +552,7 @@ def id_photo():
     says('Personal information'); s = screen()
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
     for again in range(3):
+        sh('am force-stop com.android.documentsui; am force-stop com.google.android.documentsui')  # the file picker of Android 10 keeps an old "no pictures here" in memory
         tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); all_ = nodes()
         pic = next((n for n in all_ if n['name'].startswith('Photo') and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in all_ if n['clickable'] == 'true' and n['y'] > h * .3 and n['x'] < w * .4 and not n['name']), None)
         if pic or again == 2: break
