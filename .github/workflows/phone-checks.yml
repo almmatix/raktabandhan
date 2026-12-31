@@ -147,7 +147,7 @@ jobs:
           printf 'SMTP_URL=emulator-no-mail\nREVIEW_CODE=246810\n' > functions/.secret.local
           again() { "$@" || { sleep 20; "$@"; }; }  # a download that fails gets a second try
           # Four that don't need each other, at the same time.
-          (again sudo apt-get update -q && again sudo apt-get install -qy libpulse0 libgl1 xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libgles2 mesa-vulkan-drivers) & a=$!
+          (again sudo apt-get update -q && again sudo apt-get install -qy libpulse0 libgl1 xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libgles2 mesa-vulkan-drivers tesseract-ocr) & a=$!
           again pip install --break-system-packages pillow & b=$!
           again npm install --global firebase-tools@15 & c=$!
           (cd functions && again npm ci && npm run build) & d=$!

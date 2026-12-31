@@ -86,7 +86,7 @@ def code_limits():
 @check
 def pasted_code():
     """The whole code pasted: fills the six boxes and signs in."""
-    mail, code = 'paste@example.com', '135790'; fresh(); write(code); held(place(), 'Select all'); tap('Cut'); time.sleep(9); ask_code(mail)
+    mail, code = 'paste@example.com', '135790'; fresh(); write(code); held(place(), 'Select all'); pick('Cut'); time.sleep(9); ask_code(mail)
     update(letter(mail), {'code_hash': hashlib.sha256(f'rakta-bandhan-login-v1|{mail}|{code}'.encode()).hexdigest()}); shot('before_paste'); held(place(), 'Paste'); says('Your data, handled carefully', 30)
 
 @check
@@ -128,8 +128,9 @@ def refuses_everything():
     if any(t.startswith('Not now') for t in screen()): tap('Not now')
     write('Kavitha Raman'); write('kavitha_no', box=1); write('9123456780', box=2); told = 'Location is off for Rakta Bandhan'; press('Use current location'); tap('Continue'); no(); says(told); until(lambda: not any(told in x for x in screen()), 20, 'the message to go')
     press('Use current location'); time.sleep(1.5)
-    if 'Continue' in screen(): tap('Continue')  # Android asks a second time, or not at all
-    says(told); shot('location_refused'); time.sleep(4); write('Adyar', box=3, keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); press('A+'); touch(button('Complete registration')); says('Turn on alerts', 30); shot('turn_on_alerts')
+    if 'Continue' in screen(): tap('Continue'); time.sleep(1.5)  # Android asks a second time, or not at all
+    if any(t.startswith('Deny') for t in screen()): no()  # Android 10 does
+    says(told); shot('location_refused'); time.sleep(4); keyboard_off(); write('Adyar', box=3, keep=True); x, y = until(lambda: next((p for t, p in screen().items() if 'Adyar' in t and t != 'Adyar'), None), 20, 'the found places'); sh(f'input tap {x} {y}'); time.sleep(1); keyboard_off(); press('A+'); touch(button('Complete registration')); says('Turn on alerts', 30); shot('turn_on_alerts')
     d, p = papers(uid_of(mail)); print('    stored:', d['location_label'], d['lat'], d['lng']); assert 'Adyar' in d['location_label'] and abs(d['lat'] - 13.0) < .05 and abs(d['lng'] - 80.25) < .05, d
     tap('Allow'); no(); shot('alerts_refused'); tap('Not now'); says('You’re registered'); shot('registered'); tap('Continue to Rakta Bandhan'); find('My Page', 20)
     for page_ in ('Find', 'Community', 'My Page', 'Request'): tap(page_); time.sleep(3); shot('refused_' + page_.replace(' ', '_'))

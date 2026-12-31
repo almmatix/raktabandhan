@@ -82,11 +82,17 @@ def empty(n):
     """Takes out what stands there, from the end and from the front."""
     long = len(n.get('text', '')) + 3; sh('input keyevent 123 ' + '67 ' * long); sh('input keyevent ' + '112 ' * long)
 
+def pick(what):
+    """Presses [what] in the small menu of a text box: by the picture, or else by Android's list."""
+    name = 'menu_' + what.replace(' ', '_'); shot(name); at = in_picture(what, name)
+    if at: sh(f'input tap {at[0]} {at[1]}')
+    else: tap(what, 6)
+
 def held(n, what):
     """A long press there, then [what] in the small menu: how a person cuts and pastes."""
     for again in (False, True):
         sh(f'input swipe {n["x"]} {n["y"]} {n["x"]} {n["y"]} 900'); time.sleep(0.8)
-        try: tap(what, 6); break
+        try: pick(what); break
         except AssertionError:  # the keyboard that came up moved the page and closed the menu: it is open now
             if again: raise
             print(f'    "{what}" came with the second long press'); n = place()
@@ -431,8 +437,8 @@ def testimonial_600_letters():
             """With the keyboard open: a finger on the sheet's edge, beside the text box, for inside it only the text would move."""
             for _ in range(10):
                 hit = seen(screen(), label)
-                if hit and hit[1] < h * .6: return hit
-                sh(f'input swipe {int(w * .96)} {int(h * .6)} {int(w * .96)} {int(h * .45)} 700'); time.sleep(1)
+                if hit and hit[1] < h * .48: return hit  # the keyboard covers the lower half
+                sh(f'input swipe {int(w * .96)} {int(h * .46)} {int(w * .96)} {int(h * .3)} 700'); time.sleep(1)
             raise AssertionError(f'"{label}" can\'t be reached with the keyboard open')
         x, y = up('I agree to Rakta Bandhan'); sh(f'input tap {x} {y}'); x, y = up('Send for review'); assert keyboard(), 'the keyboard is gone'; shot('testimonial_small_phone'); sh(f'input tap {x} {y}'); says('Thank you!', 12)
         (_, d), = ls('testimonial_submissions').items(); assert d['quote'] == 'a' * 300 + 'b' * 299 + 'c', f'{len(d["quote"])} letters: …{d["quote"][-5:]}'
@@ -469,7 +475,7 @@ def settings_page():
     opened(); open_my_page('Settings, your data &amp; account'); says('Settings &amp; privacy'); shot('settings'); switch('Ring me for urgent requests'); says('Turn on alerts'); shot('urgent_sheet'); tap('Turn on alerts'); until(lambda: get(f'donors/{ME}').get('urgent_alerts') is True, 8, 'the switch to be saved'); time.sleep(4)
     switch('Ring me for urgent requests'); until(lambda: get(f'donors/{ME}').get('urgent_alerts') is False, 8, 'the switch to be off again'); press('Request alerts'); shot('request_alerts'); tap('Urgent and critical only'); until(lambda: get(f'donors/{ME}').get('request_alerts') == 'urgent', 8, 'the choice to be saved'); time.sleep(1)
     press('Phone notifications'); until(lambda: 'settings' in top().lower(), 10, 'the phone’s settings'); shot('phone_settings'); key('BACK'); time.sleep(2); a = reach('What others can see'); shot('others_can'); reach('Chats and calls'); s = screen(); reach('What others cannot see'); reach('Your ID proof'); s = screen(); shot('others_cannot')
-    assert all(any(t.startswith(w) for t in s) for w in ('Your phone number', 'Your exact location', 'Your profile photo', 'Your ID proof')), list(s)
+    hidden = ' '.join(s).split('What others cannot see')[-1]; assert all(w in hidden for w in ('Your phone number', 'Your exact location', 'Your profile photo', 'Your ID proof')), list(s)
     for row, word in (('Privacy policy', '@username'), ('Terms of use', None), ('Community guidelines', None)): press(row); time.sleep(2); s = screen(); shot('legal_' + row.split()[0]); assert len(' '.join(s)) > 400, list(s); print(f'    {row}: {len(" ".join(s))} letters on the first page'); key('BACK'); time.sleep(1)
 
 @check
@@ -488,7 +494,7 @@ def nothing_private_on_screen():
     tap('Find'); time.sleep(5); read('find'); tap('O+&#10;Meena', 25); read('donor'); tap('View profile'); says('Donor profile'); read('donor profile'); key('BACK'); time.sleep(1); tap('Community'); read('community'); tap('My Page'); read('my page'); press('Personal information'); read('personal information')
     for where, text in seen.items():
         assert '98765' not in text.replace(' ', ''), f'a phone number on {where}: {text[:300]}'; assert not re.search(r'\b(13|80)\.\d{3,}', text), f'coordinates on {where}: {text[:300]}'
-    assert 'Iyer' not in seen['find'] + seen['donor'] + seen['donor profile'] and 'Meena' in seen['donor profile'], seen['donor profile'][:300]; print('    a donor as others see them:', seen['donor profile'][:300].replace('&#10;', ' ')); assert '210' in seen['personal information'], seen['personal information'][:300]
+    assert 'Iyer' not in seen['find'] + seen['donor'] + seen['donor profile'] and 'Meena' in seen['donor profile'], seen['donor profile'][:300]; assert '0.0' not in seen['donor profile'], seen['donor profile'][:300]; print('    a donor as others see them:', seen['donor profile'][:300].replace('&#10;', ' ')); assert '210' in seen['personal information'], seen['personal information'][:300]
 
 @check
 def edit_details():
@@ -516,7 +522,11 @@ def username_rules():
 def id_photo():
     """No photo server here: choosing a picture ends in a clear message and the profile stays as it was. The camera can be left again."""
     from PIL import Image
-    os.makedirs(SHOTS, exist_ok=True); path = f'{SHOTS}/id_card.png'; Image.new('RGB', (800, 500), (200, 220, 240)).save(path); adb('push', path, '/sdcard/Pictures/id_card.png'); sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/id_card.png; content call --uri content://media --method scan_volume --arg external_primary'); time.sleep(3)
+    os.makedirs(SHOTS, exist_ok=True); path = f'{SHOTS}/id_card.png'; Image.new('RGB', (800, 500), (200, 220, 240)).save(path); adb('push', path, '/sdcard/Pictures/id_card.png'); 
+    for _ in range(8):  # until the gallery knows it: a phone that has just started takes a while
+        sh('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///storage/emulated/0/Pictures/id_card.png; content call --uri content://media --method scan_volume --arg external_primary'); time.sleep(3)
+        if 'id_card' in sh('content query --uri content://media/external/images/media --projection _display_name'): break
+    else: print('    the picture is not in the gallery')
     before = get(f'donors/{ME}'); opened(); open_my_page('Personal information'); press('Upload'); shot('id_choice'); tap('Take a photo'); until(lambda: PKG not in top(), 12, 'the camera'); time.sleep(2); shot('id_camera'); print('    camera:', top())
     for _ in range(6):
         s = screen()
@@ -524,12 +534,17 @@ def id_photo():
         if 'Deny' in s: tap('Deny')  # the camera's own question about the place, on Android 10
         else: key('BACK')
         time.sleep(1.5)
+    if PKG not in top(): opened(); open_my_page('Personal information')  # the camera of the simulated Android 10 crashes and takes the page under it along
     says('Personal information'); s = screen()
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
     tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); pic = next((n for n in nodes() if n['name'].startswith(('Photo taken', 'Photo'))  and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in nodes() if n['clickable'] == 'true' and n['y'] > h * .4 and n['x'] < w * .4 and not n['name']), None)
-    assert pic, [n['name'] for n in nodes()]; touch(pic); time.sleep(2)
+    assert pic, [n['name'] for n in nodes()]; touch(pic); time.sleep(1)
     if PKG not in top(): (tap('Add') if any(t.startswith('Add') for t in screen()) else tap('Done'))
-    says('Could not upload ID proof', 40); shot('id_refused'); after = get(f'donors/{ME}'); assert after['name'] == before['name'] and not after.get('has_id_proof') and get(f'donors_public/{ME}'), after
+    for _ in range(12):  # the message stays 4 seconds: pictures first, they are quicker than Android's list
+        shot('id_refused')
+        if in_picture('Could not upload ID proof', 'id_refused'): break
+    else: says('Could not upload ID proof', 40)
+    after = get(f'donors/{ME}'); assert after['name'] == before['name'] and not after.get('has_id_proof') and get(f'donors_public/{ME}'), after
 
 @check
 def location_switched_off():

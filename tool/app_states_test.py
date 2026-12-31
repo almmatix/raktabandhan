@@ -38,11 +38,22 @@ def race(*taps, lead=0):
     for t in ts: t.join()
     return [state(who).get('result') for who, *_ in taps]
 
+def in_picture(label, name):
+    """Where [label] stands in the picture [name], read by Tesseract (only on GitHub's machines), or None.
+    Reading Android's own list turns the app's screen-reader mode on and off, and the page is built anew: what appeared a moment ago is then often missing from the list."""
+    if not shutil.which('tesseract'): return None
+    plain = lambda w: w.replace('’', "'").strip('.,:;!?“”"|')
+    rows = [r.split('\t') for r in subprocess.run(['tesseract', f'{SHOTS}/{name}.png', 'stdout', '--psm', '11', 'tsv'], capture_output=True, timeout=60).stdout.decode('utf-8', 'replace').splitlines()[1:]]
+    words = [(plain(r[11]), int(r[6]) + int(r[8]) // 2, int(r[7]) + int(r[9]) // 2) for r in rows if len(r) > 11 and plain(r[11])]; want = [plain(w) for w in label.split()]
+    return next(((words[i + len(want) // 2][1], words[i][2]) for i in range(len(words) - len(want) + 1) if [w[0] for w in words[i:i + len(want)]] == want), None)
+
 def says(text, wait=8):
     end = time.time() + wait
     while True:
         s = screen()
         if any(text in t for t in s): return s
+        shot('read')
+        if at := in_picture(text, 'read'): print(f'    "{text}" read from the picture'); return {**s, text: at}
         assert time.time() < end, f'the screen should say "{text}", it says: ' + ' | '.join(s).replace('&#10;', ' ')[:400]
 
 def show(what, rid=REQ): tell(ME, f'show {what} {rid}'); time.sleep(1)

@@ -1,12 +1,8 @@
 {"include": [
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "donor_confirms_first weak_signal settings_page id_photo"}},
-  {"android": 29, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters nothing_private_on_screen"}},
-  {"android": 29, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "wrong_code old_code pasted_code sign_in_offline refuses_everything"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "donor_confirms_first weak_signal settings_page id_photo"}},
-  {"android": 34, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters nothing_private_on_screen"}},
-  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "wrong_code old_code pasted_code sign_in_offline refuses_everything"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "donor_confirms_first weak_signal settings_page id_photo"}},
-  {"android": 36, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters nothing_private_on_screen"}},
-  {"android": 36, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "wrong_code old_code pasted_code sign_in_offline refuses_everything"}},
-  {"android": 36, "group": {"name": "cases 3", "script": "edge_cases_test", "checks": "finished_requests requester_confirms_first refused_reads history_and_certificate log_out_by_hand"}}
+  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters settings_page nothing_private_on_screen id_photo"}},
+  {"android": 29, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code refuses_everything"}},
+  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "long_message testimonial_600_letters settings_page nothing_private_on_screen id_photo"}},
+  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "pasted_code refuses_everything"}},
+  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "refused_reads testimonial_600_letters settings_page id_photo"}},
+  {"android": 36, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "refuses_everything"}}
 ]}

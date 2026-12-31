@@ -436,7 +436,8 @@ class _RequestsScreenState extends State<RequestsScreen> {
                     if (statusLabel != null) ...[
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(statusLabel, maxLines: 2, overflow: TextOverflow.ellipsis,
+                        // Whole: it can be the reason why the request was not sent.
+                        child: Text(statusLabel,
                             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.ink2, height: 1.3)),
                       ),
                     ],

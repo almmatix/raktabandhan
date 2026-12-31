@@ -167,7 +167,7 @@ class _DonorDetailsScreenState extends State<DonorDetailsScreen> {
                     ),
                     const SizedBox(width: 10),
                     _statTile(
-                      Text(km == null ? '—' : (km < 10 ? km.toStringAsFixed(1) : '${km.round()}'), style: AppTextStyles.display(fontSize: 24, color: AppColors.ink, height: 1.2)),
+                      Text(km == null ? '—' : km < 1 ? '< 1' : (km < 10 ? km.toStringAsFixed(1) : '${km.round()}'), style: AppTextStyles.display(fontSize: 24, color: AppColors.ink, height: 1.2)),
                       km == null ? 'Distance unknown' : 'km away',
                     ),
                   ],

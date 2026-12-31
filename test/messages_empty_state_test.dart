@@ -97,6 +97,18 @@ void main() {
     expect(find.text('Request blood'), findsNothing);
   });
 
+  testWidgets('messages could not be loaded: "Retry" asks again', (t) async {
+    var asked = 0;
+    final convs = Stream<List<Conversation>>.multi((c) => asked++ == 0 ? c.addError(Exception('offline')) : c.add(const []));
+    await pump(t, convs: convs, state: Stream.value((openIds: const <String>[], hasAny: false)));
+    expect(find.text('Couldn’t load your messages'), findsOneWidget);
+    await t.tap(find.text('Retry'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Couldn’t load your messages'), findsNothing);
+    expect(asked, 2);
+  });
+
   testWidgets('query failure: safe generic state, no error text', (t) async {
     await pump(t, state: Stream.error(Exception('permission-denied')));
     expect(find.text('Request blood'), findsOneWidget);

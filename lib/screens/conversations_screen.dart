@@ -23,7 +23,7 @@ import '../widgets/rb_icon.dart';
 ///
 /// Reached from the chat icon on the Request tab (badged with the unread
 /// count) and from the in-app message banner.
-class ConversationsScreen extends StatelessWidget {
+class ConversationsScreen extends StatefulWidget {
   /// Overrides for tests only — production reads the real services.
   final Stream<List<Conversation>>? conversations;
   final Stream<MyRequestState>? requestState;
@@ -32,8 +32,15 @@ class ConversationsScreen extends StatelessWidget {
   const ConversationsScreen({super.key, this.conversations, this.requestState, this.myUidOverride});
 
   @override
+  State<ConversationsScreen> createState() => _ConversationsScreenState();
+}
+
+class _ConversationsScreenState extends State<ConversationsScreen> {
+  int _tries = 0;
+
+  @override
   Widget build(BuildContext context) {
-    final myUid = myUidOverride ?? Backend.instance.currentUser?.uid ?? '';
+    final myUid = widget.myUidOverride ?? Backend.instance.currentUser?.uid ?? '';
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       body: SafeArea(
@@ -59,15 +66,18 @@ class ConversationsScreen extends StatelessWidget {
             ),
             Expanded(
               child: StreamBuilder<List<Conversation>>(
-                stream: conversations ?? ChatService.instance.watchConversations(),
+                key: ValueKey(_tries),
+                stream: widget.conversations ?? ChatService.instance.watchConversations(),
                 builder: (context, snap) {
                   if (snap.hasError) {
-                    return Center(child: StateCard.error(title: 'Couldn’t load your messages', message: 'Check your connection and try again.'));
+                    return Center(
+                      child: StateCard.error(title: 'Couldn’t load your messages', message: 'Check your connection and try again.', onRetry: () => setState(() => _tries++)),
+                    );
                   }
                   if (!snap.hasData) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
                   final all = snap.data!;
                   if (all.isEmpty) {
-                    return _EmptyMessages(requestState: requestState);
+                    return _EmptyMessages(requestState: widget.requestState);
                   }
                   final active = all.where((c) => c.isOpen).toList();
                   final past = all.where((c) => !c.isOpen).toList();
