@@ -9,15 +9,22 @@ import 'package:flutter/rendering.dart';
 ///
 /// One for the whole app: an observer of its navigator, wrapped around it.
 class TapGuard extends NavigatorObserver {
-  /// A little over the longest gap Android still counts as a double tap (300 ms).
+  /// A little over the longest gap Android still counts as a double tap
+  /// (300 ms), from the moment the page is there to see: a slow phone may need
+  /// that long only to draw it.
   static const window = Duration(milliseconds: 350);
 
   Timer? _timer;
-  bool get _closed => _timer?.isActive ?? false;
+  bool _drawing = false;
+  bool get _closed => _drawing || (_timer?.isActive ?? false);
 
   void _close() {
-    _timer?.cancel();
-    _timer = Timer(window, () {});
+    _drawing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _drawing = false;
+      _timer?.cancel();
+      _timer = Timer(window, () {});
+    });
   }
 
   @override

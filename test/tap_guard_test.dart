@@ -41,6 +41,21 @@ void main() {
     });
   }
 
+  testWidgets('a slow phone that has not drawn the page yet opens it once', (tester) async {
+    var opened = 0;
+    await app(tester, (context) {
+      opened++;
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Page'))));
+    });
+    final spot = tester.getCenter(find.text('Open'));
+    await tester.tapAt(spot);
+    await tester.binding.delayed(const Duration(milliseconds: 500)); // no frame in between
+    await tester.tapAt(spot);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    await tester.pump(TapGuard.window);
+  });
+
   testWidgets('a double tap does not close the sheet it opened', (tester) async {
     await app(tester, (context) => showModalBottomSheet<void>(context: context, builder: (_) => const SizedBox(height: 200, child: Text('Form'))));
     await doubleTap(tester);

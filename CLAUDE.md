@@ -101,6 +101,7 @@ Project `rakta-bandhan-india` is on **Blaze** (free-trial credit until 25 Jan 20
 - Text/icons on the ember gradient use the `AppColors.onEmber*` tokens, never inline hex.
 - Custom tappables use `Pressable` (0.97 press scale); motion stays under ~300ms, ease-out, and respects `MediaQuery.disableAnimations`.
 - Any request cancel goes through `ConfirmSheet`.
+- `TapGuard` (`widgets/tap_guard.dart`, around the navigator in `main.dart`) drops taps for 350 ms after any page or sheet opens, so a double tap never presses what it opened. An `AnimationController` used as a clock needs `AnimationBehavior.preserve`: with phone animations off it otherwise runs 20 times faster.
 - Every page must work at 320 dp wide with the largest phone text: pop-up sheets open with `showRbSheet` (scrolls, stays above the keyboard), full pages scroll, text in a `Row` sits in `Flexible`/`Expanded`. Labelled text boxes use `RbField` and text links `RbLink` (spoken name, finger-sized).
 - No native OS date/time pickers — custom in-app components.
 - Radii: `AppTheme.controlRadius` (12) for controls/tiles, 20 for raised cards/sheets.

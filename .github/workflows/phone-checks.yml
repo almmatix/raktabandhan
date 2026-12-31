@@ -26,7 +26,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: lab
-          key: lab-${{ hashFiles('lib/**', 'android/**', 'web/**', 'assets/**', 'integration_test/call_lab.dart', 'pubspec.*') }}-1  # one higher when the build step below changes
+          key: lab-${{ hashFiles('lib/**', 'android/**', 'web/**', 'assets/**', 'integration_test/call_lab.dart', 'pubspec.*') }}-2  # one higher when the build step below changes
       - if: steps.built.outputs.cache-hit != 'true'
         uses: actions/setup-java@v4
         with:
@@ -54,6 +54,9 @@ jobs:
           flutter pub get
           flutter build apk --release --target-platform android-x64 -t integration_test/call_lab.dart --dart-define=USE_EMULATORS=true --dart-define=EDGE_URL=
           cp build/app/outputs/flutter-apk/app-release.apk lab/lab.apk
+          # The app without the test buttons, for testers who only use their fingers.
+          flutter build apk --release --target-platform android-x64 --dart-define=USE_EMULATORS=true --dart-define=EDGE_URL=
+          cp build/app/outputs/flutter-apk/app-release.apk lab/plain.apk
           flutter build web --debug -t integration_test/call_lab.dart --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_HOST=127.0.0.1 --dart-define=EDGE_URL= --no-web-resources-cdn -o lab/web
       - uses: actions/upload-artifact@v4
         with:

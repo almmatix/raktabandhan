@@ -78,24 +78,24 @@ Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an
 
 ## 5. Find / matching
 
-- [ ] **No matching donors nearby** — *Expected:* clear "no donors" state with next step; not an endless spinner. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Matching donor found** — *Expected:* list sorted nearest first; blood-group compatibility respects the recipient → donor table. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Multiple matching donors** — *Expected:* all shown (≤30 per cell); no duplicates across neighbouring cells. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor unavailable / on cooldown** — *Expected:* not listed or labelled; cannot accept. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Stale request (already matched by someone else)** — *Expected:* accept fails gracefully ("someone else accepted"); no double match. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Two donors accept at the same moment** — *Expected:* exactly one wins (transaction); the other sees a clear message. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor already holding another active request** — *Expected:* accept refused (`active_request_id` lock). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor backs out (release match)** — *Expected:* request reopens; requester told **[Functions]**. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Map without Google Maps key** — *Expected:* OSM tiles fallback works. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Own request appears in own "can help" list** — *Expected:* never (requester excluded). *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **No matching donors nearby** — *Expected:* clear "no donors" state with next step; not an endless spinner. *Actual:* Find says so clearly. After sending a request, the searching page counts the requester himself: "1 compatible donor available". · *Status:* Failed · *Notes:* Fixed on 31 Dec: the person asking is no longer counted (match_ends_test). To be seen once more on a phone.
+- [x] **Matching donor found** — *Expected:* ID-checked donors first, then nearest, as the page says; blood-group compatibility respects the recipient → donor table. *Actual:* Right groups; ID-checked first, then nearest, as the page says; O+ sees A+ requests but not O- or B-. · *Status:* Passed · *Notes:* The group chips in Find show that exact group only, not every compatible group.
+- [x] **Multiple matching donors** — *Expected:* all shown (≤30 per cell); no duplicates across neighbouring cells. *Actual:* Eight donors in four neighbouring cells: each listed once, in the promised order. · *Status:* Passed · *Notes:* The limit of 30 per cell was not tried.
+- [x] **Donor unavailable / on cooldown** — *Expected:* not listed or labelled; cannot accept. *Actual:* Switched-off and resting donors not listed in Find; accepting during the rest was refused. · *Status:* Passed · *Notes:* Fixed on 31 Dec: the request says "You donated recently" before the health boxes. Check resting_donor_is_told_first.
+- [x] **Stale request (already matched by someone else)** — *Expected:* accept fails gracefully ("someone else accepted"); no double match. *Actual:* "No longer open. Another donor accepted it first, or it was cancelled." Match stayed with the first donor. · *Status:* Passed · *Notes:*
+- [x] **Two donors accept at the same moment** — *Expected:* exactly one wins (transaction); the other sees a clear message. *Actual:* Over ten races, by script and by finger: always one winner, the other told "No longer open". · *Status:* Passed · *Notes:*
+- [x] **Donor already holding another active request** — *Expected:* accept refused (`active_request_id` lock). *Actual:* Button grey: "You already have an active match"; pressing past it refused, second request stayed open. · *Status:* Passed · *Notes:* The list now says "near you" instead of "you can help with" (31 Dec).
+- [ ] **Donor backs out (release match)** — *Expected:* request reopens; requester told **[Functions]**. *Actual:* Reopening works. "Requester told" not seen: push needs the live server, and her pages say nothing. · *Status:* Blocked · *Notes:* Fixed on 31 Dec: her request page and Notifications now say "Your donor can’t make it". The push itself needs the live server. Check donor_backs_out_on_screen.
+- [x] **Map without Google Maps key** — *Expected:* OSM tiles fallback works. *Actual:* This build has no key: OpenStreetMap tiles, pins and names all showed. · *Status:* Passed · *Notes:*
+- [x] **Own request appears in own "can help" list** — *Expected:* never (requester excluded). *Actual:* Own open request only under "Yours"; "Near you" stayed empty; accepting it refused. · *Status:* Passed · *Notes:*
 
 ## 6. Donor confirmation
 
-- [ ] **Donor confirms once** — *Expected:* `donor_confirmed_at` set and the requester asked to confirm; the 90-day rest and `donation_history` (hospital + group) come only when both have confirmed. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms twice (double-tap / retry)** — *Expected:* second call is a no-op; one history entry; one cooldown. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms while offline** — *Expected:* "No connection. Try again."; nothing is saved later behind their back. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms on a request that is no longer matched to them** — *Expected:* refused. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms first** — *Expected:* request stays `matched`; requester prompted to confirm. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Donor confirms once** — *Expected:* `donor_confirmed_at` set and the requester asked to confirm; the 90-day rest and `donation_history` (hospital + group) come only when both have confirmed. *Actual:* "Saved. Waiting for Priya to confirm they received it." Rest and record came only after Priya confirmed. · *Status:* Passed · *Notes:*
+- [x] **Donor confirms twice (double-tap / retry)** — *Expected:* second call is a no-op; one history entry; one cooldown. *Actual:* Three quick taps, and two calls at once: one confirmation, one record, one rest period. · *Status:* Passed · *Notes:*
+- [x] **Donor confirms while offline** — *Expected:* "No connection. Try again."; nothing is saved later behind their back. *Actual:* "No connection. Try again." after 2.5 s; nothing saved, also not 12 s after the internet came back. · *Status:* Passed · *Notes:*
+- [x] **Donor confirms on a request that is no longer matched to them** — *Expected:* refused. *Actual:* Cancelled: "This request is no longer active." Given to another donor: "This match has ended." Nothing saved. · *Status:* Passed · *Notes:* "Please try again" is gone there since 31 Dec.
+- [x] **Donor confirms first** — *Expected:* request stays `matched`; requester prompted to confirm. *Actual:* Request stayed matched; Priya saw "Arun Kumar says they donated, please confirm" and a red "Confirm donation received". · *Status:* Passed · *Notes:*
 
 ## 7. Requester confirmation
 
@@ -223,12 +223,12 @@ Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an
 
 ## 17. Duplicate actions / race conditions
 
-- [ ] **Double-tap every primary button** (sign in, register, create request, accept, confirm, send testimonial, post story) — *Expected:* single effect. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Accept from two devices** — *Expected:* one winner. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Cancel while a donor accepts** — *Expected:* consistent final status, no orphan lock on the donor. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Confirm from both sides simultaneously** — *Expected:* one `fulfilled`; history written once. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Edit and delete the same story** — *Expected:* delete wins cleanly. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Rapid back/forward navigation on flow screens** — *Expected:* no duplicate pushes or crashes. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Double-tap every primary button** (sign in, register, create request, accept, confirm, send testimonial, post story) — *Expected:* single effect. *Actual:* Two to four quick taps on each named button: one code, account, request, match, confirmation, testimonial, story. · *Status:* Passed · *Notes:* Fixed on 31 Dec: a double tap on "Contact & confirm" called the requester; on "Add a testimonial" it closed the form. Check double_tap_on_screen.
+- [x] **Accept from two devices** — *Expected:* one winner. *Actual:* Same donor on two phones, four races: one match, no error. Two requests at once: one won, one refused. · *Status:* Passed · *Notes:*
+- [x] **Cancel while a donor accepts** — *Expected:* consistent final status, no orphan lock on the donor. *Actual:* Nine races: always cancelled in the end, donor free again, donor told "No longer open" or "Request cancelled". · *Status:* Passed · *Notes:* Fixed on 31 Dec: the "is expecting you" page now says at once that the request was cancelled. Check accepted_then_cancelled_on_screen.
+- [x] **Confirm from both sides simultaneously** — *Expected:* one `fulfilled`; history written once. *Actual:* Five times, once by finger: fulfilled once, one record, one 90-day rest, thank-you page on the phone. · *Status:* Passed · *Notes:*
+- [x] **Edit and delete the same story** — *Expected:* delete wins cleanly. *Actual:* Deleted on one phone while edited on the other: story gone, edit refused, nothing came back. · *Status:* Passed · *Notes:* It now says "This story was deleted." (31 Dec).
+- [x] **Rapid back/forward navigation on flow screens** — *Expected:* no duplicate pushes or crashes. *Actual:* Twelve fast open-and-back rounds, triple taps, 24 tab taps: one page each, no crash, same app process. · *Status:* Passed · *Notes:*
 
 ## 18. App restart / persistence
 

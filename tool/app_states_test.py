@@ -198,7 +198,7 @@ def double_tap_on_screen():
     """Two quick taps on "Contact & confirm" open the page; the second one doesn't call the other person."""
     opened()
     for _ in range(4):
-        x, y = find('Contact &amp; confirm', 10); sh(f'input tap {x} {y} & sleep 0.15; input tap {x} {y}; wait'); says('I’ve donated'); time.sleep(3); assert not calls(), 'the second tap called the other person'
+        x, y = find('Contact &amp; confirm', 10); sh(f'input tap {x} {y} & sleep 0.05; input tap {x} {y}; wait'); says('I’ve donated'); time.sleep(3); assert not calls(), 'the second tap called the other person'
         key('BACK'); time.sleep(1)
 
 # ---------------------------------------------------------------- requests that get stuck or say something wrong
