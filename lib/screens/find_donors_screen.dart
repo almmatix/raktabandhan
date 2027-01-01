@@ -237,6 +237,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
     FocusScope.of(context).unfocus(); // the keyboard would hide the donors
     final lat = suggestion['lat'] as double;
     final lng = suggestion['lng'] as double;
+    final first = _centre == null; // no map yet: it opens there
     setState(() {
       _searchController.text = suggestion['label'] as String;
       _searchedLabel = suggestion['label'] as String;
@@ -244,7 +245,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       _suggestions = [];
       _searching = false;
     });
-    _moveMap(lat, lng, null);
+    if (!first) _moveMap(lat, lng, null);
   }
 
   /// Moves whichever map engine is on screen; a null [zoom] keeps the
@@ -285,7 +286,10 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
     }
     return gm.GoogleMap(
       initialCameraPosition: gm.CameraPosition(target: gm.LatLng(_centre!.lat, _centre!.lng), zoom: 13),
-      onMapCreated: (c) => _gmap = c,
+      onMapCreated: (c) {
+        _gmap = c;
+        _moveMap(_centre!.lat, _centre!.lng, null); // it may have changed meanwhile
+      },
       myLocationEnabled: _located,
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
@@ -327,8 +331,9 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       body: Stack(
         children: [
           if (_mapState == _MapState.ready && _centre != null)
+            // No key: a new one would throw the map away, and with it the place
+            // they moved it to. _moveMap takes it to another centre.
             StreamBuilder<List<_Doc>>(
-              key: ValueKey(_nearbyKey),
               stream: _donorStream,
               builder: (context, snapshot) {
                 final myUid = Backend.instance.currentUser?.uid;

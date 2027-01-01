@@ -549,7 +549,7 @@ def edit_details():
 def available_switch():
     """Off and on: saved for me and for those who search; during the rest period it stays off and says why."""
     both = lambda want: (get(f'donors/{ME}')['is_available'], get(f'donors_public/{ME}')['is_available']) == (want, want)
-    opened(); tap('My Page'); time.sleep(1); switch('Available to donate'); until(lambda: both(False), 8, 'the switch to be saved'); says('hidden from the donor map'); shot('not_available'); switch('Available to donate'); until(lambda: both(True), 8, 'the switch to be on again'); says('nearby requesters can find you'); shot('available')
+    opened(); tap('My Page'); time.sleep(1); switch('Available to donate'); until(lambda: both(False), 8, 'the switch to be saved'); says('hidden from the donor map'); shot('not_available'); switch('Available to donate'); until(lambda: both(True), 8, 'the switch to be on again'); says('people nearby who need blood can find you'); shot('available')
     for c in ('donors', 'donors_public'): update(f'{c}/{ME}', {'is_available': False})
     update(f'donors/{ME}', {'reactivation_scheduled_at': now(60 * 86400), 'active_request_id': None}); says('Paused during your recovery', 8); shot('resting_my_page'); n = next(n for n in nodes() if n['checkable'] == 'true'); assert n['enabled'] == 'false', n; touch(n); time.sleep(2); assert both(False)
 
@@ -665,7 +665,7 @@ def alerts_are_not_messages():
                 if last: raise
     s = seen('request', 'Please confirm the donation', REQ); never('Reply', where=s); assert any('View' in t for t in s), list(s); shot('alert_view'); time.sleep(5)
     s = seen('broadcast', 'Blood camp on Sunday', ''); never('Reply', where=s); shot('alert_news'); time.sleep(5)
-    home(); time.sleep(1); push('broadcast', '', rid='', **{'gcm.n.e': '1', 'gcm.notification.title': 'Camp moved', 'gcm.notification.body': TEXT, 'title': 'Camp moved', 'body': TEXT, 'gcm.notification.android_channel_id': 'general'})
+    away(); push('broadcast', '', rid='', **{'gcm.n.e': '1', 'gcm.notification.title': 'Camp moved', 'gcm.notification.body': TEXT, 'title': 'Camp moved', 'body': TEXT, 'gcm.notification.android_channel_id': 'general'})
     sh('cmd statusbar expand-notifications'); find('Camp moved', 30); tap('Camp moved'); says('We end at 2 pm', 15); find('Close'); shot('alert_news_read'); tap('Close'); find('My Page', 8)
 
 @check
@@ -735,6 +735,12 @@ def location_note_on_find():
         never('Couldn’t get your location', where=s); shot('off_requests'); tap('Find'); says('Couldn’t get your location', 20); says('in your area'); shot('off_find')
         show('detail', 'near'); s = says('Near hospital', 10); assert any('away' in t for t in s), list(s); never('—', where=[t for t in s if len(t) < 3]); shot('off_distance')
     finally: google['answer'] = True; sh('settings put secure location_mode 3; cmd location set-location-enabled true')
+
+@check
+def find_map_stays():
+    """Find: the map moved by hand stays there when a blood group is chosen."""
+    quiet_start(); free(THIRD); opened(); tap('Find'); pin = 'O+&#10;Meena'; find(pin, 25); w, h = size(); sh(f'input swipe {w // 2} {h * 45 // 100} {w // 2 - w // 6} {h * 38 // 100} 600'); time.sleep(3)
+    x, y = find(pin, 10); shot('find_moved'); tap('O+'); time.sleep(3); a, b = find(pin, 10); shot('find_filtered'); print(f'    the pin: {x},{y} -> {a},{b}'); assert abs(a - x) < 25 and abs(b - y) < 25, 'the map jumped back'
 
 @check
 def donor_list_pulled_up():

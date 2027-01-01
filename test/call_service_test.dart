@@ -99,6 +99,27 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a banner that comes while the app is away waits for the person', (tester) async {
+    late BuildContext page;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {
+      page = context;
+      return const SizedBox();
+    }))));
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    MessageBanner.show(page, name: 'Blood camp', text: 'On Sunday', notice: true, action: 'View', onOpen: () {});
+    await tester.pump(const Duration(seconds: 20));
+    for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Blood camp'), findsOneWidget);
+    MessageBanner.clearNotes(page);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('no old note lies over a call page', (tester) async {
     late BuildContext page;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {
