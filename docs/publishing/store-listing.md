@@ -75,7 +75,7 @@ Deploy Hosting first; see the README. The pages come from the in-app text.
 | Health info: blood group (Health and fitness) | Yes | No | App functionality | Required |
 | Photos: ID proof, profile photo, community post photos (Photos and videos) | Yes | No | App functionality | Optional |
 | Other in-app messages (Messages) | Yes | No | App functionality | Optional |
-| Other user-generated content: community posts, safety/support/partnership submissions and replies (App activity) | Yes | No | App functionality | Optional |
+| Other user-generated content: community posts, the people you blocked, safety/support/partnership submissions and replies (App activity) | Yes | No | App functionality | Optional |
 | App interactions (App activity) | Yes | No | Analytics | Required |
 | Crash logs (App info and performance) — Firebase Crashlytics | Yes | No | Analytics (stability) | Required |
 | Diagnostics (App info and performance) — Crashlytics device/OS/app version | Yes | No | Analytics (stability) | Required |
@@ -128,7 +128,7 @@ Tracking: **No** (no IDFA, no data brokers, no cross-app tracking).
 | Health (blood group) | Yes | No | App Functionality |
 | Precise Location | Yes | No | App Functionality |
 | Photos or Videos (ID proof, profile photo, community posts — optional) | Yes | No | App Functionality |
-| Other User Content (messages, community posts, support submissions and replies) | Yes | No | App Functionality |
+| Other User Content (messages, community posts, the people you blocked, support submissions and replies) | Yes | No | App Functionality |
 | Product Interaction | No | No | Analytics |
 | Crash Data (Crashlytics) | No | No | App Functionality |
 | Device ID | No | No | Analytics, App Functionality |

@@ -56,6 +56,17 @@ def says(text, wait=8):
         if at := in_picture(text, 'read'): print(f'    "{text}" read from the picture'); return {**s, text: at}
         assert time.time() < end, f'the screen should say "{text}", it says: ' + ' | '.join(s).replace('&#10;', ' ')[:400]
 
+def flashes(text, seconds=7):
+    """A message that is gone after four seconds: one picture after another first, all of them read afterwards."""
+    if not shutil.which('tesseract'): return says(text, seconds)
+    end = time.time() + seconds; n = 0
+    while time.time() < end: shot(f'flash_{n}'); n += 1
+    assert any(in_picture(text, f'flash_{i}') for i in range(n)), f'"{text}" is on none of {n} pictures (flash_0 to flash_{n - 1})'
+
+def agree():
+    """The six health statements before the first "Yes, I will go"."""
+    for item in ('I am 18', 'I weigh', 'I feel well', 'No tattoo', 'My last donation', 'I’m not pregnant'): tap(item)
+
 def show(what, rid=REQ): tell(ME, f'show {what} {rid}'); time.sleep(1)
 
 @contextlib.contextmanager
@@ -178,8 +189,7 @@ def past_safety(text):
 @check
 def accepted_then_cancelled_on_screen():
     """The donor accepts with real taps and stays on that page; the requester cancels: the page says so by itself, before the donor leaves home."""
-    quiet_start(); opened(); rid = ask('fresh'); show('detail', rid); tap('Accept &amp; help', 12)
-    for item in ('I am 18', 'I weigh', 'I feel well', 'No tattoo', 'My last donation', 'I’m not pregnant'): tap(item)
+    quiet_start(); opened(); rid = ask('fresh'); show('detail', rid); tap('Accept &amp; help', 12); agree()
     tap('Yes, I will go'); past_safety('expecting you'); assert get(f'requests/{rid}')['matched_donor_id'] == ME
     assert race((OTHER, 'cancel', rid)) == ['ok']; s = says('no longer needs this donation', 6); shot('accepted_cancelled'); assert not any('expecting you' in t for t in s), list(s)
     tap('Back to home'); find('My Page')
@@ -240,8 +250,6 @@ def offline_cancel():
 def offline_accept():
     """Accepting with no internet: it says so, doesn't happen later by itself, and a second try on the same page works."""
     quiet_start(); opened(); rid = ask('offline_a'); show('detail', rid); tap('Accept &amp; help', 12)
-    def agree():
-        for item in ('I am 18', 'I weigh', 'I feel well', 'No tattoo', 'My last donation', 'I’m not pregnant'): tap(item)
     agree()
     with no_internet(): tap('Yes, I will go'); s = says('No connection', 18); shot('offline_accept'); assert not any('expecting you' in t for t in s), list(s)
     time.sleep(12); assert get(f'requests/{rid}')['status'] == 'open', 'accepted later, by itself'
