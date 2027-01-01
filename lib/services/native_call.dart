@@ -273,6 +273,9 @@ abstract final class NativeCall {
   /// headset, a car, or a normal call that replaced it.
   static Future<bool> alive(String id) async => await _ask<bool>('alive', id) ?? false;
 
+  /// Whether "Take a photo" has an app to open (pickPhoto asks).
+  static Future<bool> hasCamera() async => await _ask<bool>('hasCamera') ?? true;
+
   /// What would stop this phone from ringing or being heard; null when it
   /// can't be told.
   static Future<({bool mic, bool restricted, String maker})?> health() async {

@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Vibrator
+import android.provider.MediaStore
 import android.telecom.Connection
 import android.view.WindowManager
 import com.hiennv.flutter_callkit_incoming.CallkitConnection
@@ -129,6 +130,7 @@ class MainActivity : FlutterActivity() {
                 CallkitConnection.find(call.arguments as String)?.takeIf { it.state == Connection.STATE_HOLDING }?.onUnhold()
                 result.success(null)
             }
+            "hasCamera" -> result.success(Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(packageManager) != null)
             "health" -> result.success(
                 mapOf(
                     "mic" to (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED),

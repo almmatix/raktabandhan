@@ -124,13 +124,25 @@ void main() {
     }
   });
 
-  testWidgets('a phone without a camera app says so', (tester) async {
-    const channel = MethodChannel('plugins.flutter.io/image_picker');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => throw PlatformException(code: 'no_available_camera'));
-    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => TextButton(onPressed: () => pickPhoto(context, ImageSource.camera), child: const Text('Take a photo'))))));
-    await tester.tap(find.text('Take a photo'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Couldn’t open the camera'), findsOneWidget);
-  });
+  // The plugin sometimes says "cancelled" (null) instead of "no camera".
+  for (final (name, camera, error, said) in [
+    ('a phone without a camera app says so', false, true, true),
+    ('a phone without a camera app says so, also when the plugin calls it cancelled', false, false, true),
+    ('leaving the camera without a photo says nothing', true, false, false),
+  ]) {
+    testWidgets(name, (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const plugin = MethodChannel('plugins.flutter.io/image_picker'), activity = MethodChannel('rakta_bandhan/calls');
+      messenger.setMockMethodCallHandler(plugin, (_) async => error ? throw PlatformException(code: 'no_available_camera') : null);
+      messenger.setMockMethodCallHandler(activity, (call) async => call.method == 'hasCamera' ? camera : null);
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(plugin, null);
+        messenger.setMockMethodCallHandler(activity, null);
+      });
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => TextButton(onPressed: () => pickPhoto(context, ImageSource.camera), child: const Text('Take a photo'))))));
+      await tester.tap(find.text('Take a photo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Couldn’t open the camera'), said ? findsOneWidget : findsNothing);
+    });
+  }
 }

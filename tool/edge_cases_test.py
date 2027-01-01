@@ -162,6 +162,11 @@ def refuses(*collections):
     try: yield lambda: (_set_rules(rules), time.sleep(1))
     finally: _set_rules(rules)
 
+def message_bar(name):
+    """Whether the picture [name] has the dark bar of a message at the bottom."""
+    from PIL import Image
+    im = Image.open(f'{SHOTS}/{name}.png').convert('L'); return im.getpixel((20, int(im.height * .93))) < 110
+
 def open_my_page(row): tap('My Page'); time.sleep(1); press(row); time.sleep(1)
 
 # ---------------------------------------------------------------- nothing there yet (4, 9, 12, 16)
@@ -593,25 +598,6 @@ def edit_details():
     write('9123456780', box=1, clear=True); press('Save changes'); says('Profile updated.', 10); d, p = get(f'donors/{ME}'), get(f'donors_public/{ME}'); assert (d['name'], d['phone'], p['name']) == ('Arun Prakash', '9123456780', 'Arun') and 'phone' not in p, (d, p); shot('details_saved')
 
 @check
-def diag_camera_message():
-    """DIAG"""
-    from PIL import Image
-    bar = lambda name: (lambda im: im.getpixel((20, int(im.height * .93))) < 110)(Image.open(f'{SHOTS}/{name}.png').convert('L'))
-    cams = set(re.findall(r'packageName=([\w.]+)', sh('cmd package query-activities -a android.media.action.IMAGE_CAPTURE'))); out = []
-    try:
-        for c in cams: sh(f'pm disable-user --user 0 {c}')
-        for i in range(8):
-            closed(); opened(); open_my_page('Personal information'); told = []
-            for j in range(2):
-                press('Upload'); tap('Take a photo'); hit = []
-                for k in range(5): shot(f'diag_{i}_{j}_{k}'); hit.append(bar(f'diag_{i}_{j}_{k}'))
-                told.append(any(hit)); time.sleep(4)
-            out.append(told); print('    DIAG', i, told)
-    finally:
-        for c in cams: sh(f'pm enable {c}')
-    print('\n'.join('    ' + l for l in sh('logcat -d | grep DIAG').splitlines()[-400:])); assert all(all(t) for t in out), out
-
-@check
 def available_switch():
     """Off and on: saved for me and for those who search; during the rest period it stays off and says why."""
     both = lambda want: (get(f'donors/{ME}')['is_available'], get(f'donors_public/{ME}')['is_available']) == (want, want)
@@ -645,7 +631,8 @@ def id_photo():
         if PKG in top() and 'Personal information' in ' '.join(s): break
         if 'Deny' in s: tap('Deny')  # the camera's own question about the place, on Android 10
         else: key('BACK')
-        time.sleep(1.5)
+        time.sleep(1.5); shot('camera_left')
+    assert PKG not in top() or not os.path.exists(f'{SHOTS}/camera_left.png') or not message_bar('camera_left'), 'a message after leaving the camera'
     if PKG not in top(): opened(); open_my_page('Personal information')  # the camera of the simulated Android 10 crashes and takes the page under it along
     says('Personal information'); s = screen()
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
@@ -798,8 +785,12 @@ def no_camera_app():
     cams = set(re.findall(r'packageName=([\w.]+)', sh('cmd package query-activities -a android.media.action.IMAGE_CAPTURE'))); print('    cameras:', cams); assert cams
     try:
         for c in cams: sh(f'pm disable-user --user 0 {c}')
-        opened(); open_my_page('Personal information'); press('Upload'); tap('Take a photo'); flashes('open the camera')
-        shot('no_camera')
+        opened(); open_my_page('Personal information'); press('Upload'); tap('Take a photo'); flashes('open the camera'); silent = []
+        for i in range(8):  # the plugin kept it to itself one time in ten
+            time.sleep(3); press('Upload'); tap('Take a photo')
+            for k in range(5): shot(f'no_camera_{k}')
+            if not any(message_bar(f'no_camera_{k}') for k in range(5)): silent.append(i)
+        assert not silent, f'no message on tries {silent} of 8'
     finally:
         for c in cams: sh(f'pm enable {c}')
 

@@ -3,49 +3,57 @@
   {
    "android": 34,
    "group": {
-    "name": "diag 1",
+    "name": "cam 1",
     "script": "edge_cases_test",
-    "checks": "diag_camera_message"
+    "checks": "no_camera_app"
    }
   },
   {
    "android": 34,
    "group": {
-    "name": "diag 2",
+    "name": "cam 2",
     "script": "edge_cases_test",
-    "checks": "diag_camera_message"
+    "checks": "no_camera_app"
    }
   },
   {
-   "android": 36,
+   "android": 34,
    "group": {
-    "name": "diag 1",
+    "name": "cam 3",
     "script": "edge_cases_test",
-    "checks": "diag_camera_message"
+    "checks": "no_camera_app"
+   }
+  },
+  {
+   "android": 34,
+   "group": {
+    "name": "cam 4",
+    "script": "edge_cases_test",
+    "checks": "no_camera_app"
+   }
+  },
+  {
+   "android": 34,
+   "group": {
+    "name": "cam 5",
+    "script": "edge_cases_test",
+    "checks": "no_camera_app"
+   }
+  },
+  {
+   "android": 34,
+   "group": {
+    "name": "cam 6",
+    "script": "edge_cases_test",
+    "checks": "no_camera_app"
    }
   },
   {
    "android": 29,
    "group": {
-    "name": "app 1",
-    "script": "app_states_test",
-    "checks": "urgent_alarm_stays_and_goes offline_request"
-   }
-  },
-  {
-   "android": 29,
-   "group": {
     "name": "cases 1",
     "script": "edge_cases_test",
-    "checks": "id_photo emergency_contact block_and_report"
-   }
-  },
-  {
-   "android": 34,
-   "group": {
-    "name": "app 1",
-    "script": "app_states_test",
-    "checks": "urgent_alarm_stays_and_goes offline_request"
+    "checks": "id_photo no_camera_app"
    }
   },
   {
@@ -53,15 +61,7 @@
    "group": {
     "name": "cases 1",
     "script": "edge_cases_test",
-    "checks": "id_photo emergency_contact block_and_report"
-   }
-  },
-  {
-   "android": 36,
-   "group": {
-    "name": "app 1",
-    "script": "app_states_test",
-    "checks": "urgent_alarm_stays_and_goes offline_request"
+    "checks": "id_photo no_camera_app"
    }
   },
   {
@@ -69,7 +69,7 @@
    "group": {
     "name": "cases 1",
     "script": "edge_cases_test",
-    "checks": "id_photo emergency_contact block_and_report"
+    "checks": "id_photo no_camera_app"
    }
   }
  ]
