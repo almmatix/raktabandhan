@@ -94,6 +94,12 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   bool _searching = false;
   bool _nothingFound = false;
 
+  /// The middle of the map when they last typed. As long as words stand in the
+  /// box that are no place yet, the pin isn't what they mean: "Coimbatore" got
+  /// saved as the part of Chennai the map had opened on.
+  LatLng? _typedAt;
+  bool get _unpicked => _search.text.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -104,10 +110,10 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final home = _center == null ? await Backend.instance.homePoint() : null;
       if (!mounted) return;
-      if (home == null) {
+      if (home != null) setState(() => _center = LatLng(home.lat, home.lng));
+      if (home == null || _unpicked) {
         _resolve(_center!);
       } else {
-        setState(() => _center = LatLng(home.lat, home.lng));
         _locate(initial: true);
       }
       if (widget.initialSearch.isNotEmpty) _onSearchChanged(widget.initialSearch);
@@ -129,7 +135,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     if (!mounted) return;
     setState(() => _locating = false);
     // They searched, or moved the map, while the GPS was looking: theirs counts.
-    if (initial && (_found != null || distanceKm(start.latitude, start.longitude, _center!.latitude, _center!.longitude) > 0.05)) return;
+    if (initial && (_found != null || _unpicked || distanceKm(start.latitude, start.longitude, _center!.latitude, _center!.longitude) > 0.05)) return;
     if (p == null) {
       // The map stays where it opened; say so — never pretend it's them.
       if (initial) _resolve(_center!);
@@ -142,9 +148,18 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     setState(() {
       _gps = p;
       _center = here;
+      _dropSearch();
     });
     _moveTo(here, 17.5);
     _resolve(here);
+  }
+
+  void _dropSearch() {
+    _searchDebounce?.cancel();
+    _search.clear();
+    _results = [];
+    _nothingFound = false;
+    _searching = false;
   }
 
   void _moveTo(LatLng at, double zoom) {
@@ -158,6 +173,8 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   /// Called continuously while the map moves (either map engine).
   void _onCenterMoved(LatLng center) {
     _center = center;
+    // Moved by hand: the pin counts now, not the words in the box.
+    if (_unpicked && _typedAt != null && const Distance()(_typedAt!, center) > 20) setState(_dropSearch);
     if (!_dragging) setState(() => _dragging = true);
     _settle?.cancel();
     _settle = Timer(const Duration(milliseconds: 450), () {
@@ -223,6 +240,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
 
   void _onSearchChanged(String q) {
     _searchDebounce?.cancel();
+    _typedAt = _center;
     setState(() => _nothingFound = false);
     if (q.trim().length < 3) {
       setState(() {
@@ -247,11 +265,8 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   void _pickResult(Map<String, dynamic> r) {
     final at = LatLng(r['lat'] as double, r['lng'] as double);
     FocusScope.of(context).unfocus();
-    _searchDebounce?.cancel();
     setState(() {
-      _results = [];
-      _searching = false;
-      _search.clear();
+      _dropSearch();
       _center = at;
       _found = PickedLocation(lat: at.latitude, lng: at.longitude, label: r['label'] as String);
     });
@@ -452,13 +467,15 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                               child: Text(
                                 _dragging
                                     ? 'Move the map to place the pin exactly…'
+                                    : _unpicked
+                                    ? '${_nothingFound ? 'Move' : 'Choose “${_search.text.trim()}” from the list above, or move'} the map until the pin is on the place.'
                                     : _resolving
                                         ? 'Finding the address…'
                                         : (_address ?? 'Address not found — the pin position is still exact'),
-                                key: ValueKey('$_dragging$_resolving$_address'),
+                                key: ValueKey('$_dragging$_unpicked$_resolving$_address'),
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 14, height: 1.4, color: _dragging || _resolving ? AppColors.ink2 : AppColors.ink),
+                                style: TextStyle(fontSize: 14, height: 1.4, color: _dragging || _unpicked || _resolving ? AppColors.ink2 : AppColors.ink),
                               ),
                             ),
                           ),
@@ -473,7 +490,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                       ],
                       const SizedBox(height: 16),
                       ElevatedButton(
-                        onPressed: center == null || _dragging || _resolving ? null : _confirm,
+                        onPressed: center == null || _dragging || _unpicked || _resolving ? null : _confirm,
                         child: Text(widget.confirmLabel),
                       ),
                     ],

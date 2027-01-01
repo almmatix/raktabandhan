@@ -156,7 +156,27 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       _located = here != null;
     });
     if (!first) _moveMap(centre.lat, centre.lng, null);
-    if (here == null && gps) _sayNotLocated();
+    _notLocated = here == null && gps;
+    _sayWhenSeen();
+  }
+
+  /// This tab is made when the app starts: what it has to say waits until they
+  /// look at it, else it stands on the Request tab.
+  bool _notLocated = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sayWhenSeen();
+  }
+
+  void _sayWhenSeen() {
+    final seen = Visibility.of(context);
+    if (!seen || !_notLocated) return;
+    _notLocated = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _sayNotLocated();
+    });
   }
 
   /// Distances are read from the middle of the map, so say when that isn't them.
@@ -416,7 +436,8 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
             ListenableBuilder(
               listenable: _sheetController,
               builder: (context, button) => Offstage(
-                offstage: _suggestions.isNotEmpty,
+                // With the list pulled up there is no map left, and the button lay on the search box.
+                offstage: _suggestions.isNotEmpty || (_sheetController.isAttached ? _sheetController.size : _sheetExtent) > .7,
                 child: FractionallySizedBox(
                   alignment: Alignment.topCenter,
                   heightFactor: 1 - (_sheetController.isAttached ? _sheetController.size : _sheetExtent),

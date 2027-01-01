@@ -29,7 +29,10 @@ class TapGuard extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (previousRoute != null) _close();
+    if (previousRoute == null) return;
+    _close();
+    // Else the keyboard comes up by itself when they return to this page.
+    if (route is PageRoute) FocusManager.instance.primaryFocus?.unfocus();
   }
 
   @override

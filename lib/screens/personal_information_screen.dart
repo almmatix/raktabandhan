@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/backend.dart';
+import '../services/indian_mobile.dart';
 import '../services/phone_privacy.dart';
 import 'location_picker_screen.dart';
 import 'phone_code_screen.dart';
@@ -10,6 +11,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/pick_photo.dart';
 import '../widgets/rb_ui.dart';
 
 /// The donor's own record: identity, verification, location and the two
@@ -70,7 +72,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
   }
 
   Future<void> _uploadIdProof() async {
-    final picked = await showRbSheet<XFile?>(
+    final source = await showRbSheet<ImageSource>(
       context,
       (context) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -78,22 +80,18 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
           ListTile(
             leading: const RbIcon(RbGlyph.camera),
             title: const Text('Take a photo'),
-            onTap: () async {
-              final file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1280, imageQuality: 70);
-              if (context.mounted) Navigator.pop(context, file);
-            },
+            onTap: () => Navigator.pop(context, ImageSource.camera),
           ),
           ListTile(
             leading: const RbIcon(RbGlyph.photo),
             title: const Text('Choose from gallery'),
-            onTap: () async {
-              final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1280, imageQuality: 70);
-              if (context.mounted) Navigator.pop(context, file);
-            },
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
           ),
         ],
       ),
     );
+    if (source == null || !mounted) return;
+    final picked = await pickPhoto(context, source, maxWidth: 1280, imageQuality: 70);
     if (picked == null || !mounted) return;
     setState(() => _uploading = true);
     try {
@@ -261,7 +259,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                               child: Row(
                                 children: [
                                   const Expanded(
-                                    child: Text('No ID proof uploaded — speeds up review', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                                    child: Text('No ID proof yet. Adding one speeds up the review.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                                   ),
                                   TextButton(
                                     onPressed: _uploading ? null : _uploadIdProof,
@@ -331,7 +329,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: const Text(
-                            'Blood group and verification status are set by an administrator and cannot be changed here.',
+                            'Donors and requests are matched by blood group, so it can’t be changed here. If yours is wrong, write to us in Help & support. Our team sets “ID checked” after looking at your ID.',
                             style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
                           ),
                         ),
@@ -509,10 +507,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
             TextField(
               controller: widget.phoneController,
               keyboardType: TextInputType.phone,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(10),
-              ],
+              inputFormatters: const [IndianMobileFormatter()],
               decoration: InputDecoration(
                 hintText: 'New 10-digit number',
                 helperText: 'Leave empty to keep ${maskPhone(widget.currentPhone)}',

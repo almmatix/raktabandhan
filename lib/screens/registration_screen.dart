@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
 import '../services/backend.dart';
+import '../services/indian_mobile.dart';
 import 'location_permission_screen.dart';
 import 'location_picker_screen.dart';
 import '../theme/app_colors.dart';
@@ -45,7 +46,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   String? _whatsappError;
   String? _bloodGroupError;
   bool _isSubmitting = false;
-  final _nameBox = GlobalKey(), _usernameBox = GlobalKey(), _phoneBox = GlobalKey();
+  final _nameBox = GlobalKey(), _usernameBox = GlobalKey(), _phoneBox = GlobalKey(), _placeBox = GlobalKey();
 
   List<Map<String, dynamic>> _addressSuggestions = [];
   double? _selectedLat;
@@ -193,6 +194,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         _addressSuggestions = results;
         _nothingFound = results.isEmpty;
         _searchingAddress = false;
+      });
+      // The answers come below the box, which sits right above the keyboard.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final box = _placeBox.currentContext;
+        if (box != null) Scrollable.ensureVisible(box, duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(box) ? 0 : 200), curve: Curves.easeOut);
       });
     });
   }
@@ -363,10 +369,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   controller: _whatsappController,
                   keyboardType: TextInputType.phone,
                   style: Theme.of(context).textTheme.bodyLarge,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(10),
-                  ],
+                  inputFormatters: const [IndianMobileFormatter()],
                   onChanged: (_) {
                     if (_whatsappError != null) {
                       setState(() => _whatsappError = null);
@@ -391,6 +394,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
               // Location Field
               RbField(
+                key: _placeBox,
                 'Location',
                 TextField(
                   controller: _locationController,

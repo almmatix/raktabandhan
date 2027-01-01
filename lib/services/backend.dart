@@ -16,6 +16,8 @@ import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../firebase_options.dart';
+import '../legal/legal_config.dart';
+import 'emergency_contact_service.dart';
 import 'geo_config.dart';
 import 'live_merge.dart';
 import 'edge.dart';
@@ -93,8 +95,10 @@ double alertRadiusKm(String? urgency) => switch (urgency) {
 /// The widest [alertRadiusKm]: what donor feeds fetch before filtering.
 const kMaxAlertRadiusKm = 40.0;
 
-/// The Terms of use version a new donor accepts at registration.
-const kTermsVersion = '2026-10-28';
+/// Kept on the phone, one person's own: authors whose posts they hid, and
+/// requests they reported.
+const kHiddenAuthorsKey = 'rb_hidden_story_authors';
+const kReportedRequestsKey = 'reported_requests';
 
 /// How long raising a request, accepting, releasing or confirming may take
 /// before the app says it's offline and gives the button back.
@@ -368,9 +372,16 @@ class Backend {
   /// (LiveEventsHost says why when it ends any other way).
   bool leaving = false;
 
-  Future<void> signOut() {
+  Future<void> signOut() async {
     leaving = true;
-    return _auth.signOut();
+    try {
+      // What only this phone knows about them isn't for the next person here.
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in const [...EmergencyContactService.keys, kHiddenAuthorsKey, kReportedRequestsKey]) {
+        await prefs.remove(key);
+      }
+    } catch (_) {}
+    await _auth.signOut();
   }
 
   /// Signs out and returns true if the server no longer has this sign-in: it
@@ -440,7 +451,7 @@ class Backend {
       'email-already-in-use' => 'An account already exists for this email. Sign in instead.',
       'weak-password' => 'Choose a stronger password — at least 8 characters.',
       'user-not-found' || 'wrong-password' || 'invalid-credential' => 'Incorrect email or password.',
-      'user-disabled' => 'This account has been disabled. Contact support.',
+      'user-disabled' => kSuspendedNote,
       'too-many-requests' => 'Too many attempts. Wait a few minutes and try again.',
       'network-request-failed' => 'No internet connection. Check your network and try again.',
       'requires-recent-login' => 'Please sign in again to continue.',
@@ -526,7 +537,7 @@ class Backend {
         'is_verified': false,
         'is_banned': false,
         'active_request_id': null,
-        'terms_version': kTermsVersion,
+        'terms_version': kLegalVersion,
         'terms_accepted_at': now,
         'created_at': now,
       });

@@ -1,0 +1,64 @@
+// What people type by hand, as a tester did on 1 January 2027: a number with
+// its country code, an email with one dot too many, a page with a keyboard.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:rakta_bandhan/screens/login_screen.dart';
+import 'package:rakta_bandhan/services/indian_mobile.dart';
+import 'package:rakta_bandhan/widgets/pick_photo.dart';
+import 'package:rakta_bandhan/widgets/tap_guard.dart';
+
+void main() {
+  /// One key after the other, as a keyboard does.
+  String typed(String text) {
+    var value = TextEditingValue.empty;
+    for (final key in text.split('')) {
+      value = const IndianMobileFormatter().formatEditUpdate(value, TextEditingValue(text: value.text + key));
+    }
+    return value.text;
+  }
+
+  String pasted(String text) => const IndianMobileFormatter().formatEditUpdate(TextEditingValue.empty, TextEditingValue(text: text)).text;
+
+  test('a mobile number keeps its own ten digits, typed or pasted', () {
+    for (final text in ['9876543210', '98765 43210', '+91 98765 43210', '+919876543210', '09876543210', '0091 98765-43210']) {
+      expect(typed(text), '9876543210', reason: 'typed $text');
+      expect(pasted(text), '9876543210', reason: 'pasted $text');
+    }
+    expect(typed('9198765432'), '9198765432', reason: 'a number that begins with 91');
+    expect(typed('+91 9198765432'), '9198765432');
+    expect(typed('98765432109'), '9876543210');
+  });
+
+  test('an email no mail server takes is refused before a code is "sent"', () {
+    for (final email in ['ram@gmail..com', '.ram@gmail.com', 'ram@gmail.com.', 'ram.@gmail.com', 'ram@.com', 'ram@gmail']) {
+      expect(LoginScreen.emailPattern.hasMatch(email), isFalse, reason: email);
+    }
+    for (final email in ['ram@gmail.com', 'ram.kumar+blood@mail.co.in']) {
+      expect(LoginScreen.emailPattern.hasMatch(email), isTrue, reason: email);
+    }
+  });
+
+  testWidgets('the keyboard does not come back by itself after another page', (tester) async {
+    final guard = TapGuard();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(navigatorKey: navigator, navigatorObservers: [guard], home: const Scaffold(body: TextField())));
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(tester.testTextInput.isVisible, isTrue);
+    navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('Page'))));
+    await tester.pumpAndSettle();
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isFalse);
+    await tester.pump(TapGuard.window);
+  });
+
+  testWidgets('a phone without a camera app says so', (tester) async {
+    // Here there is no camera either: the plugin throws, as on such a phone.
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => TextButton(onPressed: () => pickPhoto(context, ImageSource.camera), child: const Text('Take a photo'))))));
+    await tester.tap(find.text('Take a photo'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Couldn’t open the camera'), findsOneWidget);
+  });
+}

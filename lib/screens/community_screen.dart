@@ -62,13 +62,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
   /// Authors this person chose to hide ("Hide posts from …") — kept on the
   /// device, so blocking someone never needs to tell them.
   Set<String> _hiddenAuthors = {};
-  static const _hiddenAuthorsKey = 'rb_hidden_story_authors';
 
   @override
   void initState() {
     super.initState();
     SharedPreferences.getInstance().then((prefs) {
-      if (mounted) setState(() => _hiddenAuthors = (prefs.getStringList(_hiddenAuthorsKey) ?? const []).toSet());
+      if (mounted) setState(() => _hiddenAuthors = (prefs.getStringList(kHiddenAuthorsKey) ?? const []).toSet());
     }).catchError((_) {});
     // Reads the public_stats/impact counter, not a `requests` query: a
     // normal user is not allowed to query fulfilled requests (they carry
@@ -139,7 +138,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
             // would also drop every story written before moderation
             // existed (no such field at all).
             final docs = snapshot.data!.where((d) => d.data['is_hidden'] != true && !_hiddenAuthors.contains(d.data['author_uid'])).toList();
-            if (docs.isEmpty) {
+            final hidden = snapshot.data!.any((d) => _hiddenAuthors.contains(d.data['author_uid']));
+            if (docs.isEmpty && !hidden) {
               return RbStatePanel(
                 icon: RbGlyph.community,
                 tone: GlyphTone.gold,
@@ -156,12 +156,20 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   safeCard(() => _storyCard(doc.id, doc.data)),
                   const SizedBox(height: 14),
                 ],
+                if (hidden) RbLink('Show the posts you hid', onTap: _showHidden),
               ],
             );
           },
         ),
       ],
     );
+  }
+
+  Future<void> _showHidden() async {
+    setState(() => _hiddenAuthors = {});
+    try {
+      await (await SharedPreferences.getInstance()).remove(kHiddenAuthorsKey);
+    } catch (_) {}
   }
 
   /// Looks like the start of a post: one slim row, not a card of its own.
@@ -387,7 +395,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         setState(() => _hiddenAuthors = {..._hiddenAuthors, author});
         try {
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setStringList(_hiddenAuthorsKey, _hiddenAuthors.toList());
+          await prefs.setStringList(kHiddenAuthorsKey, _hiddenAuthors.toList());
         } catch (_) {}
         messenger.showSnackBar(const SnackBar(content: Text('You won’t see posts from this person.')));
     }

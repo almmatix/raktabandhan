@@ -84,7 +84,7 @@ class _LiveEventsHostState extends State<LiveEventsHost> with WidgetsBindingObse
     _acceptSub = NativeCall.answered.listen(_answer);
     CallService.instance.live.addListener(_onCallChange);
     _meSub = Backend.instance.myDonorDocStream().listen((me) {
-      if (me.data()?['is_banned'] == true) _leave('This account has been suspended. If you think that is a mistake, email $kLegalContactEmail.');
+      if (me.data()?['is_banned'] == true) _leave(kSuspendedNote);
       // It was there and is gone: deleted on another phone. The sign-in itself
       // goes a moment later, so asking for it now can still find it.
       if (me.exists) _hadProfile = true;

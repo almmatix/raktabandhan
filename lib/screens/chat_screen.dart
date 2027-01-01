@@ -9,6 +9,7 @@ import '../services/backend.dart';
 import '../services/call_service.dart';
 import '../services/chat_service.dart';
 import '../services/maps_link.dart';
+import '../services/phone_privacy.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/call_ready_notice.dart';
@@ -252,10 +253,15 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Phone numbers stay private unless the person chooses to share theirs.
   Future<void> _shareNumber(_Peer peer) async {
+    String? phone;
+    try {
+      phone = (await Backend.instance.myDonorDoc().timeout(const Duration(seconds: 3))).data()?['phone'] as String?;
+    } catch (_) {}
+    if (!mounted) return;
     final confirmed = await ConfirmSheet.show(
       context,
       title: 'Share your number with ${peer.firstName}?',
-      message: '${peer.firstName} will see your phone number in this chat. Only share it if you need to call outside the app.',
+      message: '${peer.firstName} will see your phone number${phone == null ? '' : ' (${maskPhone(phone)})'} in this chat. Only share it if you need to call outside the app.',
       confirmLabel: 'Share my number',
       cancelLabel: 'Not now',
     );

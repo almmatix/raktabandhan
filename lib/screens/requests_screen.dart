@@ -260,7 +260,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
                       icon: RbGlyph.inbox,
                       tone: GlyphTone.success,
                       title: 'No requests near you right now',
-                      message: 'When someone nearby needs your blood group, their request appears here and you’ll get a notification.',
+                      message: 'When someone nearby needs your blood group, their request appears here. With notifications on, you get an alert too.',
                     ),
                   ),
                 if (open.isNotEmpty) _sectionLabel('${open.length} ${open.length == 1 ? 'request' : 'requests'} ${_resting || accepted.isNotEmpty ? 'near you' : 'you can help with'}'),
@@ -503,10 +503,13 @@ class _RequestsScreenState extends State<RequestsScreen> {
     textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
   );
 
-  static Widget _label(String text) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis);
+  static Widget _label(String text) => Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center);
 
-  /// A primary action and an optional secondary one, side by side.
-  Widget _actions({required Widget primary, Widget? secondary}) => Row(
+  /// A primary action and an optional secondary one, side by side; with very
+  /// large text below each other.
+  Widget _actions({required Widget primary, Widget? secondary}) => secondary != null && MediaQuery.textScalerOf(context).scale(10) > 15
+      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [primary, const SizedBox(height: 10), secondary])
+      : Row(
         children: [
           Expanded(flex: secondary == null ? 1 : 3, child: primary),
           if (secondary != null) ...[const SizedBox(width: 10), Expanded(flex: 2, child: secondary)],

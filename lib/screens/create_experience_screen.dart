@@ -10,6 +10,7 @@ import '../widgets/confirm_sheet.dart';
 import '../widgets/dashed_border.dart';
 import '../widgets/pressable.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/pick_photo.dart';
 import '../widgets/rb_ui.dart';
 
 /// "Share an experience" — posts a real story to `community_stories`, shown
@@ -36,7 +37,7 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
   final _focusNode = FocusNode();
   late String _topic = _topics.contains(widget.initialTopic) ? widget.initialTopic! : 'My first donation';
   bool get _editing => widget.editStoryId != null;
-  bool _showBloodGroup = true;
+  bool _showBloodGroup = false; // public, so only if they choose to (privacy policy)
   bool _tagLocation = false;
   XFile? _photo;
   Uint8List? _photoBytes;
@@ -52,10 +53,10 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
         ],
       ),
     );
-    if (source == null) return;
+    if (source == null || !mounted) return;
+    final picked = await pickPhoto(context, source, maxWidth: 1440, maxHeight: 1440, imageQuality: 78);
+    if (picked == null) return;
     try {
-      final picked = await ImagePicker().pickImage(source: source, maxWidth: 1440, maxHeight: 1440, imageQuality: 78);
-      if (picked == null) return;
       final bytes = await picked.readAsBytes();
       if (bytes.length > 2 * 1024 * 1024) {
         if (!mounted) return;
@@ -69,7 +70,7 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
       });
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t open photos. Check the app’s permission in Settings.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t open that photo. Try a different one.')));
     }
   }
 

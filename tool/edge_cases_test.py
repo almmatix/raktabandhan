@@ -333,7 +333,7 @@ def block_and_report():
 @check
 def share_number():
     """The number goes out only after asking, and as a message."""
-    clear_chat(); opened(); show('chat'); find('(input)', 10); never('98765'); icon('More'); tap('Share my number'); says('Share your number with Priya?'); shot('share_number_asks'); tap('Not now'); time.sleep(1); assert not ls(f'requests/{REQ}/messages')
+    clear_chat(); opened(); show('chat'); find('(input)', 10); never('98765'); icon('More'); tap('Share my number'); says('Share your number with Priya?'); says('••••• ••210'); shot('share_number_asks'); tap('Not now'); time.sleep(1); assert not ls(f'requests/{REQ}/messages')
     icon('More'); tap('Share my number'); time.sleep(0.6); tap('Share my number'); m = until(lambda: ls(f'requests/{REQ}/messages'), 8, 'the message'); assert '9876543210' in str(m).replace(' ', ''), m; shot('number_shared')
 
 @check
@@ -442,7 +442,7 @@ def other_peoples_stories():
     quiet_start(); wipe('community_stories', 'reports'); story('first', created_at=now(-60)); story('older', uid=THIRD, author_username=None, body='Without a username'); story('hidden', is_hidden=True)
     opened(); tap('Community'); s = says('Story first', 10); assert any('@lab_other' in t for t in s) and not any('Priya' in t or 'Story hidden' in t for t in s), list(s); shot('stories'); reach('Without a username'); s = says('A donor'); never('Meena', where=s); shot('story_no_username')
     swipe(up=False); swipe(up=False); icon('More', card=0); s = says('Report post'); never('Edit story', 'Delete story', where=s); assert any('Hide posts from @lab_other' in t for t in s), list(s); shot('story_menu'); tap('Report post'); says('Why are you reporting this post?'); tap('Spam or advertising'); says('our team will review', 8); assert ls('reports'), 'no report'
-    time.sleep(4); icon('More', card=0); tap('Hide posts from @lab_other'); says('You won’t see posts from this person.'); never('Story first'); closed(); opened(); tap('Community'); says('Without a username', 10); never('Story first'); shot('story_hidden')
+    time.sleep(4); icon('More', card=0); tap('Hide posts from @lab_other'); says('You won’t see posts from this person.'); never('Story first'); closed(); opened(); tap('Community'); says('Without a username', 10); never('Story first'); shot('story_hidden'); press('Show the posts you hid'); time.sleep(1); swipe(up=False); says('Story first', 8)
 
 @check
 def story_by_hand():
@@ -635,6 +635,57 @@ def delete_by_hand():
     raised('mine_open'); wipe('community_stories'); story('my_own', uid=ME); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); says('Delete your account permanently?'); shot('delete_asks'); tap('Keep my account'); time.sleep(1.5); assert get(f'donors/{ME}'), 'deleted without a yes'
     press('Delete my account'); time.sleep(1); tap('Delete my account'); find('Send me a code', 60); shot('deleted'); assert not get(f'donors/{ME}') and not get(f'donors_public/{ME}') and not get(f'usernames/{ME}') and not get('community_stories/my_own'), 'something of theirs is left'
     assert get('requests/mine_open')['status'] == 'cancelled', get('requests/mine_open'); until(lambda: get(f'requests/{REQ}')['status'] == 'open', 15, 'the accepted request to be open again'); assert not get(f'requests/{REQ}').get('matched_donor_id')
+
+@check
+def delete_without_internet():
+    """Delete my account without internet: it says so within seconds, and nothing happens by itself once the phone is online again."""
+    quiet_start(); opened(); open_my_page('Settings, your data &amp; account')
+    with no_internet(): press('Delete my account'); time.sleep(1); tap('Delete my account'); says('Could not finish deleting your account', 15); shot('delete_offline')
+    time.sleep(12); assert get(f'donors/{ME}') and get(f'usernames/{ME}'), 'deleted by itself after all'; says('Settings')
+
+@check
+def emergency_contact():
+    """A relative's number, typed with +91: kept as ten digits on this phone only, can be called, and is gone for the next person after logging out."""
+    quiet_start(); opened(); open_my_page('Emergency contact'); never('backend'); says('Saved on this phone only'); shot('emergency_empty'); write('Meera Sharma'); write('+91 98765 43211', box=2); press('Save contact')
+    says('Call Meera Sharma', 8); says('••••• ••211'); shot('emergency_saved'); tap('Call Meera Sharma'); until(lambda: PKG not in top(), 10, 'the phone app'); time.sleep(1); shot('emergency_call'); s = ''.join(c for t in screen() for c in t if c.isdigit()); assert '9876543211' in s, s
+    opened(); tell(ME, 'logout'); time.sleep(3); opened(); open_my_page('Emergency contact'); never('Meera'); says('No emergency contact yet'); shot('emergency_gone')
+
+@check
+def no_camera_app():
+    """A phone without a camera: "Take a photo" says so, for the ID and for the profile picture."""
+    cams = set(re.findall(r'packageName=([\w.]+)', sh('cmd package query-activities -a android.media.action.IMAGE_CAPTURE'))); print('    cameras:', cams); assert cams
+    try:
+        for c in cams: sh(f'pm disable-user --user 0 {c}')
+        opened(); open_my_page('Personal information'); press('Upload'); tap('Take a photo'); says('Couldn’t open the camera', 8); shot('no_camera')
+    finally:
+        for c in cams: sh(f'pm enable {c}')
+
+@check
+def typed_place_is_not_the_pin():
+    """A place typed but not chosen: the map doesn't offer the spot it opened on. Chosen from the list, or the map moved by hand, it does."""
+    quiet_start()
+    for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'): refused(p)
+    try:
+        opened(); tap('Need blood yourself?'); says('Who needs blood?'); tap('AB+'); time.sleep(0.6); tap('Normal'); write('Coimbatore'); tap('Alert nearby donors'); says('Choose “Coimbatore” from the list above', 15); shot('typed_only')
+        assert not can_press('Use this location'), 'the spot the map opened on can be taken'; x, y = until(lambda: next((p for t, p in screen().items() if 'Coimbatore' in t and t != 'Coimbatore' and 'Choose' not in t), None), 20, 'the places found'); sh(f'input tap {x} {y}')
+        time.sleep(3); never('from the list above'); shot('typed_chosen'); tap('Use this location'); says('Who needs blood?', 8); s = says('Coimbatore'); shot('typed_in_form')
+    finally:
+        for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'): refused(p, False)
+
+@check
+def location_switched_off():
+    """Location allowed, but switched off on the phone: nothing about it on the Request tab, and on Find it says what is shown instead. A request still tells how far away it is."""
+    quiet_start(); ask('near', location_label='Near hospital')
+    try:
+        sh('settings put secure location_mode 0'); opened(); time.sleep(6); s = screen(); never('Couldn’t get your location', where=s); shot('off_requests'); tap('Find'); says('Couldn’t get your location', 20); says('in your area'); shot('off_find')
+        show('detail', 'near'); s = says('Near hospital', 10); assert any('away' in t for t in s), list(s); never('—', where=[t for t in s if len(t) < 3]); shot('off_distance')
+    finally: sh('settings put secure location_mode 3')
+
+@check
+def donor_list_pulled_up():
+    """Find with the list pulled up: the round button is gone from the search box, and a donor's page shows their @username."""
+    quiet_start(); free(THIRD); opened(); tap('Find'); says('near you', 20); find('Go to my location', 8); w, h = size(); sh(f'input swipe {w // 2} {int(h * .62)} {w // 2} {int(h * .1)} 500'); time.sleep(1.5); never('Go to my location'); shot('list_up')
+    press('Meena'); time.sleep(1); tap('View profile') if 'View profile' in screen() else None; says('@lab_third', 10); shot('donor_username')
 
 @check
 def closed_and_opened():

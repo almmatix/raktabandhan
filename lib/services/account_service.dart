@@ -72,6 +72,8 @@ class AccountService {
   Future<void> deleteMyAccount() async {
     final user = _auth.currentUser;
     if (user == null) return;
+    // No internet: say so now. What follows would wait, and go out hours later.
+    await _db.collection('donors').doc(_uid).get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 10));
     await CallService.instance.endForSignOut();
     // The files first: while the photo server can't be reached nothing else
     // has been taken apart, and the person can simply try again.

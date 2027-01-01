@@ -37,6 +37,9 @@ String friendlyAuthError(Object e) {
 /// Sign in. There is no password: enter your email and we send a 6-digit code
 /// (LoginCodeScreen). A new account then completes registration.
 class LoginScreen extends StatefulWidget {
+  /// No dot first, last or twice in a row: no mail server takes those.
+  static final emailPattern = RegExp(r'^(?!\.)(?!.*\.\.)(?!.*\.@)(?!.*@\.)(?!.*\.$)[^@\s,;:<>()\[\]"\\]+@[^@\s,;:<>()\[\]"\\]+\.[^@\s,;:<>()\[\]"\\]{2,}$');
+
   const LoginScreen({super.key});
 
   @override
@@ -49,7 +52,6 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _emailError;
   String? _error;
 
-  static final emailPattern = RegExp(r'^[^@\s,;:<>()\[\]"\\]+@[^@\s,;:<>()\[\]"\\]+\.[^@\s,;:<>()\[\]"\\]{2,}$');
 
   @override
   void dispose() {
@@ -59,7 +61,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submit() async {
     final email = _emailController.text.trim();
-    if (!emailPattern.hasMatch(email)) {
+    if (!LoginScreen.emailPattern.hasMatch(email)) {
       setState(() => _emailError = 'Enter a valid email address.');
       return;
     }

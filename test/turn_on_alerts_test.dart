@@ -20,4 +20,18 @@ void main() {
     expect(find.text('NEXT'), findsOneWidget);
     expect((await SharedPreferences.getInstance()).getBool('rb_alerts_offered'), isTrue, reason: 'offered once per phone');
   });
+
+  testWidgets('with large text "Notifications" stays one word on one line', (tester) async {
+    tester.view.physicalSize = const Size(360, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.lightTheme,
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)), child: child!),
+      home: const TurnOnAlertsScreen(next: Text('NEXT')),
+    ));
+    await tester.pump();
+    expect(tester.getSize(find.text('Notifications')).height, lessThan(15 * 1.5 * 2));
+    expect(tester.takeException(), isNull);
+  });
 }

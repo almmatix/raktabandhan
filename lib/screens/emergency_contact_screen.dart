@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/emergency_contact_service.dart';
+import '../services/indian_mobile.dart';
 import '../services/phone_privacy.dart';
 import '../theme/app_colors.dart';
 import '../widgets/loading_button.dart';
@@ -7,11 +9,8 @@ import '../widgets/rb_ui.dart';
 import '../widgets/state_card.dart';
 import '../widgets/rb_icon.dart';
 
-/// Emergency contact capture.
-///
-/// Backed by MockEmergencyContactService — see that file for the backend
-/// boundary. Device-local until the donor schema carries the field, which
-/// the screen tells the user rather than implying a synced record.
+/// Someone to call if something goes wrong during a donation: saved on this
+/// phone only, which the page says.
 class EmergencyContactScreen extends StatefulWidget {
   const EmergencyContactScreen({super.key});
 
@@ -20,7 +19,7 @@ class EmergencyContactScreen extends StatefulWidget {
 }
 
 class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
-  final EmergencyContactService _service = MockEmergencyContactService();
+  final _service = EmergencyContactService();
 
   final _nameController = TextEditingController();
   final _relationshipController = TextEditingController();
@@ -94,6 +93,11 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Emergency contact saved')),
     );
+  }
+
+  Future<void> _call() async {
+    final opened = await launchUrl(Uri(scheme: 'tel', path: '+91${_contact!.phone}')).catchError((_) => false);
+    if (!opened && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t open the phone app.')));
   }
 
   @override
@@ -211,6 +215,12 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        ElevatedButton.icon(
+          onPressed: _call,
+          icon: const RbIcon(RbGlyph.phone, size: 16),
+          label: Text('Call ${contact.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        const SizedBox(height: 10),
         OutlinedButton(
           onPressed: () => setState(() => _editing = true),
           child: const Text('Edit contact'),
@@ -234,7 +244,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              'Add someone we can reach if something goes wrong during a donation.',
+              'Someone to call from here if something goes wrong during a donation.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.5),
             ),
@@ -264,6 +274,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           TextField(
             controller: _phoneController,
             keyboardType: TextInputType.phone,
+            inputFormatters: const [IndianMobileFormatter()],
             decoration: InputDecoration(
               hintText: _contact == null ? '10-digit number' : 'New number, or leave empty to keep ${maskPhone(_contact!.phone)}',
               errorText: _phoneError,
@@ -297,7 +308,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           borderRadius: BorderRadius.circular(14),
         ),
         child: const Text(
-          'Saved on this device only. Emergency contacts will sync to your account once the backend field is added.',
+          'Saved on this phone only, until you log out. Nobody else can see it, and that includes Rakta Bandhan.',
           style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
         ),
       );

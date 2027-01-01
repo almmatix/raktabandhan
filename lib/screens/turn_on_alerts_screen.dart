@@ -177,6 +177,8 @@ class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> with WidgetsBin
       _Ask.refused => OutlinedButton(onPressed: Geolocator.openAppSettings, style: OutlinedButton.styleFrom(padding: _compact), child: const Text('Open settings')),
       _Ask.idle => ElevatedButton(onPressed: onAllow, style: ElevatedButton.styleFrom(padding: _compact), child: const Text('Allow')),
     };
+    // With very large text the button left no room for the word beside it.
+    final below = MediaQuery.textScalerOf(context).scale(10) > 13;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -192,11 +194,12 @@ class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> with WidgetsBin
               RbIcon(icon, size: 18, color: AppColors.brandRed),
               const SizedBox(width: 10),
               Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm))),
-              action,
+              if (!below) action,
             ],
           ),
           const SizedBox(height: 8),
           Text(reason, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.45)),
+          if (below) ...[const SizedBox(height: 10), action],
         ],
       ),
     );

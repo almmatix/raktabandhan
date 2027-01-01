@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/backend.dart';
 import '../theme/app_colors.dart';
@@ -38,7 +37,7 @@ class RequestDetailScreen extends StatefulWidget {
 }
 
 class _RequestDetailScreenState extends State<RequestDetailScreen> {
-  Position? _position;
+  ({double lat, double lng})? _me;
   bool _isAccepting = false;
   late final Stream<Map<String, dynamic>?> _doc = Backend.instance.requestStream(widget.requestId);
   late final Future<String?> _cannotAccept = _whyNot();
@@ -46,11 +45,21 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   @override
   void initState() {
     super.initState();
-    // Distance only when we truly know where the donor is.
-    Backend.instance.preciseLocation().then((p) {
-      if (mounted) setState(() => _position = p);
-    });
+    _findMe();
     _loadReported();
+  }
+
+  /// For the distance: the phone's position, else the area they registered
+  /// with, which is what the list goes by.
+  Future<void> _findMe() async {
+    final here = await Backend.instance.preciseLocation();
+    Map<String, dynamic>? me;
+    try {
+      if (here == null) me = (await Backend.instance.myDonorDoc()).data();
+    } catch (_) {}
+    final lat = here?.latitude ?? (me?['lat'] as num?)?.toDouble();
+    final lng = here?.longitude ?? (me?['lng'] as num?)?.toDouble();
+    if (mounted && lat != null && lng != null) setState(() => _me = (lat: lat, lng: lng));
   }
 
   Future<String?> _whyNot() async {
@@ -65,13 +74,12 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   }
 
   static const _reportReasons = ['Fake request', 'Asks for money', 'Duplicate', 'Wrong blood group', 'Something else'];
-  static const _reportedKey = 'reported_requests';
   bool _reported = false;
 
   Future<void> _loadReported() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final reported = prefs.getStringList(_reportedKey) ?? const [];
+      final reported = prefs.getStringList(kReportedRequestsKey) ?? const [];
       if (mounted && reported.contains(widget.requestId)) setState(() => _reported = true);
     } catch (_) {}
   }
@@ -106,7 +114,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       setState(() => _reported = true);
       messenger.showSnackBar(const SnackBar(content: Text('Thanks — our team will review this request.')));
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_reportedKey, [...?prefs.getStringList(_reportedKey), widget.requestId]);
+      await prefs.setStringList(kReportedRequestsKey, [...?prefs.getStringList(kReportedRequestsKey), widget.requestId]);
     } catch (_) {
       if (!_reported) messenger.showSnackBar(const SnackBar(content: Text('Could not send the report. Please try again.')));
     }
@@ -202,9 +210,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             final createdAt = (data['created_at'] as Timestamp?)?.toDate();
             final lat = (data['lat'] as num?)?.toDouble();
             final lng = (data['lng'] as num?)?.toDouble();
-            final distance = (_position != null && lat != null && lng != null)
-                ? '${kmText(distanceKm(_position!.latitude, _position!.longitude, lat, lng))} away'
-                : '—';
+            final distance = (_me != null && lat != null && lng != null) ? '${kmText(distanceKm(_me!.lat, _me!.lng, lat, lng))} away' : null;
 
             final myUid = Backend.instance.currentUser?.uid;
             final isMine = data['requester_uid'] == myUid;
@@ -267,7 +273,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                               spacing: 14,
                               runSpacing: 6,
                               children: [
-                                _metaChip(RbGlyph.pin, distance),
+                                if (distance != null) _metaChip(RbGlyph.pin, distance),
                                 _metaChip(RbGlyph.hourglass, '$units ${units == 1 ? 'unit' : 'units'}'),
                                 _metaChip(RbGlyph.clock, createdAt == null ? '—' : _timeAgo(createdAt)),
                               ],

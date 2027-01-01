@@ -13,6 +13,7 @@ import '../widgets/health_declaration_sheet.dart';
 import '../widgets/urgent_alert_toggle.dart';
 import '../widgets/logout_flow.dart';
 import '../widgets/pulsing_dot.dart';
+import '../widgets/pick_photo.dart';
 import '../widgets/rb_ui.dart';
 import 'cooldown_screen.dart';
 import 'donation_history_screen.dart';
@@ -96,8 +97,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await _runPhotoAction(() => Backend.instance.removeProfilePhoto(), 'Photo removed.');
       return;
     }
-    final picked = await ImagePicker().pickImage(
-      source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+    final picked = await pickPhoto(
+      context,
+      choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
       maxWidth: 720,
       maxHeight: 720,
       imageQuality: 80,
@@ -450,7 +452,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   resting && reactivateAt != null
                       ? 'Paused during your recovery — it switches back on its own'
                       : isAvailable
-                          ? 'On — nearby requesters can find you and alerts can reach you'
+                          ? 'On — people nearby who need blood can find you'
                           : 'Off — you’re hidden from the donor map and alerts',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.35),
                 ),

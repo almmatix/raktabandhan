@@ -132,6 +132,14 @@ class _DonorDetailsScreenState extends State<DonorDetailsScreen> {
                     const SizedBox(height: 14),
                     Text(widget.name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.display(fontSize: 25, color: AppColors.ink, height: 1.15)),
+                    FutureBuilder(
+                      future: _public,
+                      builder: (context, snap) {
+                        final username = snap.data?['username'] as String?;
+                        if (username == null) return const SizedBox.shrink();
+                        return Padding(padding: const EdgeInsets.only(top: 4), child: Text('@$username', textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.ink2)));
+                      },
+                    ),
                     const SizedBox(height: 10),
                     Wrap(
                       alignment: WrapAlignment.center,
