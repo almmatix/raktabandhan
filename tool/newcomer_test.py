@@ -32,6 +32,12 @@ def uid_of(mail):
     q = urllib.request.Request('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/rakta-bandhan-india/accounts:lookup', headers={'Authorization': 'Bearer owner', 'Content-Type': 'application/json'}, data=json.dumps({'email': [mail]}).encode())
     return (json.loads(urllib.request.urlopen(q, timeout=10).read()).get('users') or [{}])[0].get('localId')
 
+def nobody_yet():
+    """The people of the check before, or of a first try, are gone from the server: each check registers its own."""
+    urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:9099/emulator/v1/projects/rakta-bandhan-india/accounts', headers={'Authorization': 'Bearer owner'}, method='DELETE'), timeout=10).read()
+    for c in ('usernames', 'donors', 'donors_public', 'login_codes'):
+        for k in ls(c): delete(f'{c}/{k}')
+
 def ask_code(mail, clear=False): write(mail, clear=clear); tap('Send me a code'); says('Enter your code', 20); time.sleep(1); return code_of(mail)
 def enter(code): sh(f'input text {code}')  # the boxes have the keyboard from the start
 def sign_in(mail): enter(ask_code(mail)); says('Your data, handled carefully', 30)
@@ -194,6 +200,6 @@ def store_permissions():
 def main(words):
     sys.stdout.reconfigure(encoding='utf-8'); adb('root'); subprocess.run([ADB, '-s', SERIAL, 'wait-for-device'], timeout=60)
     sh('svc power stayon true; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global wifi_scan_always_enabled 1'); adb('emu', 'geo', 'fix', '80.2754', '13.0836')
-    failed, _ = run(words, lambda: None); print(f'\n{len(failed)} failed: {", ".join(failed)}' if failed else '\nAll passed'); return 1 if failed else 0
+    failed, _ = run(words, nobody_yet); print(f'\n{len(failed)} failed: {", ".join(failed)}' if failed else '\nAll passed'); return 1 if failed else 0
 
 if __name__ == '__main__': sys.exit(main(sys.argv[1:]))

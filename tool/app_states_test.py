@@ -66,6 +66,11 @@ def says(text, wait=8):
         if at := in_picture(text, 'read'): print(f'    "{text}" read from the picture'); return {**s, text: at}
         assert time.time() < end, f'the screen should say "{text}", it says: ' + ' | '.join(s).replace('&#10;', ' ')[:400]
 
+def sees(text, seconds):
+    """[says] for a page that never stands still: Android's list waits for that, up to ten seconds a time. Pictures don't."""
+    if not shutil.which('tesseract'): return says(text, seconds)
+    until(lambda: shot('read') or in_picture(text, 'read'), seconds, f'"{text}" on the screen')
+
 def flashes(text, seconds=7):
     """A message that is gone after four seconds: one picture after another first, all of them read afterwards."""
     if not shutil.which('tesseract'): return says(text, seconds)
@@ -222,9 +227,9 @@ def resting_donor_is_told_first():
 @check
 def urgent_alarm_stays_and_goes():
     """The full-screen alarm stays, also with animations off (as on these phones), and closes when somebody else accepts."""
-    quiet_start(); update(f'donors/{ME}', {'urgent_alerts': True}); opened(); rid = ask(f'alarm_{int(time.time())}'); says('View request', 15); time.sleep(12); says('View request', 3); shot('urgent_alarm')
+    quiet_start(); update(f'donors/{ME}', {'urgent_alerts': True}); opened(); rid = ask(f'alarm_{int(time.time())}'); sees('View request', 25); time.sleep(12); sees('View request', 8); shot('urgent_alarm')
     update(f'requests/{rid}', {'status': 'matched', 'matched_donor_id': THIRD, 'matched_donor_name': 'Meena Iyer', 'matched_at': now()})
-    until(lambda: not any('View request' in t for t in screen()), 8, 'the alarm to close')
+    sees('Near you', 10); assert 'View request' not in ' '.join(screen()), 'the alarm is still there'
 
 @check
 def double_tap_on_screen():

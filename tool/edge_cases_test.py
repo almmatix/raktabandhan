@@ -603,7 +603,7 @@ def available_switch():
 @check
 def username_rules():
     """Too short, wrong letters or taken: refused with the reason. Changed ten days ago: not yet, with the date."""
-    opened(); open_my_page('@lab_me'); says('Your username'); shot('username')
+    delete('usernames/arun_gives'); opened(); open_my_page('@lab_me'); says('Your username'); shot('username')
     for bad, why in (('ab', 'Use 3–20'), ('9lives', 'Use 3–20'), ('Lab_Me', 'Use 3–20'), ('lab_other', 'Already taken')): write(bad, clear=True); says(why, 8); shot('username_' + bad)
     write('arun_gives', clear=True); says('Available', 8); tap('Save username'); until(lambda: get(f'donors/{ME}')['username'] == 'arun_gives' and get(f'donors_public/{ME}')['username'] == 'arun_gives', 10, 'the new name'); assert get('usernames/arun_gives')['uid'] == ME and not get(f'usernames/{ME}'), 'the old name is still held'
     time.sleep(2); closed(); opened(); open_my_page('@arun_gives'); says('You can change it again on'); assert not can_press('Save username'); shot('username_wait'); delete('usernames/arun_gives')
@@ -632,7 +632,7 @@ def id_photo():
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
     for again in range(3):
         tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); all_ = nodes()
-        pic = next((n for n in all_ if n['name'].startswith('Photo') and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in all_ if n['clickable'] == 'true' and n['y'] > h * .3 and n['x'] < w * .4 and not n['name']), None)
+        pic = next((n for n in all_ if n['name'].startswith('Photo ') and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in all_ if n['clickable'] == 'true' and n['y'] > h * .3 and n['x'] < w * .4 and not n['name']), None)
         if not pic and 'Show roots' in screen():  # by hand then: the menu, Downloads, the file
             tap('Show roots'); time.sleep(1); shot('id_roots')
             if 'Downloads' in screen(): tap('Downloads'); time.sleep(2); shot('id_downloads'); pic = next((n for n in nodes() if n['name'].startswith('id_card')), None)
@@ -776,12 +776,11 @@ def emergency_contact():
 @check
 def no_camera_app():
     """A phone without a camera: "Take a photo" says so, for the ID and for the profile picture."""
+    for p in re.findall(r'package:(\S*camera\S*)', sh('pm list packages -d')): sh(f'pm enable {p}')  # a phone switched off within seconds of the first try forgets that it was on again
     cams = set(re.findall(r'packageName=([\w.]+)', sh('cmd package query-activities -a android.media.action.IMAGE_CAPTURE'))); print('    cameras:', cams); assert cams
     try:
         for c in cams: sh(f'pm disable-user --user 0 {c}')
-        opened(); open_my_page('Personal information'); press('Upload'); tap('Take a photo')
-        try: says('Couldn’t open the camera', 6)
-        except AssertionError: press('Upload'); tap('Take a photo'); says('Couldn’t open the camera', 6)  # the message stays 4 seconds, one look at a busy phone can take 9
+        opened(); open_my_page('Personal information'); press('Upload'); tap('Take a photo'); flashes('open the camera')
         shot('no_camera')
     finally:
         for c in cams: sh(f'pm enable {c}')

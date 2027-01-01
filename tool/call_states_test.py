@@ -148,6 +148,9 @@ def heard(name):
     try:
         with open(f'{SHOTS}/{name}.txt', 'w', encoding='utf-8') as f: f.write('\n'.join(screen()) + '\n\n' + sh(f'pidof {PKG}; dumpsys media.audio_flinger; dumpsys audio; dumpsys vibrator_manager'))
     except subprocess.TimeoutExpired: pass
+def waiting(name):
+    """Where every part of our app stands right now, from Android itself: whether the app is at fault, or waits for an Android that doesn't answer."""
+    with open(f'{SHOTS}/{name}_app.txt', 'w', encoding='utf-8') as f: f.write(sh(f'p=$(pidof {PKG}) && kill -3 $p && sleep 2 && cd /data/anr && head -c 200000 $(ls -t | head -1)'))
 def online(on):
     word = 'enable' if on else 'disable'
     sh(f'svc wifi {word}; svc data {word}')
@@ -711,7 +714,8 @@ def normal_call_during():
             else: sh('input tap %d %d' % until(lambda: shot('sim_ringing') or spot('sim_ringing', GREEN, 5000), 15, 'the banner of the normal call'))  # "Answer": the call key goes past Android 10's own rule that the other call is held first
             try: return until(lambda: sorted(on_phone()) == ['ACTIVE', 'ON_HOLD'], 6, 'one call to be on and one on hold')
             except AssertionError:
-                if again == 3 or '5551234' in adb('emu', 'gsm', 'list'): raise
+                if '5551234' in adb('emu', 'gsm', 'list'): raise
+                if again == 3: raise PhoneBroken('the simulated network drops or loses every normal call')
                 print('    the simulated network dropped the normal call as it was answered: once more'); until(lambda: on_phone() == ['ACTIVE'], 6, 'ours to go on')
     try:
         for who in ('they', 'we'):
@@ -863,12 +867,14 @@ def reset():
     """Whatever the last check left: calls, ringing, a locked or offline phone."""
     if state(OTHER).get('live') == 'true': tell(OTHER, 'hangup')
     if on_phone(): sh(f'kill -9 {pid()}'); time.sleep(2)  # force-stopped with a call on, the app can't reach Android's call list again before a restart
-    if 'com.google.android.gms/' in top(): key('BACK'); time.sleep(1)  # its question stays on top of the closed app, and opening the app only brings that back
+    if re.search('com.google.android.gms/|photopicker', top()): key('BACK'); time.sleep(1)  # Google's question, or its photos, stay on top of the closed app, and opening the app only brings that back
     sh(f'am force-stop {PKG}; cmd statusbar collapse'); online(True); unlock(); seed()
 
+class PhoneBroken(Exception): """The simulated phone no longer does its part: start it again."""
+
 def hangs():
-    """How often Android itself stood still. The simulated phone's GPS part can lock it up when the app is killed; until a restart no check says anything about the app."""
-    try: return int(sh("dumpsys dropbox | grep -cE 'system_server_(anr|pre_watchdog|watchdog)'"))
+    """How often Android itself stood still. The simulated phone's GPS part can lock it up when the app is killed or asks where it is; until a restart no check says anything about the app."""
+    try: return -1 if 'DUMP TIMEOUT' in sh('dumpsys -t 6 location | tail -3') else int(sh("dumpsys dropbox | grep -cE 'system_server_(anr|pre_watchdog|watchdog)'")) + int(sh('logcat -d -s Watchdog:I | grep -c WAITED_'))
     except (subprocess.TimeoutExpired, ValueError): return -1
 
 def run(words, reset):
@@ -881,7 +887,10 @@ def run(words, reset):
         t = time.time()
         try: reset(); f(); until(lambda: not on_phone(), 8, "Android's own list of calls to be empty"); print(f'PASS  {name} ({time.time() - t:.0f}s): {f.__doc__}')
         except Exception as e:
-            failed.append(name); hung = not 0 <= hangs() <= before; at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
+            failed.append(name)
+            try: waiting('FAIL_' + name)
+            except (subprocess.TimeoutExpired, OSError): pass
+            hung = isinstance(e, PhoneBroken) or not 0 <= hangs() <= before; at = [s for s in traceback.extract_tb(e.__traceback__) if s.name == name][-1:]
             try: hung or (shot('FAIL_' + name), heard('FAIL_' + name))
             except subprocess.TimeoutExpired: hung = True
             print(f'{"FROZE" if hung else "FAIL "} {name} ({time.time() - t:.0f}s): {f.__doc__}\n      {type(e).__name__}: {e}', *(f'\n      line {s.lineno}: {s.line[:200]}' for s in at))
