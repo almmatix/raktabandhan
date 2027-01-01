@@ -108,6 +108,14 @@ const kNoConnectionMessage = 'No connection. Try again.';
 /// The rules refuse a request or an accept under a name over 100 characters.
 const kMaxNameLength = 60;
 
+/// What is wrong with a name as typed, or null. "..." and "12345" are no names:
+/// other people read this one on a request.
+String? validateName(String name) => name.trim().isEmpty
+    ? 'Name is required'
+    : !RegExp(r'\p{L}', unicode: true).hasMatch(name)
+        ? 'Enter your name in letters'
+        : null;
+
 /// First word of a name — all that `donors_public` and other donors see.
 String firstWordOf(String name) => name.trim().split(RegExp(r'\s+')).first;
 

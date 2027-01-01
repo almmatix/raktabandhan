@@ -1,9 +1,11 @@
 // What people type by hand, as a tester did on 1 January 2027: a number with
 // its country code, an email with one dot too many, a page with a keyboard.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:rakta_bandhan/screens/login_screen.dart';
+import 'package:rakta_bandhan/services/backend.dart';
 import 'package:rakta_bandhan/services/indian_mobile.dart';
 import 'package:rakta_bandhan/widgets/pick_photo.dart';
 import 'package:rakta_bandhan/widgets/tap_guard.dart';
@@ -28,6 +30,15 @@ void main() {
     expect(typed('9198765432'), '9198765432', reason: 'a number that begins with 91');
     expect(typed('+91 9198765432'), '9198765432');
     expect(typed('98765432109'), '9876543210');
+  });
+
+  test('dots and digits are no name; one in any script is', () {
+    for (final name in ['', '  ', '...', '12345']) {
+      expect(validateName(name), isNotNull, reason: name);
+    }
+    for (final name in ['Arun', 'J. Kumar', 'அருண்', 'प्रिया', 'R2 Devi']) {
+      expect(validateName(name), isNull, reason: name);
+    }
   });
 
   test('an email no mail server takes is refused before a code is "sent"', () {
@@ -55,7 +66,9 @@ void main() {
   });
 
   testWidgets('a phone without a camera app says so', (tester) async {
-    // Here there is no camera either: the plugin throws, as on such a phone.
+    const channel = MethodChannel('plugins.flutter.io/image_picker');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => throw PlatformException(code: 'no_available_camera'));
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) => TextButton(onPressed: () => pickPhoto(context, ImageSource.camera), child: const Text('Take a photo'))))));
     await tester.tap(find.text('Take a photo'));
     await tester.pumpAndSettle();

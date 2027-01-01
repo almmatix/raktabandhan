@@ -641,14 +641,13 @@ def delete_without_internet():
     """Delete my account without internet: it says so within seconds, and nothing happens by itself once the phone is online again."""
     quiet_start(); opened(); open_my_page('Settings, your data &amp; account')
     with no_internet(): press('Delete my account'); time.sleep(1); tap('Delete my account'); says('Could not finish deleting your account', 15); shot('delete_offline')
-    time.sleep(12); assert get(f'donors/{ME}') and get(f'usernames/{ME}'), 'deleted by itself after all'; says('Settings')
+    time.sleep(12); assert get(f'donors/{ME}') and get(f'usernames/{ME}'), 'deleted by itself after all'; find('Delete my account')
 
 @check
 def emergency_contact():
-    """A relative's number, typed with +91: kept as ten digits on this phone only, can be called, and is gone for the next person after logging out."""
+    """A relative's number, typed with +91: kept as ten digits on this phone only, and is gone for the next person after logging out."""
     quiet_start(); opened(); open_my_page('Emergency contact'); never('backend'); says('Saved on this phone only'); shot('emergency_empty'); write('Meera Sharma'); write('+91 98765 43211', box=2); press('Save contact')
-    says('Call Meera Sharma', 8); says('••••• ••211'); shot('emergency_saved'); tap('Call Meera Sharma'); until(lambda: PKG not in top(), 10, 'the phone app'); time.sleep(1); shot('emergency_call'); s = ''.join(c for t in screen() for c in t if c.isdigit()); assert '9876543211' in s, s
-    opened(); tell(ME, 'logout'); time.sleep(3); opened(); open_my_page('Emergency contact'); never('Meera'); says('No emergency contact yet'); shot('emergency_gone')
+    says('Edit contact', 8); says('Meera Sharma'); says('••••• ••211'); shot('emergency_saved'); tell(ME, 'logout'); time.sleep(3); opened(); open_my_page('Emergency contact'); never('Meera'); says('No emergency contact yet'); shot('emergency_gone')
 
 @check
 def no_camera_app():
@@ -673,13 +672,22 @@ def typed_place_is_not_the_pin():
         for p in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'): refused(p, False)
 
 @check
-def location_switched_off():
+def area_changed():
+    """Change my area: the neighbourhood others see changes with it on the same page, not only after coming back."""
+    quiet_start(); opened(); open_my_page('Personal information'); says('Approx. area: Chennai'); press('Change my area'); says('Where do you usually live or work?', 12); write('Coimbatore')
+    x, y = until(lambda: next((p for t, p in screen().items() if 'Coimbatore' in t and t != 'Coimbatore' and 'Choose' not in t), None), 20, 'the places found'); sh(f'input tap {x} {y}'); until(lambda: can_press('Use this area'), 20, 'the button'); tap('Use this area')
+    says('Your area is updated', 25); s = says('Approx. area:', 10); never('Approx. area: Chennai', where=s); shot('area_changed'); print('    now:', get(f'donors_public/{ME}')['area'])
+
+@check
+def location_note_on_find():
     """Location allowed, but switched off on the phone: nothing about it on the Request tab, and on Find it says what is shown instead. A request still tells how far away it is."""
-    quiet_start(); ask('near', location_label='Near hospital')
+    quiet_start(); ask('near', location_label='Near hospital'); google['answer'] = False; sh('settings put secure location_mode 0; cmd location set-location-enabled false')
     try:
-        sh('settings put secure location_mode 0'); opened(); time.sleep(6); s = screen(); never('Couldn’t get your location', where=s); shot('off_requests'); tap('Find'); says('Couldn’t get your location', 20); says('in your area'); shot('off_find')
+        opened(); time.sleep(8); s = screen(); no = next((t for t in s if t.lower() == 'no thanks'), None)
+        if no: tap(no); time.sleep(3); s = screen()
+        never('Couldn’t get your location', where=s); shot('off_requests'); tap('Find'); says('Couldn’t get your location', 20); says('in your area'); shot('off_find')
         show('detail', 'near'); s = says('Near hospital', 10); assert any('away' in t for t in s), list(s); never('—', where=[t for t in s if len(t) < 3]); shot('off_distance')
-    finally: sh('settings put secure location_mode 3')
+    finally: google['answer'] = True; sh('settings put secure location_mode 3; cmd location set-location-enabled true')
 
 @check
 def donor_list_pulled_up():

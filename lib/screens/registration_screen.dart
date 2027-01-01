@@ -221,7 +221,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     final whatsapp = _whatsappController.text.trim();
 
     setState(() {
-      _nameError = name.isEmpty ? 'Name is required' : null;
+      _nameError = validateName(name);
       _usernameError = validateUsername(username);
       _whatsappError = whatsapp.isEmpty
           ? 'Mobile number is required'

@@ -26,7 +26,7 @@ class PersonalInformationScreen extends StatefulWidget {
 }
 
 class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
-  late final Future<String?> _publicArea = Backend.instance.myPublicArea();
+  late Future<String?> _publicArea = Backend.instance.myPublicArea();
   late final Future<bool> _whatsApp = Backend.instance.phoneCheck().then((c) => c.available, onError: (Object _) => false);
   bool _confirming = false;
 
@@ -376,6 +376,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await Backend.instance.updateMyLocation(lat: picked.lat, lng: picked.lng, label: picked.label);
+      if (mounted) setState(() => _publicArea = Backend.instance.myPublicArea());
       messenger.showSnackBar(const SnackBar(content: Text('Your area is updated. Nearby requests will now match your new area.')));
     } catch (_) {
       messenger.showSnackBar(const SnackBar(content: Text('Couldn’t update your area. Please try again.')));
@@ -465,7 +466,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     final name = widget.nameController.text.trim();
     final phone = widget.phoneController.text.trim();
     setState(() {
-      _nameError = name.isEmpty ? 'Name is required' : null;
+      _nameError = validateName(name);
       _phoneError = phone.isNotEmpty && !RegExp(r'^[6-9]\d{9}$').hasMatch(phone) ? 'Enter a valid 10-digit mobile number' : null;
     });
     if (_nameError != null || _phoneError != null) return;

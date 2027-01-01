@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../services/emergency_contact_service.dart';
 import '../services/indian_mobile.dart';
 import '../services/phone_privacy.dart';
@@ -9,7 +8,7 @@ import '../widgets/rb_ui.dart';
 import '../widgets/state_card.dart';
 import '../widgets/rb_icon.dart';
 
-/// Someone to call if something goes wrong during a donation: saved on this
+/// The person to tell if something goes wrong during a donation: saved on this
 /// phone only, which the page says.
 class EmergencyContactScreen extends StatefulWidget {
   const EmergencyContactScreen({super.key});
@@ -93,11 +92,6 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Emergency contact saved')),
     );
-  }
-
-  Future<void> _call() async {
-    final opened = await launchUrl(Uri(scheme: 'tel', path: '+91${_contact!.phone}')).catchError((_) => false);
-    if (!opened && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t open the phone app.')));
   }
 
   @override
@@ -215,12 +209,6 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        ElevatedButton.icon(
-          onPressed: _call,
-          icon: const RbIcon(RbGlyph.phone, size: 16),
-          label: Text('Call ${contact.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-        const SizedBox(height: 10),
         OutlinedButton(
           onPressed: () => setState(() => _editing = true),
           child: const Text('Edit contact'),
@@ -244,7 +232,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              'Someone to call from here if something goes wrong during a donation.',
+              'The person you would want told if something goes wrong during a donation.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.5),
             ),
