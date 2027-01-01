@@ -215,7 +215,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const RbSectionLabel('Available to donate'),
                     RbListGroup(
                       children: [
-                        _availabilityCard(isAvailable: isAvailable, resting: resting, reactivateAt: reactivateAt, healthDeclared: data['health_declared_at'] != null),
+                        _availabilityCard(isAvailable: isAvailable, helping: data['active_request_id'] != null, resting: resting, reactivateAt: reactivateAt, healthDeclared: data['health_declared_at'] != null),
                         const UrgentAlertToggle(asCard: false),
                       ],
                     ),
@@ -428,7 +428,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       );
 
-  Widget _availabilityCard({required bool isAvailable, required bool resting, required DateTime? reactivateAt, required bool healthDeclared}) {
+  Widget _availabilityCard({required bool isAvailable, required bool helping, required bool resting, required DateTime? reactivateAt, required bool healthDeclared}) {
     final saving = _pendingAvailability != null;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
@@ -451,7 +451,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Text(
                   resting && reactivateAt != null
                       ? 'Paused during your recovery — it switches back on its own'
-                      : isAvailable
+                      : isAvailable && helping
+                          ? 'On — others can’t find you while you’re helping someone'
+                          : isAvailable
                           ? 'On — people nearby who need blood can find you'
                           : 'Off — you’re hidden from the donor map and alerts',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.35),

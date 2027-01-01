@@ -465,7 +465,7 @@ def own_request_first():
 @check
 def back_online_by_itself():
     """The internet goes and comes while a list is open: the new request appears without touching anything."""
-    quiet_start(); opened(); says('No requests near you right now')
+    quiet_start(); opened(); tap('Near you'); says('No requests near you right now')  # it opens on "Yours" when the phone remembers a match
     with no_internet(): ask('later', location_label='Later hospital'); time.sleep(5)
     t = time.time(); says('Later hospital', 60); print(f'    there {time.time() - t:.0f}s after the internet came back')
 
@@ -505,7 +505,7 @@ def story_by_hand():
     time.sleep(4)
     with no_internet(): icon('Story options', card=0); tap('Delete story'); says('Delete this story?'); tap('Delete'); says('No connection', 18); says('It was easy'); shot('story_delete_offline')
     time.sleep(10); assert ls('community_stories'), 'deleted later by itself'; says('It was easy')
-    icon('Story options', card=0); tap('Delete story'); says('Delete this story?'); shot('story_delete_asks'); tap('Delete'); until(lambda: not ls('community_stories'), 8, 'the story to go'); says('No stories yet', 8)
+    icon('Story options', card=0); tap('Delete story'); says('Delete this story?'); shot('story_delete_asks'); tap('Delete'); until(lambda: not ls('community_stories'), 8, 'the story to go'); t = time.time(); says('No stories yet', 30); print(f'    gone from the list {time.time() - t:.0f}s later')  # the lists take a moment to follow again after the minute without internet
 
 def testimonial_sheet(): tap('Community'); press('Testimonials'); tap('Add a testimonial', 10); return says('Your testimonial')
 
@@ -599,9 +599,10 @@ def edit_details():
 
 @check
 def available_switch():
-    """Off and on: saved for me and for those who search; during the rest period it stays off and says why."""
+    """Off and on: saved for me and for those who search; while helping someone and during the rest period it says why others can't find me."""
     both = lambda want: (get(f'donors/{ME}')['is_available'], get(f'donors_public/{ME}')['is_available']) == (want, want)
-    opened(); tap('My Page'); time.sleep(1); switch('Available to donate'); until(lambda: both(False), 8, 'the switch to be saved'); says('hidden from the donor map'); shot('not_available'); switch('Available to donate'); until(lambda: both(True), 8, 'the switch to be on again'); says('people nearby who need blood can find you'); shot('available')
+    opened(); tap('My Page'); says('others can’t find you while you’re helping someone', 8); shot('on_while_helping'); update(f'donors/{ME}', {'active_request_id': None}); says('people nearby who need blood can find you', 8)
+    switch('Available to donate'); until(lambda: both(False), 8, 'the switch to be saved'); says('hidden from the donor map'); shot('not_available'); switch('Available to donate'); until(lambda: both(True), 8, 'the switch to be on again'); says('people nearby who need blood can find you'); shot('available')
     for c in ('donors', 'donors_public'): update(f'{c}/{ME}', {'is_available': False})
     update(f'donors/{ME}', {'reactivation_scheduled_at': now(60 * 86400), 'active_request_id': None}); says('Paused during your recovery', 8); shot('resting_my_page'); n = next(n for n in nodes() if n['checkable'] == 'true'); assert n['enabled'] == 'false', n; touch(n); time.sleep(2); assert both(False)
 
