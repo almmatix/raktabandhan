@@ -14,6 +14,7 @@ import '../widgets/blood_group_droplet.dart';
 import '../widgets/rb_icon.dart';
 import '../widgets/pick_photo.dart';
 import '../widgets/rb_ui.dart';
+import '../widgets/say_while.dart';
 
 /// The donor's own record: identity, verification, location and the two
 /// fields they can edit (name, mobile number). The phone number is only
@@ -367,14 +368,14 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
       initialLng: lng,
     );
     if (picked == null || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await Backend.instance.updateMyLocation(lat: picked.lat, lng: picked.lng, label: picked.label);
-      if (mounted) setState(() => _publicArea = Backend.instance.myPublicArea());
-      messenger.showSnackBar(const SnackBar(content: Text('Your area is updated. Nearby requests will now match your new area.')));
-    } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('Couldn’t update your area. Please try again.')));
-    }
+    final saved = await sayWhile(
+      context,
+      'Saving your area…',
+      () => Backend.instance.updateMyLocation(lat: picked.lat, lng: picked.lng, label: picked.label),
+      done: 'Your area is updated. Nearby requests will now match your new area.',
+      failed: 'Couldn’t update your area. Please try again.',
+    );
+    if (saved && mounted) setState(() => _publicArea = Backend.instance.myPublicArea());
   }
 
   Widget _row(

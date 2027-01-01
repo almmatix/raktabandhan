@@ -107,6 +107,10 @@ const kActionTimeout = Duration(seconds: 10);
 /// which follow the server, show it once the phone is online.
 const kNoConnectionMessage = 'No connection. Once you’re online, check if it went through. If not, try again.';
 
+/// What a place is called until its address is known (see Backend._named).
+const kCurrentLocation = 'Current location';
+const kPinnedLocation = 'Pinned location';
+
 /// The rules refuse a request or an accept under a name over 100 characters.
 const kMaxNameLength = 60;
 
@@ -441,6 +445,11 @@ class Backend {
   /// Human wording for sign-in errors. The sign-in functions already send
   /// a readable message; anything else gets a generic one. Never echoes a
   /// raw exception.
+  /// The server never answered. An offline transaction on Android can also end
+  /// as 'unknown'.
+  static bool noAnswer(Object e) =>
+      e is TimeoutException || (e is FirebaseException && const {'unavailable', 'deadline-exceeded', 'unknown', 'network-request-failed'}.contains(e.code));
+
   static String authErrorMessage(Object e) {
     if (e is FirebaseFunctionsException) {
       final message = e.message ?? '';
@@ -452,9 +461,7 @@ class Backend {
       }
       return message;
     }
-    if (e is TimeoutException || (e is FirebaseException && e.code == 'unavailable')) {
-      return 'No internet connection. Check your network and try again.';
-    }
+    if (e is! FirebaseAuthException && noAnswer(e)) return kNoConnectionMessage;
     final code = e is FirebaseAuthException ? e.code : '';
     return switch (code) {
       'invalid-email' => 'That email address doesn’t look right.',
@@ -525,10 +532,14 @@ class Backend {
 
     // Availability and the claim are checked atomically. Rules bind both
     // profile mirrors to this claim through getAfter().
-    await _db.runTransaction((tx) async {
+    final label = await _named(locationLabel ?? '', lat, lng);
+    await act((tx) async {
       final claim = _db.collection('usernames').doc(username);
       final profile = _db.collection('donors').doc(_uid);
-      if ((await tx.get(profile)).exists) throw FirebaseFunctionsException(code: 'already-exists', message: 'Your profile already exists.');
+      final mine = await tx.get(profile);
+      // The first try did arrive, and only the answer got lost.
+      if (mine.exists && mine.data()?['username'] == username) return;
+      if (mine.exists) throw FirebaseFunctionsException(code: 'already-exists', message: 'Your profile already exists.');
       if ((await tx.get(claim)).exists) throw FirebaseFunctionsException(code: 'already-exists', message: 'That username is taken. Choose another.');
       tx.set(claim, {'uid': _uid, 'created_at': now});
       tx.set(_db.collection('donors').doc(_uid), {
@@ -539,7 +550,7 @@ class Backend {
         'phone': phone,
         'email': _auth.currentUser?.email ?? '',
         'blood_group': bloodGroup,
-        'location_label': locationLabel ?? '',
+        'location_label': label,
         'geohash': geohash,
         'lat': lat,
         'lng': lng,
@@ -573,7 +584,7 @@ class Backend {
   Future<void> changeUsername(String username) async {
     final invalid = validateUsername(username);
     if (invalid != null) throw FirebaseFunctionsException(code: 'invalid-argument', message: invalid);
-    await _db.runTransaction((tx) async {
+    await act((tx) async {
       final profile = _db.collection('donors').doc(_uid);
       final data = (await tx.get(profile)).data();
       if (data == null) throw FirebaseFunctionsException(code: 'failed-precondition', message: 'Register your profile first.');
@@ -596,12 +607,13 @@ class Backend {
   /// coarse point + neighbourhood name on the public listing.
   Future<void> updateMyLocation({required double lat, required double lng, required String label}) async {
     final area = await reverseGeocodeArea(_coarse(lat), _coarse(lng)) ?? '';
-    await _db.runTransaction((tx) async {
+    final name = await _named(label, lat, lng);
+    await act((tx) async {
       tx.update(_db.collection('donors').doc(_uid), {
         'lat': lat,
         'lng': lng,
         'geohash': encodeGeohash(lat, lng),
-        'location_label': label,
+        'location_label': name,
       });
       tx.update(_db.collection('donors_public').doc(_uid), {
         'lat': _coarse(lat),
@@ -894,7 +906,7 @@ class Backend {
   }) async {
     if (unitsNeeded < 1 || unitsNeeded > 10) throw const InvalidRequestException('Ask for between 1 and 10 units.');
     if (lat < 6 || lat > 38 || lng < 68 || lng > 98) throw const InvalidRequestException('Rakta Bandhan works in India only for now.');
-    var label = locationLabel.trim();
+    var label = await _named(locationLabel.trim(), lat, lng);
     // Geocoder addresses can run long; the start is the part that matters.
     if (label.length > 200) label = label.substring(0, 200);
     final ref = _db.collection('requests').doc(requestId);
@@ -971,8 +983,7 @@ class Backend {
   /// they can do something about, else [fallback].
   static String actionError(Object e, String fallback) => switch (e) {
         InvalidRequestException(:final message) => message,
-        TimeoutException() || FirebaseException(code: 'unavailable') => kNoConnectionMessage,
-        _ => fallback,
+        _ => noAnswer(e) ? kNoConnectionMessage : fallback,
       };
 
   /// Cancelling twice is fine. Throws [InvalidRequestException] when it is
@@ -1944,6 +1955,12 @@ class Backend {
       return [];
     }
   }
+
+  /// The name to save for a place. Where the address couldn't be looked up
+  /// (no internet just then) this is the second try: "Current location" says
+  /// nothing to anybody else, or later.
+  Future<String> _named(String label, double lat, double lng) async =>
+      label != kCurrentLocation && label != kPinnedLocation ? label : await reverseGeocode(lat, lng).timeout(const Duration(seconds: 3), onTimeout: () => null) ?? kPinnedLocation;
 
   /// Reverse geocoding — turns a GPS fix or a dropped pin into a readable
   /// address. Returns null if the lookup fails (callers show coordinates or

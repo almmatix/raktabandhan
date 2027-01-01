@@ -286,7 +286,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     if (c == null) return;
     // Never store raw coordinates as the place name — they'd show up on
     // request cards and notifications.
-    final label = (_address == null || _address!.trim().isEmpty) ? 'Pinned location' : _address!;
+    final label = (_address == null || _address!.trim().isEmpty) ? kPinnedLocation : _address!;
     Navigator.of(context).pop(PickedLocation(lat: c.latitude, lng: c.longitude, label: label));
   }
 
@@ -480,7 +480,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                                     ? 'Search for the place above, or move the map until the pin is on it.'
                                     : _resolving
                                         ? 'Finding the address…'
-                                        : (_address ?? 'Address not found — the pin position is still exact'),
+                                        : (_address ?? 'No address found here. If the map stays grey, check your connection.'),
                                 key: ValueKey('$_dragging$_unpicked$_guess$_resolving$_address'),
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,

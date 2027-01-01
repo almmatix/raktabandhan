@@ -53,6 +53,18 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('without internet the code stays in the boxes', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: CodeEntryScreen(destination: 'a@b.co', icon: RbGlyph.phone, backTooltip: 'Back', help: 'help', note: 'note', onResend: () async => 30, onVerify: (_) async => throw _error('unavailable', 'UNAVAILABLE')),
+    ));
+    await tester.enterText(find.byType(TextField), '042137');
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('We couldn’t reach'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '042137');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a long press on the boxes offers Paste, and the whole code goes in', (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async => switch (call.method) {
           'Clipboard.getData' => {'text': '042137'},

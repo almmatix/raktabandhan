@@ -91,12 +91,12 @@ def pasted_code():
 
 @check
 def sign_in_offline():
-    """No internet when asking for the code, and again when entering it: said so within seconds, and the same button works afterwards."""
+    """No internet when asking for the code, and again when entering it: said so within seconds, and the same button works afterwards. The code stays in its boxes."""
     mail = 'offline@example.com'; fresh(); write(mail); told = ('onnection', 'internet')
     with no_internet(): t = time.time(); tap('Send me a code'); until(lambda: any(w in x for x in screen() for w in told), 40, 'the reason'); print(f'    told after {time.time() - t:.0f}s'); shot('offline_ask'); assert can_press('Send me a code')
     time.sleep(3); tap('Send me a code'); says('Enter your code', 30); code = code_of(mail)
     with no_internet(): t = time.time(); enter(code); until(lambda: any(w in x for x in screen() for w in told), 40, 'the reason'); print(f'    told after {time.time() - t:.0f}s'); shot('offline_code')
-    time.sleep(4); enter(code); says('Your data, handled carefully', 30)
+    time.sleep(4); tap('Verify and continue'); says('Your data, handled carefully', 30)
 
 @check
 def closed_on_the_code_page():
@@ -145,6 +145,15 @@ def one_location_question():
     while time.time() < end: assert not no(), 'Android asks again'; time.sleep(.5)
     says('Where do you usually live or work?'); says('Search for the place above'); shot('asked_once'); assert not can_press('Use this area'), 'a place nobody chose can be confirmed'
     w, h = size(); sh(f'input swipe {w // 2} {h // 2} {w // 2 - w // 4} {h // 2 - h // 8} 400'); until(lambda: can_press('Use this area'), 15, 'the button, once the map was moved'); shot('moved_by_hand')
+
+@check
+def register_without_internet():
+    """Registering on a phone that loses the internet: it says so; back online the name is checked by itself, the same button works, and the place gets its real name."""
+    mail = 'lost@example.com'; fresh(('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION')); sign_in(mail)
+    with no_internet():
+        agree(); says('Complete registration', 20); says('Current location', 30); write('Kavitha Raman'); write('kavitha_lost', box=1); says('Trying again', 20); write('9123456780', box=2); press('A+'); touch(button('Complete registration')); says('No connection', 30); shot('register_offline')
+    until(lambda: any(t == 'Available' for t in screen()), 30, 'the name to be checked again') if any('Trying again' in t for t in screen()) else None
+    time.sleep(3); touch(button('Complete registration')); says('Turn on alerts', 40); d, p = papers(uid_of(mail)); print('    stored:', d['location_label'], '|', p['area']); assert d['username'] == 'kavitha_lost' and d['location_label'] not in ('Current location', 'Pinned location', ''), d
 
 @check
 def register_once():

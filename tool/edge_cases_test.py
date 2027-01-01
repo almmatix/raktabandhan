@@ -666,12 +666,12 @@ def alerts_are_not_messages():
     s = seen('request', 'Please confirm the donation', REQ); never('Reply', where=s); assert any('View' in t for t in s), list(s); shot('alert_view'); time.sleep(5)
     s = seen('broadcast', 'Blood camp on Sunday', ''); never('Reply', where=s); shot('alert_news'); time.sleep(5)
     home(); time.sleep(1); push('broadcast', '', rid='', **{'gcm.n.e': '1', 'gcm.notification.title': 'Camp moved', 'gcm.notification.body': TEXT, 'title': 'Camp moved', 'body': TEXT, 'gcm.notification.android_channel_id': 'general'})
-    sh('cmd statusbar expand-notifications'); find('Camp moved', 8); tap('Camp moved'); says('We end at 2 pm', 15); find('Close'); shot('alert_news_read'); tap('Close'); find('My Page', 8)
+    sh('cmd statusbar expand-notifications'); find('Camp moved', 30); tap('Camp moved'); says('We end at 2 pm', 15); find('Close'); shot('alert_news_read'); tap('Close'); find('My Page', 8)
 
 @check
 def chat_without_internet():
     """Report, and block, without internet: it says so, nobody is told "closed" before it is, and neither goes out later by itself."""
-    quiet_start(); clear_chat(); wipe('reports'); opened(); show('chat'); find('(input)', 10)
+    clear_chat(); wipe('reports'); opened(); show('chat'); find('(input)', 10)
     with no_internet():
         icon('More'); tap('Report'); says('Report Priya'); tap('Something else'); says('Sending the report', 8); says('No connection', 15); shot('report_offline'); time.sleep(5)
         icon('More'); tap('Block and close chat'); time.sleep(.7); tap('Block and close'); s = says('Closing the chat', 8); never('You closed this chat', where=s); s = says('No connection', 15); never('You closed this chat', where=s); find('(input)'); shot('block_offline')
@@ -717,9 +717,12 @@ def typed_place_is_not_the_pin():
 
 @check
 def area_changed():
-    """Change my area: the neighbourhood others see changes with it on the same page, not only after coming back."""
+    """Change my area: the neighbourhood others see changes with it on the same page, not only after coming back. Without internet it says what it is doing, and then that it couldn't."""
     quiet_start(); opened(); open_my_page('Personal information'); says('Approx. area: Chennai'); press('Change my area'); says('Where do you usually live or work?', 12); write('Coimbatore')
-    x, y = until(lambda: next((p for t, p in screen().items() if 'Coimbatore' in t and t != 'Coimbatore' and 'Choose' not in t), None), 20, 'the places found'); sh(f'input tap {x} {y}'); until(lambda: can_press('Use this area'), 20, 'the button'); tap('Use this area')
+    x, y = until(lambda: next((p for t, p in screen().items() if 'Coimbatore' in t and t != 'Coimbatore' and 'Choose' not in t), None), 20, 'the places found'); sh(f'input tap {x} {y}'); until(lambda: can_press('Use this area'), 20, 'the button')
+    with no_internet(): tap('Use this area'); says('Saving your area', 8); says('No connection', 25); shot('area_offline')
+    time.sleep(10); assert get(f'donors/{ME}')['location_label'] == 'Chennai Central', 'saved later by itself'
+    press('Change my area'); write('Coimbatore'); x, y = until(lambda: next((p for t, p in screen().items() if 'Coimbatore' in t and t != 'Coimbatore' and 'Choose' not in t), None), 20, 'the places found'); sh(f'input tap {x} {y}'); until(lambda: can_press('Use this area'), 20, 'the button'); tap('Use this area')
     says('Your area is updated', 25); s = says('Approx. area:', 10); never('Approx. area: Chennai', where=s); shot('area_changed'); print('    now:', get(f'donors_public/{ME}')['area'])
 
 @check

@@ -136,7 +136,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       setState(() {
         _selectedLat = position.latitude;
         _selectedLng = position.longitude;
-        _locationController.text = label ?? 'Current location';
+        _locationController.text = label ?? kCurrentLocation;
         _locatingCurrent = false;
         _addressSuggestions = [];
       });
@@ -279,11 +279,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       debugPrint('registration failed: ${e is FirebaseException ? '${e.plugin}/${e.code}' : e.runtimeType}');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            e is FirebaseException && (e.code == 'unavailable' || e.code == 'deadline-exceeded')
-                ? 'We couldn’t reach Rakta Bandhan. Check your connection and try again.'
-                : Backend.authErrorMessage(e),
-          ),
+          content: Text(Backend.authErrorMessage(e)),
         ),
       );
     }

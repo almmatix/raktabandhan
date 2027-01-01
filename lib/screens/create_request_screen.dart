@@ -173,7 +173,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       setState(() {
         _selectedLat = position.latitude;
         _selectedLng = position.longitude;
-        _locationController.text = label ?? 'Current location';
+        _locationController.text = label ?? kCurrentLocation;
         _locationState = _LocationState.idle;
         _locationEditing = false;
         _suggestions = [];

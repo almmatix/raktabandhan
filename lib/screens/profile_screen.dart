@@ -159,8 +159,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _showSnackBar(value ? 'You’re available to donate' : 'You’re marked as not available');
     } on DonorOnCooldownException catch (e) {
       _showSnackBar(e.toString());
-    } catch (_) {
-      _showSnackBar('Couldn’t update your availability. Please try again.');
+    } catch (e) {
+      _showSnackBar(Backend.actionError(e, 'Couldn’t update your availability. Please try again.'));
     } finally {
       if (mounted) setState(() => _pendingAvailability = null);
     }

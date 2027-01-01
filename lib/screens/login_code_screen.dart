@@ -123,7 +123,7 @@ class _CodeEntryScreenState extends State<CodeEntryScreen> {
       setState(() {
         _verifying = false;
         _error = friendlyAuthError(e);
-        _code.clear();
+        if (!Backend.noAnswer(e)) _code.clear(); // else it is still good: not to be typed again
       });
       _focus.requestFocus();
     }

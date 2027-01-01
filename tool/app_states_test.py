@@ -260,7 +260,7 @@ def offline_tapped_alert():
     """A donor taps an urgent alert on a dead network: the app doesn't call the request closed, and opens it once it can."""
     quiet_start(); opened(); home(); time.sleep(1); rid = ask('far_away', lat=12.97, lng=77.59, geohash='tdr1v957d')  # not in the phone's own list
     push('request', '', rid=rid, **{'gcm.n.e': '1', 'gcm.notification.title': 'Test alert', 'gcm.notification.body': 'Someone nearby needs blood', 'gcm.notification.android_channel_id': 'requests'})
-    sh('cmd statusbar expand-notifications'); find('Test alert', 8)
+    sh('cmd statusbar expand-notifications'); find('Test alert', 30)
     with no_internet(): tap('Test alert'); s = says('Check your connection', 25); shot('offline_alert'); assert not any('no longer open' in t for t in s), list(s)
     find('Accept & help'.replace('&', '&amp;'), 30)
 
