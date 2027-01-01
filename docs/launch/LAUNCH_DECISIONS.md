@@ -167,11 +167,12 @@ Legend: **Built** = done in the code in this pass · **You** = owner/club action
 |---|---|---|
 | M1 | **Option B:** keep the sponsor slot, skip the screen when there's no image | Built |
 | M2 | Posts no longer store the real name; rules reject it; one-time script strips old posts | Built; You run the script |
-| M3 | Emergency contact stays, labelled "saved only on this phone" | Built (earlier) |
+| M3 | Emergency contact stays, labelled "saved only on this phone", with a Call button that opens the phone's dialler (1 January 2027) | Built |
 | M4 | Corporate partnerships stays as a plain contact form | Built (no change) |
 | M5 | **Option A:** Chennai first; 200+ Rotary donors registered before promoting | You |
 | M6 | Club posts 5–8 announcements/stories before launch | You |
 | M7 | Old screens and docs clean-up | Later |
+| M8 | A donor who is helping somebody is not shown as available: back when it falls through or after 24 quiet hours, 90 days of rest after a donation (1 January 2027) | Built in the functions; works once they are deployed |
 
 ## N. People and daily running
 | ID | Decision | Status |

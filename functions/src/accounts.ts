@@ -10,9 +10,20 @@ import { DocumentData, FieldValue } from 'firebase-admin/firestore';
 
 import { auth, db } from './app';
 import { freeMatch } from './jobs';
-import { banTransition } from './lifecycle';
+import { banTransition, listedAvailable } from './lifecycle';
 
 const userGone = (e: unknown) => (e as { code?: string }).code === 'auth/user-not-found';
+
+/** Find reads the public listing: it says "available" only while the donor is free. Reads the newest state, so events may come late or twice. */
+async function updateListing(uid: string): Promise<void> {
+  const ref = db.doc(`donors_public/${uid}`);
+  await db.runTransaction(async (tx) => {
+    const [me, listing] = await tx.getAll(db.doc(`donors/${uid}`), ref);
+    if (!me.exists || !listing.exists) return;
+    const free = listedAvailable(me.data());
+    if (listing.get('is_available') !== free) tx.update(ref, { is_available: free, updated_at: FieldValue.serverTimestamp() });
+  });
+}
 
 /**
  * Ban: the account is disabled (it can't sign in again) and every device is
@@ -20,9 +31,12 @@ const userGone = (e: unknown) => (e as { code?: string }).code === 'auth/user-no
  * banned donor writing; this closes the sign-in door too.
  */
 export const onDonorUpdated = onDocumentUpdated('donors/{uid}', async (event) => {
-  const change = banTransition(event.data?.before.data(), event.data?.after.data());
-  if (!change) return;
   const { uid } = event.params;
+  const before = event.data?.before.data(), after = event.data?.after.data();
+  const jobs: Promise<unknown>[] = [];
+  // The app writes both marks when they use the switch, also while they are helping somebody.
+  if (!before?.active_request_id !== !after?.active_request_id || before?.is_available !== after?.is_available) jobs.push(updateListing(uid));
+  const change = banTransition(before, after);
   const signIn = async () => {
     try {
       await auth.updateUser(uid, { disabled: change === 'ban' });
@@ -32,8 +46,10 @@ export const onDonorUpdated = onDocumentUpdated('donors/{uid}', async (event) =>
       if (!userGone(e)) throw e;
     }
   };
-  // Independent: a failure in one must not skip the other.
-  await Promise.all([signIn(), change === 'ban' ? withdrawMember(uid, 'banned', event.data?.after.get('active_request_id')) : null]);
+  if (change) jobs.push(signIn());
+  if (change === 'ban') jobs.push(withdrawMember(uid, 'banned', after?.active_request_id));
+  // Independent: a failure in one must not skip the others.
+  await Promise.all(jobs);
 });
 
 /**

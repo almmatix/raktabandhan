@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { appCheckRefused, banTransition, dueForReactivation, monthKey, nextImpact } from '../lifecycle';
+import { appCheckRefused, banTransition, dueForReactivation, listedAvailable, monthKey, nextImpact } from '../lifecycle';
 
 const at = (ms: number) => ({ toMillis: () => ms });
 
@@ -46,4 +46,13 @@ test('App Check refuses only when enforced, off the emulator, without a valid to
   assert.equal(appCheckRefused(true, false, true), false);
   assert.equal(appCheckRefused(true, true, false), false, 'the emulator never has tokens');
   assert.equal(appCheckRefused(false, false, false), false, 'enforcement is off by default');
+});
+
+test('others see a donor as available only while they are free', () => {
+  assert.equal(listedAvailable({ is_available: true }), true);
+  assert.equal(listedAvailable({ is_available: true, active_request_id: null }), true, 'the match fell through');
+  assert.equal(listedAvailable({ is_available: true, active_request_id: 'r1' }), false, 'helping somebody');
+  assert.equal(listedAvailable({ is_available: false, active_request_id: null }), false, 'switched off, or resting');
+  assert.equal(listedAvailable({ is_available: true, is_banned: true }), false);
+  assert.equal(listedAvailable(undefined), false);
 });

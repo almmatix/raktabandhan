@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/backend.dart' show firstWordOf;
 import '../services/emergency_contact_service.dart';
 import '../services/indian_mobile.dart';
 import '../services/phone_privacy.dart';
@@ -8,8 +10,8 @@ import '../widgets/rb_ui.dart';
 import '../widgets/state_card.dart';
 import '../widgets/rb_icon.dart';
 
-/// The person to tell if something goes wrong during a donation: saved on this
-/// phone only, which the page says.
+/// The person to call if something goes wrong during a donation: saved on this
+/// phone only, and called only by the button here, which the page says.
 class EmergencyContactScreen extends StatefulWidget {
   const EmergencyContactScreen({super.key});
 
@@ -92,6 +94,14 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Emergency contact saved')),
     );
+  }
+
+  /// Opens the phone's own dialler with the number; the person presses call there.
+  Future<void> _call() async {
+    final opened = await launchUrl(Uri(scheme: 'tel', path: '+91${_contact!.phone}'), mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t open that on this phone.')));
+    }
   }
 
   @override
@@ -209,6 +219,8 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        ElevatedButton(onPressed: _call, child: Text('Call ${firstWordOf(contact.name)}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+        const SizedBox(height: 10),
         OutlinedButton(
           onPressed: () => setState(() => _editing = true),
           child: const Text('Edit contact'),
@@ -232,7 +244,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              'The person you would want told if something goes wrong during a donation.',
+              'The person you would call if something goes wrong during a donation.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.5),
             ),
@@ -296,7 +308,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           borderRadius: BorderRadius.circular(14),
         ),
         child: const Text(
-          'Saved on this phone only, until you log out. Nobody else can see it, and that includes Rakta Bandhan.',
+          'Saved on this phone only, until you log out. Nobody else can see it, and that includes Rakta Bandhan. We never call them for you: use the Call button.',
           style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
         ),
       );

@@ -13,6 +13,14 @@ export function banTransition(
   return null;
 }
 
+/**
+ * Whether others may see a donor as available: their own switch is on and they aren't helping somebody already.
+ * The switch itself (donors.is_available) stays as they left it, so a match that falls through shows them again.
+ */
+export function listedAvailable(d: { is_available?: unknown; is_banned?: unknown; active_request_id?: unknown } | undefined): boolean {
+  return d?.is_available === true && d.is_banned !== true && !d.active_request_id;
+}
+
 /** A resting donor whose rest period has ended and who can be made available again. */
 export function dueForReactivation(
   donor: { is_available?: unknown; is_banned?: unknown; reactivation_scheduled_at?: { toMillis?: () => number } | null },

@@ -28,6 +28,28 @@ async function waitFor(fn, label, timeoutMs = 20000) {
 const callable = (name, data) =>
   fetch(`${FN}/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data }) }).then((r) => r.json());
 
+// Find offers a donor only while they are free (updateListing).
+const busy = db.doc('donors/busy'), listing = db.doc('donors_public/busy');
+const listed = async (want, why) => {
+  await waitFor(async () => (await listing.get()).get('is_available') === want, why);
+  await sleep(1500);
+  assert.equal((await listing.get()).get('is_available'), want, why);
+};
+await busy.set({ is_banned: false, is_available: true, active_request_id: null });
+await listing.set({ name: 'Busy', is_available: true });
+await busy.update({ active_request_id: 'r1' });
+await listed(false, 'hidden while helping');
+await busy.update({ is_available: false });
+await Promise.all([busy.update({ is_available: true }), listing.update({ is_available: true })]); // their own switch, as the app writes it
+await listed(false, 'still hidden: the switch does not end the match');
+await busy.update({ active_request_id: null });
+await listed(true, 'back when it falls through');
+await busy.update({ active_request_id: 'r2' });
+await listed(false, 'hidden again');
+await busy.update({ active_request_id: null, is_available: false });
+await listed(false, 'a finished donation, or switched off by themselves: stays away');
+console.log('✔ a donor who is helping somebody is not shown as available, and is again when it falls through');
+
 const email = `banned-${Date.now()}@example.com`;
 const user = await auth.createUser({ email, emailVerified: true });
 const donor = db.doc(`donors/${user.uid}`);

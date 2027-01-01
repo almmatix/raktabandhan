@@ -774,9 +774,23 @@ def ages_move_on():
 
 @check
 def emergency_contact():
-    """A relative's number, typed with +91: kept as ten digits on this phone only, and is gone for the next person after logging out."""
+    """A relative's number, typed with +91: kept as ten digits on this phone only. Call opens the phone's own dialler with it. Gone for the next person after logging out."""
     quiet_start(); opened(); open_my_page('Emergency contact'); never('backend'); says('Saved on this phone only'); shot('emergency_empty'); write('Meera Sharma'); write('+91 98765 43211', box=2); press('Save contact')
-    says('Edit contact', 8); says('Meera Sharma'); says('••••• ••211'); shot('emergency_saved'); tell(ME, 'logout'); find('Log out?'); tap('Log out'); find('Send me a code', 20); closed(False); opened(); open_my_page('Emergency contact'); never('Meera'); says('No emergency contact yet'); shot('emergency_gone')
+    says('Edit contact', 8); says('Meera Sharma'); says('••••• ••211'); shot('emergency_saved')
+    press('Call Meera'); until(lambda: PKG not in top(), 12, 'the dialler'); until(lambda: any('9876543211' in re.sub(r'\D', '', t) for t in screen()), 12, 'the number in the dialler'); shot('emergency_dialler')
+    for _ in range(4):
+        if PKG in top(): break
+        key('BACK'); time.sleep(1.5)
+    says('Edit contact', 8); tell(ME, 'logout'); find('Log out?'); tap('Log out'); find('Send me a code', 20); closed(False); opened(); open_my_page('Emergency contact'); never('Meera'); says('No emergency contact yet'); shot('emergency_gone')
+
+@check
+def helping_donor_not_in_find():
+    """A donor who is helping somebody isn't offered to others: gone from Find while they help, back when it falls through, and away again once they rest."""
+    quiet_start(); free(THIRD); opened(); tap('Find'); find('O+&#10;Meena', 25); listed = lambda: get(f'donors_public/{THIRD}')['is_available']
+    def gone(): return not any(t.startswith('O+&#10;Meena') for t in screen())
+    update(f'donors/{THIRD}', {'active_request_id': 'somebody'}); until(lambda: listed() is False, 20, 'the listing to say busy'); until(gone, 15, 'Meena to leave Find'); shot('find_busy')
+    update(f'donors/{THIRD}', {'active_request_id': None}); until(lambda: listed() is True, 20, 'the listing to say free'); find('O+&#10;Meena', 20); shot('find_free')
+    update(f'donors/{THIRD}', {'is_available': False}); until(lambda: listed() is False, 20, 'the listing to say resting'); until(gone, 15, 'Meena to leave Find')
 
 @check
 def no_camera_app():

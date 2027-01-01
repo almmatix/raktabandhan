@@ -14,7 +14,7 @@ class EmergencyContact {
   });
 }
 
-/// The person to tell if something goes wrong during a donation. Kept on this
+/// The person to call if something goes wrong during a donation. Kept on this
 /// phone only (owner's decision M3) and gone at log-out (Backend.signOut).
 class EmergencyContactService {
   static const _kName = 'rb_ec_name';
