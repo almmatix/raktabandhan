@@ -13,7 +13,6 @@ Future<XFile?> pickPhoto(BuildContext context, ImageSource source, {double? maxW
     // Without a camera app Android answers "there is none" and "cancelled" in
     // the same moment, and the plugin passes on whichever it hears first.
     opened = picked != null || source != ImageSource.camera || await NativeCall.hasCamera();
-    if (!opened) print('DIAG the plugin said cancelled'); // ignore: avoid_print
   } catch (_) {
     // Said below.
   }

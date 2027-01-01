@@ -1,54 +1,6 @@
 {
  "include": [
   {
-   "android": 34,
-   "group": {
-    "name": "cam 1",
-    "script": "edge_cases_test",
-    "checks": "no_camera_app"
-   }
-  },
-  {
-   "android": 34,
-   "group": {
-    "name": "cam 2",
-    "script": "edge_cases_test",
-    "checks": "no_camera_app"
-   }
-  },
-  {
-   "android": 34,
-   "group": {
-    "name": "cam 3",
-    "script": "edge_cases_test",
-    "checks": "no_camera_app"
-   }
-  },
-  {
-   "android": 34,
-   "group": {
-    "name": "cam 4",
-    "script": "edge_cases_test",
-    "checks": "no_camera_app"
-   }
-  },
-  {
-   "android": 34,
-   "group": {
-    "name": "cam 5",
-    "script": "edge_cases_test",
-    "checks": "no_camera_app"
-   }
-  },
-  {
-   "android": 34,
-   "group": {
-    "name": "cam 6",
-    "script": "edge_cases_test",
-    "checks": "no_camera_app"
-   }
-  },
-  {
    "android": 29,
    "group": {
     "name": "cases 1",
@@ -61,7 +13,15 @@
    "group": {
     "name": "cases 1",
     "script": "edge_cases_test",
-    "checks": "id_photo no_camera_app"
+    "checks": "id_photo"
+   }
+  },
+  {
+   "android": 34,
+   "group": {
+    "name": "cases 2",
+    "script": "edge_cases_test",
+    "checks": "no_camera_app"
    }
   },
   {

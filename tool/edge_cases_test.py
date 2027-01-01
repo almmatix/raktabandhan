@@ -628,11 +628,10 @@ def id_photo():
     before = get(f'donors/{ME}'); opened(); open_my_page('Personal information'); press('Upload'); shot('id_choice'); tap('Take a photo'); until(lambda: PKG not in top(), 12, 'the camera'); time.sleep(2); shot('id_camera'); print('    camera:', top())
     for _ in range(6):
         s = screen()
-        if PKG in top() and 'Personal information' in ' '.join(s): break
+        if PKG in top() and 'Personal information' in ' '.join(s): shot('camera_left'); assert not message_bar('camera_left'), 'a message after leaving the camera'; break
         if 'Deny' in s: tap('Deny')  # the camera's own question about the place, on Android 10
         else: key('BACK')
-        time.sleep(1.5); shot('camera_left')
-    assert PKG not in top() or not os.path.exists(f'{SHOTS}/camera_left.png') or not message_bar('camera_left'), 'a message after leaving the camera'
+        time.sleep(1.5)
     if PKG not in top(): opened(); open_my_page('Personal information')  # the camera of the simulated Android 10 crashes and takes the page under it along
     says('Personal information'); s = screen()
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
