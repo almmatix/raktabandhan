@@ -38,12 +38,22 @@ def race(*taps, lead=0):
     for t in ts: t.join()
     return [state(who).get('result') for who, *_ in taps]
 
+def dark_on_light(name):
+    """The picture [name] with its dark bars turned light: Tesseract misses the light words of a message at the bottom."""
+    from PIL import Image, ImageOps
+    im = Image.open(f'{SHOTS}/{name}.png').convert('L'); w, h = im.size; edge = im.load(); light = ImageOps.invert(im); top = None
+    for y in range(h + 1):
+        dark = y < h and edge[6, y] < 110 and edge[w - 7, y] < 110
+        if dark and top is None: top = y
+        if not dark and top is not None: im.paste(light.crop((0, top, w, y)), (0, top)); top = None
+    im.save(f'{SHOTS}/to_read.png'); return f'{SHOTS}/to_read.png'
+
 def in_picture(label, name):
     """Where [label] stands in the picture [name], read by Tesseract (only on GitHub's machines), or None.
     Reading Android's own list turns the app's screen-reader mode on and off, and the page is built anew: what appeared a moment ago is then often missing from the list."""
     if not shutil.which('tesseract'): return None
     plain = lambda w: w.replace('’', "'").strip('.,:;!?“”"|')
-    rows = [r.split('\t') for r in subprocess.run(['tesseract', f'{SHOTS}/{name}.png', 'stdout', '--psm', '11', 'tsv'], capture_output=True, timeout=60).stdout.decode('utf-8', 'replace').splitlines()[1:]]
+    rows = [r.split('\t') for r in subprocess.run(['tesseract', dark_on_light(name), 'stdout', '--psm', '11', 'tsv'], capture_output=True, timeout=60).stdout.decode('utf-8', 'replace').splitlines()[1:]]
     words = [(plain(r[11]), int(r[6]) + int(r[8]) // 2, int(r[7]) + int(r[9]) // 2) for r in rows if len(r) > 11 and plain(r[11])]; want = [plain(w) for w in label.split()]
     return next(((words[i + len(want) // 2][1], words[i][2]) for i in range(len(words) - len(want) + 1) if [w[0] for w in words[i:i + len(want)]] == want), None)
 
