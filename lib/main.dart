@@ -39,6 +39,12 @@ Stream<LicenseEntry> _fontLicenses() async* {
   }
 }
 
+/// A picture that couldn't load (Flutter calls that silent) is no crash, and
+/// its address would say which map somebody looked at, or whose photo.
+bool isCrash(FlutterErrorDetails details) => !details.silent;
+
+String withoutAddresses(String error) => error.replaceAll(RegExp(r'\w+://\S+'), '(address)');
+
 /// Release phone builds send crashes to Crashlytics; debug builds collect
 /// nothing. Only the error, its stack trace and the device details travel:
 /// no user id and no custom keys are ever set.
@@ -47,9 +53,11 @@ void _reportCrashes() {
   if (!phone) return;
   unawaited(FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(kReleaseMode).catchError((_) {}));
   if (!kReleaseMode) return;
-  FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+  FlutterError.onError = (details) {
+    if (isCrash(details)) FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+  };
   WidgetsBinding.instance.platformDispatcher.onError = (error, stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    FirebaseCrashlytics.instance.recordError(withoutAddresses('$error'), stack, fatal: true);
     return true;
   };
 }

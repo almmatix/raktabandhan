@@ -1,10 +1,13 @@
 // Checks for the release features that don't need a live Firebase project:
 // sign-in form validation, the "area name, never coordinates" rules, the
 // donation cooldown, push topics, and the community guidelines document.
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rakta_bandhan/legal/legal_config.dart';
 import 'package:rakta_bandhan/legal/legal_documents.dart';
 import 'package:rakta_bandhan/screens/legal_reader_screen.dart';
 import 'package:rakta_bandhan/screens/login_code_screen.dart';
@@ -100,6 +103,10 @@ void main() {
       expect(restDaysLeft(now.add(const Duration(minutes: 5)), now: now), 1);
       expect(restDaysLeft(now.subtract(const Duration(minutes: 5)), now: now), 0);
     });
+  });
+
+  test('a suspended person reads the same in the app and when signing in', () {
+    expect(File('functions/src/login.ts').readAsStringSync(), contains("'$kSuspendedNote'"));
   });
 
   test('push topics match the Cloud Functions naming', () {

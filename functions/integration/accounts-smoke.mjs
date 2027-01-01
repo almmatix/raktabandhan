@@ -69,7 +69,7 @@ assert.equal((await callable('requestLoginCode', { email })).result?.sent, true)
 const code = (await db.doc(`login_codes/${destinationKey('email', email)}`).get()).data().dev_code;
 const refused = await callable('verifyLoginCode', { email, code });
 assert.equal(refused.error?.status, 'PERMISSION_DENIED');
-assert.match(refused.error?.message, /disabled/);
+assert.match(refused.error?.message, /suspended.*email \S+@/);
 console.log('✔ a ban disables the sign-in account, and the emailed code no longer opens it');
 
 await donor.update({ is_banned: false });

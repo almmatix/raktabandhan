@@ -739,7 +739,7 @@ def location_note_on_find():
 @check
 def find_map_stays():
     """Find: the map moved by hand stays there when a blood group is chosen."""
-    quiet_start(); free(THIRD); opened(); tap('Find'); pin = 'O+&#10;Meena'; find(pin, 25); w, h = size(); sh(f'input swipe {w // 2} {h * 45 // 100} {w // 2 - w // 6} {h * 38 // 100} 600'); time.sleep(3)
+    quiet_start(); free(THIRD); opened(); tap('Find'); pin = 'M&#10;O+'; find(pin, 25); w, h = size(); sh(f'input swipe {w // 2} {h * 45 // 100} {w // 2 - w // 6} {h * 38 // 100} 600'); time.sleep(3)
     x, y = find(pin, 10); shot('find_moved'); tap('O+'); time.sleep(3); a, b = find(pin, 10); shot('find_filtered'); print(f'    the pin: {x},{y} -> {a},{b}'); assert abs(a - x) < 25 and abs(b - y) < 25, 'the map jumped back'
 
 @check
