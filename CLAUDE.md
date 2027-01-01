@@ -28,7 +28,7 @@ flutter run -d chrome        # or -d windows / an Android device
 flutter build apk --release   # sign-in is always the real emailed code; EDGE_URL defaults to the live Worker (R2 photos + TURN calls)
 flutter build appbundle --release --dart-define=GOOGLE_MAPS=true --dart-define=LOCATIONIQ_KEY=<key>   # the store build. Never SHOW_ERRORS
 
-firebase deploy --only firestore:rules,firestore:indexes,storage,functions  # after editing backend/* or functions/ (owner deploys; indexes first)
+firebase deploy --only firestore:rules,firestore:indexes,functions  # after editing backend/* or functions/ (owner deploys; indexes first; Storage was never set up, and --force would delete the live TTL policies)
 cd backend/rules-test && npm test     # rules tests on the emulator (Java 21: JAVA_HOME = Android Studio's jbr; Firestore emulator port 8080 must be free)
 bash tool/e2e_screenshots.sh build/e2e_donor integration_test/app_flow_test.dart   # real app on an Android emulator vs the Firebase emulators (also requester_flow_, account_flow_, engagement_flow_test.dart; see integration_test/support.dart)
 python tool/call_states_test.py   # calls with the app open, in the background, closed, locked, offline (Android emulator + headless Chrome; set-up in its header)

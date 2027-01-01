@@ -49,7 +49,17 @@ Before this, six testers, each using the app in a different way, went through it
 
 ## Still to do before people get the app
 
-The Cloudflare Worker is live since 2 January 2027 (version `e4d228bb`, then the new relay key). The rules, the functions and the admin console follow this commit, with the owner's yes, and before the new app goes out. The doctor's and the lawyer's approvals, the Play account and the two-phone test are the owner's.
+The Cloudflare Worker is live since 2 January 2027 (version `e4d228bb`, then the new relay key). The rules, the functions and the admin console followed the same night, after commit `97d1689`, with the owner's yes:
+
+| Part | Result |
+|---|---|
+| Firestore rules and indexes | Live; the 45 indexes already matched; a caller who is not signed in gets 403 everywhere but on `config/app` |
+| Functions | All 18 live, `onStoryCreated` is new; the five callables answer from our code (no 403) |
+| Admin console | Live, still `noindex`, its `/legal/` addresses lead to raktabandhan.com |
+| raktabandhan.com | Published by the push; privacy, terms and guidelines show version 1.5 |
+
+Nobody signed in to the live app for this.
+ The doctor's and the lawyer's approvals, the Play account and the two-phone test are the owner's.
 
 # Verification record, 2026-10-02
 
