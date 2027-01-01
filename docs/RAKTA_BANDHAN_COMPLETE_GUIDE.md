@@ -418,7 +418,7 @@ Costs are bounded: **at most 60 requests per cell** in the feed and **30 donors 
 ### Chat
 
 - Exists **only between the requester and the matched donor**, under `requests/{id}/messages`. No open DMs.
-- Writable only while the request is `matched` and nobody has blocked. A block before anyone confirmed the donation ends the match: the request goes to other donors, and a donor blocked by the requester can't accept that person's requests again (`donors/{uid}/blocked`).
+- Writable only while the request is `matched` and nobody has blocked. A block before anyone confirmed the donation ends the match: the request goes to other donors, and a donor blocked by the requester can't accept that person's requests again (`donors/{uid}/blocked`). "Find another donor" on the requester's page does the same, for a donor who doesn't come or answer.
 - Kinds written to the database: `text`, `location` (opens in a maps app) and `call` (a call-log row).
 - Every send is **one batch**: the message, plus `last_message` and the sender's own read time on the request. That is what powers the **Messages inbox** (one listener for all conversations), unread badges, the dot on the Request tab, "Seen", and the in-app banner.
 - Quick replies are written for the one thing these two need to do: meet at a blood bank.

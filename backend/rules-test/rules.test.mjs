@@ -276,6 +276,7 @@ describe('raising a request', () => {
   const raise = (extra) => addDoc(collection(verified('requester'), 'requests'), openRequest(extra));
 
   test('the exact fields the app writes are accepted, with or without a username', async () => {
+    await seed((db) => setDoc(doc(db, 'donors/requester'), donorDoc({ username: 'req_one' })));
     await assertSucceeds(raise({ requester_username: 'req_one' }));
     await assertSucceeds(raise({ requester_username: null }));
     await assertSucceeds(raise({ urgency: 'normal', units_needed: 10, blood_group: 'AB-' }));

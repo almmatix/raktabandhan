@@ -345,6 +345,13 @@ def blocked_donor_stays_away():
         assert race((THIRD, 'accept', rid)) == ['ok']; assert get(f'requests/{rid}')['matched_donor_id'] == THIRD
 
 @check
+def find_another_donor():
+    """The donor doesn't come: "Find another donor" asks first, then the same request is open to everybody else, the donor is free and told, and can't take it again."""
+    quiet_start(); rid = helped(); opened(); show('track', rid); past_safety('Priya Sharma'); press('Find another donor'); says('can’t accept your requests again'); shot('another_donor_asks'); tap('Not now'); time.sleep(1); assert get(f'requests/{rid}')['status'] == 'matched'
+    press('Find another donor'); time.sleep(.6); tap('Ask other donors'); says('Your request is open to other donors again', 12); never('Priya', 'Find another donor'); shot('another_donor_done'); r = get(f'requests/{rid}'); assert r['status'] == 'open' and not r.get('matched_donor_id') and r.get('released_by') == 'requester', r
+    until(lambda: active(OTHER) is None, 15, 'the donor to be free'); assert race((OTHER, 'accept', rid)) == ['InvalidRequestException']; find('Cancel this request')
+
+@check
 def blocked_donor_is_told():
     """A donor who was blocked presses Accept on that person's next request: it says they can't, and they stay free."""
     quiet_start(); put(f'donors/{OTHER}/blocked/{ME}', {'created_at': now(-600)}); rid = ask('not_for_me'); opened(); show('detail', rid); tap('Accept &amp; help', 12); agree(); says('can’t accept this request', 15); shot('blocked_accepts')

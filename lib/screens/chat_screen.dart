@@ -203,7 +203,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 title: const Text('Block and close chat', style: TextStyle(fontSize: 14.5, color: AppColors.red700)),
                 onTap: () {
                   Navigator.pop(sheet);
-                  _block(peer);
+                  _block(peer, confirmedByOne: Backend.donationConfirmed(request));
                 },
               ),
           ],

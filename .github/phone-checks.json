@@ -13,14 +13,14 @@
   {"android": 34, "group": {"name": "engagement_flow deny", "script": "journey_test", "checks": "engagement_flow,deny"}},
   {"android": 29, "group": {"name": "calls 1", "script": "call_states_test", "checks": "match_ends"}},
   {"android": 29, "group": {"name": "app 1", "script": "app_states_test", "checks": "chat_stays_when_the_match_ends seen_means_seen"}},
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report blocked_donor_is_told one_broken_entry story_on_a_dead_line chat_without_internet"}},
-  {"android": 29, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "blocked_donor_stays_away block_after_confirming delete_cut_halfway deleted_and_back"}},
+  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report find_another_donor block_after_confirming delete_cut_halfway deleted_and_back"}},
+  {"android": 29, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "blocked_donor_stays_away blocked_donor_is_told one_broken_entry story_on_a_dead_line chat_without_internet"}},
   {"android": 34, "group": {"name": "calls 1", "script": "call_states_test", "checks": "match_ends"}},
   {"android": 34, "group": {"name": "app 1", "script": "app_states_test", "checks": "chat_stays_when_the_match_ends seen_means_seen"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report blocked_donor_is_told one_broken_entry story_on_a_dead_line chat_without_internet"}},
-  {"android": 34, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "blocked_donor_stays_away block_after_confirming delete_cut_halfway deleted_and_back"}},
+  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report find_another_donor block_after_confirming delete_cut_halfway deleted_and_back"}},
+  {"android": 34, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "blocked_donor_stays_away blocked_donor_is_told one_broken_entry story_on_a_dead_line chat_without_internet"}},
   {"android": 36, "group": {"name": "calls 1", "script": "call_states_test", "checks": "match_ends"}},
   {"android": 36, "group": {"name": "app 1", "script": "app_states_test", "checks": "chat_stays_when_the_match_ends seen_means_seen"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report blocked_donor_is_told one_broken_entry story_on_a_dead_line chat_without_internet"}},
-  {"android": 36, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "blocked_donor_stays_away block_after_confirming delete_cut_halfway deleted_and_back"}}
+  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report find_another_donor block_after_confirming delete_cut_halfway deleted_and_back"}},
+  {"android": 36, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "blocked_donor_stays_away blocked_donor_is_told one_broken_entry story_on_a_dead_line chat_without_internet"}}
 ]}

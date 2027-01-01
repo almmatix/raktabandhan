@@ -66,7 +66,7 @@ service cloud.firestore {
     // people's phones read it as a time, so never anything else.
     function stamped(key) {
       let now = request.resource.data.get(key, null);
-      return now == request.time || (resource != null && now == resource.data.get(key, null));
+      return now == request.time || now == (resource == null ? null : resource.data.get(key, null));
     }
 
     // Nobody appears under another member's username: none, or their own.

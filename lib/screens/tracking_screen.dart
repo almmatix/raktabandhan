@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/backend.dart';
+import '../services/chat_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/every_minute.dart';
@@ -13,6 +14,7 @@ import '../widgets/confirm_sheet.dart';
 import '../widgets/identity_disc.dart';
 import '../widgets/meeting_safely_sheet.dart';
 import '../widgets/replace_screen.dart';
+import '../widgets/say_while.dart';
 import '../widgets/step_tracker.dart';
 import 'call_screen.dart';
 import 'cancel_confirm_screen.dart';
@@ -137,6 +139,20 @@ class _TrackingScreenState extends State<TrackingScreen> with EveryMinute {
       setState(() => _cancelling = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not cancel this request. Please try again.'))));
     }
+  }
+
+  /// A donor who doesn't come or answer must not keep the request to
+  /// themselves; asking anew would use up the day's requests.
+  Future<void> _findAnother(String donor) async {
+    final confirmed = await ConfirmSheet.show(
+      context,
+      title: 'Find another donor?',
+      message: '$donor won’t be your donor any more and can’t accept your requests again. Your chat with them ends, and your request goes back to other donors. This can’t be undone.',
+      confirmLabel: 'Ask other donors',
+      cancelLabel: 'Not now',
+    );
+    if (!confirmed || !mounted) return;
+    await sayWhile(context, 'Opening your request again…', () => ChatService.instance.block(widget.requestId), failed: 'Could not open your request again. Please try again.');
   }
 
   Future<void> _call(Map<String, dynamic> request) =>
@@ -384,6 +400,13 @@ class _TrackingScreenState extends State<TrackingScreen> with EveryMinute {
                     const RbSectionLabel('If something changes'),
                     RbListGroup(
                       children: [
+                        if (status == 'matched' && donorName != null)
+                          RbRow(
+                            icon: RbGlyph.find,
+                            title: 'Find another donor',
+                            subtitle: 'If ${firstWordOf(donorName)} can’t come or doesn’t answer',
+                            onTap: () => _findAnother(firstWordOf(donorName)),
+                          ),
                         RbRow(
                           icon: RbGlyph.closeCircle,
                           destructive: true,

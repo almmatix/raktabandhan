@@ -186,7 +186,7 @@ const termsOfUse = LegalDocument(
       '- try to access accounts, data or parts of the service that aren’t yours, or interfere with how it works;',
       '- misuse donor information, spam or misuse notifications, or use the platform for anything unlawful.',
       'Community posts must follow the Community guidelines. You keep ownership of what you post, and allow Rakta Bandhan to show it to other users in the app.',
-      'You can report and block anyone from the chat menu. Blocking closes the conversation for both people and can’t be undone. If nobody has confirmed the donation yet, the match ends too and the request goes back to other donors. A donor you block can’t accept your requests again.',
+      'You can report and block anyone from the chat menu. Blocking closes the conversation for both people and can’t be undone. If nobody has confirmed the donation yet, the match ends too and the request goes back to other donors. A donor you block can’t accept your requests again. “Find another donor” on your request does the same.',
     ]),
     LegalSection('alerts', 'Urgent alerts', [
       'If you turn on urgent alerts, your phone rings briefly (about 6 seconds) when an urgent or critical, compatible request is raised near you, and shows a full-screen alert while the app is open. Other requests arrive as normal notifications, silently between 10 pm and 7 am. Alerts follow your phone’s silent and Do Not Disturb settings. They are best effort — an alert may be delayed or not arrive, for example if your phone is offline, notifications are blocked, or the phone’s battery saver stops the app. You can change or turn them off at any time in Settings.',

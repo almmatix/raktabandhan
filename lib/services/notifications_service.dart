@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'backend.dart';
+import 'live_merge.dart';
 
 enum NotificationKind { request, match, cancellation, expiration, donationConfirmed }
 
