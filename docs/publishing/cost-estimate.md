@@ -15,7 +15,7 @@
 ### Monthly running cost
 | Service | What it does | Monthly | How it's worked out |
 |---|---|---|---|
-| Firestore database | all app data | **Rs 300–400** | ≈ 120 reads per active user a day + ≈ 30k function reads a day → ≈ 4 M paid reads a month; writes stay in the free 20k a day; 1 lakh profiles ≈ 0.4 GB, under the free 1 GiB |
+| Firestore database | all app data | **Rs 300–400** | ≈ 120 reads per active user a day + ≈ 30k function reads a day (a new request costs a few hundred reads to find its donors, at most ≈ 2,000 for a critical one in a crowded city) → ≈ 4 M paid reads a month; writes stay in the free 20k a day; 1 lakh profiles ≈ 0.4 GB, under the free 1 GiB |
 | Firestore backups (PITR + daily) | undo mistakes | Rs 20 | database under 1 GB |
 | Artifact Registry | function images | Rs 60 | ≈ 0.5–1 GB beyond the free 0.5 GB |
 | Cloud Functions, Cloud Scheduler (3 jobs), Logging, Secret Manager | push, sign-in codes, jobs | Rs 0 | ≈ 0.3 M invocations (2 M free); 3 scheduler jobs free |

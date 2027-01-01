@@ -13,6 +13,7 @@ import '../widgets/health_declaration_sheet.dart';
 import '../widgets/urgent_alert_toggle.dart';
 import '../widgets/logout_flow.dart';
 import '../widgets/pulsing_dot.dart';
+import '../widgets/pick_photo.dart';
 import '../widgets/rb_ui.dart';
 import 'cooldown_screen.dart';
 import 'donation_history_screen.dart';
@@ -49,10 +50,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     Backend.instance.completeMyDonationIfConfirmed().catchError((_) => false);
     // Client-side stand-in for scheduledReactivation.js — flips
     // is_available back on if the 90-day cooldown has already elapsed.
-    Backend.instance.maybeReactivate();
+    Backend.instance.maybeReactivate().catchError((_) {});
   }
 
   void _showSnackBar(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
@@ -71,26 +73,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // ------------------------------------------------------------- photo
 
   Future<void> _changePhoto({required bool hasPhoto}) async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: AppColors.warmGround,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(leading: const RbIcon(RbGlyph.camera, size: 20), title: const Text('Take a photo'), onTap: () => Navigator.pop(ctx, 'camera')),
-              ListTile(leading: const RbIcon(RbGlyph.photo, size: 20), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
-              if (hasPhoto)
-                ListTile(
-                  leading: const RbIcon(RbGlyph.trash, size: 20, color: AppColors.red700),
-                  title: const Text('Remove photo', style: TextStyle(color: AppColors.red700)),
-                  onTap: () => Navigator.pop(ctx, 'remove'),
-                ),
-            ],
-          ),
+    final choice = await showRbSheet<String>(
+      context,
+      (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(leading: const RbIcon(RbGlyph.camera, size: 20), title: const Text('Take a photo'), onTap: () => Navigator.pop(ctx, 'camera')),
+            ListTile(leading: const RbIcon(RbGlyph.photo, size: 20), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(ctx, 'gallery')),
+            if (hasPhoto)
+              ListTile(
+                leading: const RbIcon(RbGlyph.trash, size: 20, color: AppColors.red700),
+                title: const Text('Remove photo', style: TextStyle(color: AppColors.red700)),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+          ],
         ),
       ),
     );
@@ -99,8 +97,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       await _runPhotoAction(() => Backend.instance.removeProfilePhoto(), 'Photo removed.');
       return;
     }
-    final picked = await ImagePicker().pickImage(
-      source: choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
+    final picked = await pickPhoto(
+      context,
+      choice == 'camera' ? ImageSource.camera : ImageSource.gallery,
       maxWidth: 720,
       maxHeight: 720,
       imageQuality: 80,
@@ -160,8 +159,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _showSnackBar(value ? 'You’re available to donate' : 'You’re marked as not available');
     } on DonorOnCooldownException catch (e) {
       _showSnackBar(e.toString());
-    } catch (_) {
-      _showSnackBar('Couldn’t update your availability. Please try again.');
+    } catch (e) {
+      _showSnackBar(Backend.actionError(e, 'Couldn’t update your availability. Please try again.'));
     } finally {
       if (mounted) setState(() => _pendingAvailability = null);
     }
@@ -200,7 +199,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             return FutureBuilder<int>(
               future: Backend.instance.myDonationCount(),
               builder: (context, donationSnap) {
-                final donationCount = donationSnap.data ?? 0;
+                // Null offline or still loading: a donor is never told "0 donations".
+                final donationCount = donationSnap.data;
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
                   children: [
@@ -208,13 +208,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       name: name,
                       bloodGroup: bloodGroup,
                       isVerified: isVerified,
+                      hasIdProof: data['has_id_proof'] == true || data['id_proof_base64'] != null,
                       photoUrl: photoUrl,
                       locationLabel: data['location_label'] as String?,
                     ),
                     const RbSectionLabel('Available to donate'),
                     RbListGroup(
                       children: [
-                        _availabilityCard(isAvailable: isAvailable, resting: resting, reactivateAt: reactivateAt, healthDeclared: data['health_declared_at'] != null),
+                        _availabilityCard(isAvailable: isAvailable, helping: data['active_request_id'] != null, resting: resting, reactivateAt: reactivateAt, healthDeclared: data['health_declared_at'] != null),
                         const UrgentAlertToggle(asCard: false),
                       ],
                     ),
@@ -224,13 +225,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const RbSectionLabel('Donation recovery'),
                       _recoveryCard(reactivateAt),
                     ],
-                    const RbSectionLabel('Your impact'),
-                    DonationJourney(
-                      count: donationCount,
-                      message: donationCount == 0
-                          ? 'Your first donation starts your journey. Every confirmed donation will appear here.'
-                          : 'Confirmed donations recorded through Rakta Bandhan.',
-                    ),
+                    if (donationCount != null) ...[
+                      const RbSectionLabel('Your impact'),
+                      DonationJourney(
+                        count: donationCount,
+                        message: donationCount == 0
+                            ? 'Your first donation starts your journey. Every confirmed donation will appear here.'
+                            : 'Confirmed donations recorded through Rakta Bandhan.',
+                      ),
+                    ],
                     if (donationCount == 0) ...[
                       const SizedBox(height: 12),
                       const Align(alignment: Alignment.centerLeft, child: SeeWhoNeedsHelpButton()),
@@ -281,9 +284,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required String name,
     required String? bloodGroup,
     required bool isVerified,
+    required bool hasIdProof,
     required String? photoUrl,
     required String? locationLabel,
   }) {
+    final (idText, idIcon, idBg, idColor) = isVerified
+        ? ('ID checked', RbGlyph.verified, AppColors.warmGreenBg, AppColors.successText)
+        : hasIdProof
+            ? ('ID check pending', RbGlyph.clock, AppColors.goldTint, AppColors.goldDeep)
+            : ('ID not added', RbGlyph.shield, AppColors.sand, AppColors.ink2);
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -315,10 +324,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         fg: AppColors.red700,
                       ),
                     _chip(
-                      leading: RbIcon(isVerified ? RbGlyph.verified : RbGlyph.clock, size: 13, color: isVerified ? AppColors.successText : AppColors.goldDeep),
-                      text: isVerified ? 'ID checked' : 'Verification pending',
-                      bg: isVerified ? AppColors.warmGreenBg : AppColors.goldTint,
-                      fg: isVerified ? AppColors.successText : AppColors.goldDeep,
+                      leading: RbIcon(idIcon, size: 13, color: idColor),
+                      text: idText,
+                      bg: idBg,
+                      fg: idColor,
                     ),
                   ],
                 ),
@@ -332,7 +341,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         const RbIcon(RbGlyph.pin, size: 14, color: AppColors.ink2),
                         const SizedBox(width: 6),
-                        Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppColors.ink2))),
+                        Expanded(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppColors.ink2))),
                       ],
                     );
                   },
@@ -414,12 +423,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             leading,
             const SizedBox(width: 5),
-            Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
+            Flexible(child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg))),
           ],
         ),
       );
 
-  Widget _availabilityCard({required bool isAvailable, required bool resting, required DateTime? reactivateAt, required bool healthDeclared}) {
+  Widget _availabilityCard({required bool isAvailable, required bool helping, required bool resting, required DateTime? reactivateAt, required bool healthDeclared}) {
     final saving = _pendingAvailability != null;
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
@@ -442,8 +451,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Text(
                   resting && reactivateAt != null
                       ? 'Paused during your recovery — it switches back on its own'
-                      : isAvailable
-                          ? 'On — nearby requesters can find you and alerts can reach you'
+                      : isAvailable && helping
+                          ? 'On — others can’t find you while you’re helping someone'
+                          : isAvailable
+                          ? 'On — people nearby who need blood can find you'
                           : 'Off — you’re hidden from the donor map and alerts',
                   style: const TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.35),
                 ),
@@ -452,7 +463,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           if (saving) const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 1.8)),
           // Locked off during the 90-day rest period.
-          RbSwitch(value: isAvailable, onChanged: resting || saving ? null : (v) => _setAvailability(v, healthDeclared: healthDeclared)),
+          RbSwitch(label: 'Available to donate', value: isAvailable, onChanged: resting || saving ? null : (v) => _setAvailability(v, healthDeclared: healthDeclared)),
         ],
       ),
     );
@@ -461,7 +472,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   /// The 90 days after a recorded donation: how far along, and the way in
   /// to the recovery screen (and its word riddles).
   Widget _recoveryCard(DateTime reactivateAt) {
-    final left = _eligibleInDays(reactivateAt);
+    final left = restDaysLeft(reactivateAt);
     final progress = ((90 - left) / 90).clamp(0.0, 1.0);
     return RbCard(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const CooldownScreen())),
@@ -476,7 +487,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('$left days to go', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
+                    Text('$left day${left == 1 ? '' : 's'} to go', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
                     const Text('Your body is replenishing after your donation', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
                   ],
                 ),
@@ -511,9 +522,4 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       );
-
-  int _eligibleInDays(DateTime reactivateAt) {
-    final remaining = reactivateAt.difference(DateTime.now());
-    return remaining.inDays < 0 ? 0 : remaining.inDays + 1;
-  }
 }

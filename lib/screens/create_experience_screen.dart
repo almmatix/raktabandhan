@@ -6,8 +6,12 @@ import 'package:image_picker/image_picker.dart';
 import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/confirm_sheet.dart';
 import '../widgets/dashed_border.dart';
+import '../widgets/pressable.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/pick_photo.dart';
+import '../widgets/rb_ui.dart';
 
 /// "Share an experience" — posts a real story to `community_stories`, shown
 /// on the Community → Stories tab, optionally with one photo. The photo is
@@ -33,30 +37,26 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
   final _focusNode = FocusNode();
   late String _topic = _topics.contains(widget.initialTopic) ? widget.initialTopic! : 'My first donation';
   bool get _editing => widget.editStoryId != null;
-  bool _showBloodGroup = true;
+  bool _showBloodGroup = false; // public, so only if they choose to (privacy policy)
   bool _tagLocation = false;
   XFile? _photo;
   Uint8List? _photoBytes;
 
   Future<void> _pickPhoto() async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(leading: const RbIcon(RbGlyph.photo), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(sheet, ImageSource.gallery)),
-            ListTile(leading: const RbIcon(RbGlyph.camera), title: const Text('Take a photo'), onTap: () => Navigator.pop(sheet, ImageSource.camera)),
-          ],
-        ),
+    final source = await showRbSheet<ImageSource>(
+      context,
+      (sheet) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(leading: const RbIcon(RbGlyph.photo), title: const Text('Choose from gallery'), onTap: () => Navigator.pop(sheet, ImageSource.gallery)),
+          ListTile(leading: const RbIcon(RbGlyph.camera), title: const Text('Take a photo'), onTap: () => Navigator.pop(sheet, ImageSource.camera)),
+        ],
       ),
     );
-    if (source == null) return;
+    if (source == null || !mounted) return;
+    final picked = await pickPhoto(context, source, maxWidth: 1440, maxHeight: 1440, imageQuality: 78);
+    if (picked == null) return;
     try {
-      final picked = await ImagePicker().pickImage(source: source, maxWidth: 1440, maxHeight: 1440, imageQuality: 78);
-      if (picked == null) return;
       final bytes = await picked.readAsBytes();
       if (bytes.length > 2 * 1024 * 1024) {
         if (!mounted) return;
@@ -70,7 +70,7 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
       });
     } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t open photos. Check the app’s permission in Settings.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t open that photo. Try a different one.')));
     }
   }
 
@@ -114,7 +114,7 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
     try {
       final donor = (await Backend.instance.myDonorDoc()).data();
       // Neighbourhood only ("Adyar, Chennai") — never the registered address.
-      final area = _tagLocation ? await Backend.instance.myPublicArea() : null;
+      final area = _tagLocation ? await Backend.instance.myPublicArea().timeout(kActionTimeout) : null;
       await Backend.instance.submitCommunityStory(topic: _topic, body: body, bloodGroup: _showBloodGroup ? (donor?['blood_group'] as String?) : null, locationLabel: area, photo: _photo);
       if (!mounted) return;
       Navigator.pop(context);
@@ -126,8 +126,29 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
     }
   }
 
+  bool get _unsaved => _photo != null || _textController.text.trim() != widget.initialBody.trim();
+
+  Future<void> _askToLeave() async {
+    final leave = await ConfirmSheet.show(
+      context,
+      title: _editing ? 'Leave without saving?' : 'Leave without sharing?',
+      message: 'What you wrote here will be lost.',
+      confirmLabel: 'Leave',
+      cancelLabel: 'Keep writing',
+    );
+    if (leave && mounted) Navigator.pop(context);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+        canPop: !_unsaved,
+        onPopInvokedWithResult: (left, _) {
+          if (!left) _askToLeave();
+        },
+        child: _page(context),
+      );
+
+  Widget _page(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       body: SafeArea(
@@ -140,11 +161,16 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
                   IconButton(
                     tooltip: 'Close',
                     icon: const RbIcon(RbGlyph.close, color: AppColors.textPrimaryWarm),
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.maybePop(context),
                   ),
-                  Text(
-                    _editing ? 'Edit story' : 'Share an experience',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _editing ? 'Edit story' : 'Share an experience',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -157,16 +183,16 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
                   children: [
                     Text(_editing ? 'Your story' : 'What happened?', style: AppTextStyles.display(fontSize: 25, color: AppColors.ink, height: 1.2)),
                     const SizedBox(height: 6),
-                    RichText(
-                      text: TextSpan(
-                        style: const TextStyle(fontSize: 13.5, color: AppColors.ink2),
+                    const Text.rich(
+                      TextSpan(
+                        style: TextStyle(fontSize: 13.5, color: AppColors.ink2),
                         children: [
-                          const TextSpan(text: 'You post as '),
+                          TextSpan(text: 'You post as '),
                           TextSpan(
                             text: 'your @username',
                             style: TextStyle(color: AppColors.goldDeep, fontWeight: FontWeight.w700),
                           ),
-                          const TextSpan(text: '. Your phone number and exact address are never shown.'),
+                          TextSpan(text: '. Your phone number and exact address are never shown.'),
                         ],
                       ),
                     ),
@@ -181,18 +207,25 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
                         borderRadius: BorderRadius.circular(20),
                         boxShadow: [BoxShadow(color: AppColors.shadowCard, blurRadius: 20, offset: const Offset(0, 6))],
                       ),
-                      child: TextField(
-                        controller: _textController,
-                        focusNode: _focusNode,
-                        maxLines: null,
-                        minLines: 4,
-                        onChanged: (_) => setState(() {}),
-                        style: AppTextStyles.display(fontSize: 17, color: AppColors.ink, height: 1.55),
-                        decoration: InputDecoration(
-                          hintText: "Tell it the way you'd tell a friend — how you felt, who you helped, what surprised you.",
-                          hintStyle: AppTextStyles.display(fontSize: 17, color: AppColors.disabledTint, height: 1.55),
-                          border: InputBorder.none,
-                          isCollapsed: true,
+                      child: Semantics(
+                        label: 'Your story',
+                        child: TextField(
+                          controller: _textController,
+                          focusNode: _focusNode,
+                          maxLines: null,
+                          minLines: 4,
+                          maxLength: 2000,
+                          onChanged: (_) => setState(() {}),
+                          style: AppTextStyles.display(fontSize: 17, color: AppColors.ink, height: 1.55),
+                          decoration: InputDecoration(
+                            counterText: '',
+                            hintText: "Tell it the way you'd tell a friend — how you felt, who you helped, what surprised you.",
+                            hintStyle: AppTextStyles.display(fontSize: 17, color: AppColors.mutedInk, height: 1.55),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            isCollapsed: true,
+                          ),
                         ),
                       ),
                     ),
@@ -241,7 +274,7 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
                           ),
                         )
                       else
-                        GestureDetector(
+                        Pressable(
                           onTap: _pickPhoto,
                           child: CustomPaint(
                             painter: DashedRRectPainter(color: AppColors.warmBorder, radius: 12),
@@ -266,27 +299,33 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
                       'Choose a topic',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.ink2),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 3),
                     Wrap(
                       spacing: 8,
-                      runSpacing: 8,
                       children: [
                         for (final topic in _topics)
-                          GestureDetector(
-                            onTap: () => setState(() => _topic = topic),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                              decoration: BoxDecoration(
-                                color: _topic == topic ? AppColors.brandRed : Colors.white,
-                                border: _topic == topic ? null : Border.all(color: AppColors.warmBorder),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                topic,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: _topic == topic ? FontWeight.w600 : FontWeight.w400,
-                                  color: _topic == topic ? AppColors.whiteTextOnPrimary : AppColors.textPrimaryWarm,
+                          Semantics(
+                            selected: _topic == topic,
+                            child: Pressable(
+                              onTap: () => setState(() => _topic = topic),
+                              // The touch area is a full finger high, the pill is not.
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 7),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                  decoration: BoxDecoration(
+                                    color: _topic == topic ? AppColors.brandRed : Colors.white,
+                                    border: _topic == topic ? null : Border.all(color: AppColors.warmBorder),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    topic,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: _topic == topic ? FontWeight.w600 : FontWeight.w400,
+                                      color: _topic == topic ? AppColors.whiteTextOnPrimary : AppColors.textPrimaryWarm,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -335,12 +374,15 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
                           : Text(_editing ? 'Save changes' : 'Share experience'),
                     ),
                   ),
-                  const SizedBox(height: 9),
-                  const Text(
-                    'Visible to everyone signed in to Rakta Bandhan. Follow the community guidelines — no phone numbers, no payment for blood.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11.5, color: AppColors.disabledTint, height: 1.4),
-                  ),
+                  // On a small phone the keyboard leaves little room: the words being typed come first.
+                  if (MediaQuery.viewInsetsOf(context).bottom == 0) ...const [
+                    SizedBox(height: 9),
+                    Text(
+                      'Visible to everyone signed in to Rakta Bandhan. Follow the community guidelines — no phone numbers, no payment for blood.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11.5, color: AppColors.mutedInk, height: 1.4),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -367,7 +409,7 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.textPrimaryWarm),
                 ),
                 const SizedBox(height: 2),
-                Text(subtitle, style: const TextStyle(fontSize: 11.5, color: AppColors.disabledTint)),
+                Text(subtitle, style: const TextStyle(fontSize: 11.5, color: AppColors.mutedInk)),
               ],
             ),
           ),

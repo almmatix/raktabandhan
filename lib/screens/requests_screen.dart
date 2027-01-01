@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import '../services/backend.dart';
@@ -18,6 +20,7 @@ import 'match_contact_screen.dart';
 import 'notifications_screen.dart';
 import 'request_detail_screen.dart';
 import 'tracking_screen.dart';
+import '../widgets/every_minute.dart';
 import '../widgets/rb_icon.dart';
 
 /// Request tab. "Near you": compatible open requests around the donor's
@@ -26,7 +29,10 @@ import '../widgets/rb_icon.dart';
 /// way — urgency and group, the place (tap to open it in Google Maps),
 /// distance · age · units — with one dominant action.
 class RequestsScreen extends StatefulWidget {
-  const RequestsScreen({super.key});
+  /// Opens on "Yours" instead of "Near you".
+  final bool yours;
+
+  const RequestsScreen({super.key, this.yours = false});
 
   @override
   State<RequestsScreen> createState() => _RequestsScreenState();
@@ -37,12 +43,16 @@ enum _Tab { nearby, yours }
 /// A request id and its fields from Firestore.
 typedef _Doc = ({String id, Map<String, dynamic> data});
 
-class _RequestsScreenState extends State<RequestsScreen> {
-  _Tab _tab = _Tab.nearby;
+class _RequestsScreenState extends State<RequestsScreen> with EveryMinute {
+  /// Null until they choose one: whoever needs blood or waits for a donor
+  /// lands on their own request, everyone else on "Near you".
+  late _Tab? _tab = widget.yours ? _Tab.yours : null;
   String? _myBloodGroup;
   double? _myLat;
   double? _myLng;
   bool _profileLoaded = false;
+  bool _resting = false;
+  late final StreamSubscription<dynamic> _meSub;
   // Created once, so a rebuild doesn't tear down and re-bill the listeners;
   // recreated by [_resubscribe] because a Firestore stream is finished
   // after an error (a bare setState would retry against a dead stream).
@@ -72,21 +82,31 @@ class _RequestsScreenState extends State<RequestsScreen> {
   @override
   void initState() {
     super.initState();
-    Backend.instance.myDonorDoc().then((snap) {
-      if (!mounted) return;
+    // Followed, not read once: this tab lives as long as the app, and they
+    // may move their area, or have opened the app with no internet.
+    _meSub = Backend.instance.myDonorDocStream().listen((snap) {
       final data = snap.data();
-      final lat = (data?['lat'] as num?)?.toDouble();
-      final lng = (data?['lng'] as num?)?.toDouble();
+      if (data == null) return;
+      final lat = (data['lat'] as num?)?.toDouble();
+      final lng = (data['lng'] as num?)?.toDouble();
+      final group = data['blood_group'] as String?;
+      final resting = Backend.onCooldown(data);
+      if (_profileLoaded && lat == _myLat && lng == _myLng && group == _myBloodGroup && resting == _resting) return;
       setState(() {
+        if (lat != null && lng != null && (lat != _myLat || lng != _myLng)) _nearbyOpen = _nearStream(lat, lng);
         _profileLoaded = true;
-        _myBloodGroup = data?['blood_group'] as String?;
+        _resting = resting;
+        _myBloodGroup = group;
         _myLat = lat;
         _myLng = lng;
-        if (lat != null && lng != null) _nearbyOpen = _nearStream(lat, lng);
       });
-    }).catchError((_) {
-      if (mounted) setState(() => _profileLoaded = true);
-    });
+    }, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _meSub.cancel();
+    super.dispose();
   }
 
   // ------------------------------------------------------------- helpers
@@ -115,8 +135,6 @@ class _RequestsScreenState extends State<RequestsScreen> {
     return distanceKm(_myLat!, _myLng!, lat, lng);
   }
 
-  static String _km(double d) => d < 1 ? 'under 1 km' : '${d.toStringAsFixed(1)} km';
-
   void _open(Widget screen) => Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
 
   Future<void> _openPlace(Map<String, dynamic> r) async {
@@ -139,13 +157,13 @@ class _RequestsScreenState extends State<RequestsScreen> {
     if (!confirmed || !mounted) return;
     try {
       await Backend.instance.cancelRequest(requestId);
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not cancel this request. Please try again.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not cancel this request. Please try again.'))));
       return;
     }
     if (!mounted) return;
-    _open(CancelConfirmScreen(requestId: requestId));
+    _open(const CancelConfirmScreen());
   }
 
   // ------------------------------------------------------------- build
@@ -167,12 +185,14 @@ class _RequestsScreenState extends State<RequestsScreen> {
           // unless the server cancelled it, which they need to be told.
           final mine = mineSnap.data?.where((d) => d.data['status'] != 'cancelled' || requestOutcomeNote(d.data, forRequester: true) != null).toList();
           final activeMine = mine?.where((d) => d.data['status'] == 'open' || d.data['status'] == 'matched').length ?? 0;
+          // Stays there: the page must not jump when the request ends.
+          if (activeMine > 0) _tab ??= _Tab.yours;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _tabRow(activeMine),
               Expanded(
-                child: _tab == _Tab.nearby
+                child: _tab != _Tab.yours
                     ? _nearbyList()
                     : mineSnap.hasError
                         ? _error(_resubscribe)
@@ -188,20 +208,11 @@ class _RequestsScreenState extends State<RequestsScreen> {
   Widget _tabRow(int yoursCount) => RbTabBar(
         showDivider: false,
         tabs: [('Near you', 0), ('Yours', yoursCount)],
-        selected: _tab.index,
+        selected: (_tab ?? _Tab.nearby).index,
         onChanged: (i) => setState(() => _tab = _Tab.values[i]),
       );
 
   // ------------------------------------------------------------- Near you
-
-  /// One malformed request document must never blank a whole list.
-  static Widget _safe(Widget Function() build) {
-    try {
-      return build();
-    } catch (_) {
-      return const SizedBox.shrink();
-    }
-  }
 
   Widget _nearbyList() {
     if (!_profileLoaded) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
@@ -214,11 +225,12 @@ class _RequestsScreenState extends State<RequestsScreen> {
         return StreamBuilder<List<_Doc>>(
           stream: _accepted,
           builder: (context, acceptedSnap) {
-            if (openSnap.hasError || acceptedSnap.hasError) return _error(_resubscribe);
-            if (!openSnap.hasData || !acceptedSnap.hasData) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+            // What they accepted shows even while the rest can't be loaded.
+            if (acceptedSnap.hasError || (openSnap.hasError && (acceptedSnap.data ?? const []).isEmpty)) return _error(_resubscribe);
+            if ((!openSnap.hasData && !openSnap.hasError) || !acceptedSnap.hasData) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
             final List<_Doc> open;
             try {
-              open = openSnap.data!.where((d) => d.data['requester_uid'] != myUid && compatible.contains(d.data['blood_group'])).toList();
+              open = (openSnap.data ?? const <_Doc>[]).where((d) => d.data['requester_uid'] != myUid && compatible.contains(d.data['blood_group'])).toList();
               for (final d in open) {
                 // Lazy stand-in for expiry — a no-op unless genuinely past due.
                 Backend.instance.expireIfStale(d.id, d.data);
@@ -239,7 +251,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
               children: [
                 if (accepted.isNotEmpty) ...[
                   _sectionLabel('You’ve accepted'),
-                  for (final doc in accepted) ...[_safe(() => _acceptedCard(doc.id, doc.data)), const SizedBox(height: 12)],
+                  for (final doc in accepted) ...[safeCard(() => _acceptedCard(doc.id, doc.data)), const SizedBox(height: 12)],
                   const SizedBox(height: 8),
                 ],
                 if (open.isEmpty && accepted.isEmpty)
@@ -249,11 +261,11 @@ class _RequestsScreenState extends State<RequestsScreen> {
                       icon: RbGlyph.inbox,
                       tone: GlyphTone.success,
                       title: 'No requests near you right now',
-                      message: 'When someone nearby needs your blood group, their request appears here and you’ll get a notification.',
+                      message: 'When someone nearby needs your blood group, their request appears here. With notifications on, you get an alert too.',
                     ),
                   ),
-                if (open.isNotEmpty) _sectionLabel('${open.length} ${open.length == 1 ? 'request' : 'requests'} you can help with'),
-                for (final doc in open) ...[_safe(() => _nearbyCard(doc.id, doc.data)), const SizedBox(height: 12)],
+                if (open.isNotEmpty) _sectionLabel('${open.length} ${open.length == 1 ? 'request' : 'requests'} ${_resting || accepted.isNotEmpty ? 'near you' : 'you can help with'}'),
+                for (final doc in open) ...[safeCard(() => _nearbyCard(doc.id, doc.data)), const SizedBox(height: 12)],
                 const SizedBox(height: 8),
                 _createRequestCta(),
               ],
@@ -270,7 +282,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
       urgency: r['urgency'] as String?,
       bloodGroup: r['blood_group'] as String? ?? '',
       request: r,
-      meta: [if (distance != null) _km(distance), _ago(r['created_at']), _units(r['units_needed'])],
+      meta: [if (distance != null) kmText(distance), _ago(r['created_at']), _units(r['units_needed'])],
       action: _actions(
         primary: ElevatedButton(style: _primaryStyle, onPressed: () => _open(RequestDetailScreen(requestId: id)), child: _label('See request & help')),
       ),
@@ -325,7 +337,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
             message: 'Requests you raise appear here, with their status and who accepted them.',
           )
         else
-          for (final doc in docs) ...[_safe(() => _yoursCard(doc.id, doc.data)), const SizedBox(height: 12)],
+          for (final doc in docs) ...[safeCard(() => _yoursCard(doc.id, doc.data)), const SizedBox(height: 12)],
       ],
     );
   }
@@ -430,7 +442,8 @@ class _RequestsScreenState extends State<RequestsScreen> {
                     if (statusLabel != null) ...[
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(statusLabel, maxLines: 2, overflow: TextOverflow.ellipsis,
+                        // Whole: it can be the reason why the request was not sent.
+                        child: Text(statusLabel,
                             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.ink2, height: 1.3)),
                       ),
                     ],
@@ -491,10 +504,13 @@ class _RequestsScreenState extends State<RequestsScreen> {
     textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
   );
 
-  static Widget _label(String text) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis);
+  static Widget _label(String text) => Text(text, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center);
 
-  /// A primary action and an optional secondary one, side by side.
-  Widget _actions({required Widget primary, Widget? secondary}) => Row(
+  /// A primary action and an optional secondary one, side by side; with very
+  /// large text below each other.
+  Widget _actions({required Widget primary, Widget? secondary}) => secondary != null && MediaQuery.textScalerOf(context).scale(10) > 15
+      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [primary, const SizedBox(height: 10), secondary])
+      : Row(
         children: [
           Expanded(flex: secondary == null ? 1 : 3, child: primary),
           if (secondary != null) ...[const SizedBox(width: 10), Expanded(flex: 2, child: secondary)],

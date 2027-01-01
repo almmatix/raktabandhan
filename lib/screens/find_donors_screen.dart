@@ -1,30 +1,31 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gm;
 import 'package:latlong2/latlong.dart' hide Path;
 import '../services/backend.dart';
+import '../services/live_merge.dart';
 import '../services/nearby_donors.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../theme/app_theme.dart';
 import '../widgets/blood_group_droplet.dart';
-import '../widgets/confirm_sheet.dart';
 import '../widgets/filter_chip_row.dart';
 import '../widgets/map_markers.dart';
 import '../widgets/map_tiles.dart';
+import '../widgets/no_place_found.dart';
 import '../widgets/pressable.dart';
 import '../widgets/rb_ui.dart';
+import '../widgets/settings_snack_bar.dart';
 import '../widgets/state_card.dart';
+import 'create_request_screen.dart';
 import 'donor_details_screen.dart';
-import 'location_picker_screen.dart';
-import 'phone_code_screen.dart';
 import '../widgets/rb_icon.dart';
 
-enum _MapPermissionState { checking, prompt, granted, denied }
+/// [ready]: the map shows, whether or not the phone may tell where it is.
+enum _MapState { checking, prompt, ready }
 
 /// A donor id and its public listing from Firestore.
 typedef _Doc = ({String id, Map<String, dynamic> data});
@@ -37,7 +38,8 @@ typedef _Doc = ({String id, Map<String, dynamic> data});
 /// MAP: flutter_map with the provider configured in services/geo_config.dart
 /// (shared with the location picker via widgets/map_tiles.dart). Donor pins
 /// use the ~1 km-rounded public coordinates by design; the searching user's
-/// own dot is their real GPS fix. Donors are loaded with NearbyDonors (a
+/// own dot is their real GPS fix, or the area they registered with while the
+/// phone's location is off. Donors are loaded with NearbyDonors (a
 /// bounded geohash query), never a whole-collection scan.
 class FindDonorsScreen extends StatefulWidget {
   /// False when embedded as the Find tab root — there is no route to pop
@@ -56,21 +58,25 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
   final MapController _mapController = MapController();
   gm.GoogleMapController? _gmap;
   final DraggableScrollableController _sheetController = DraggableScrollableController();
-  Position? _position;
-  _MapPermissionState _permissionState = _MapPermissionState.checking;
-  double _sheetExtent = 0.42;
+  static const _sheetSnaps = [0.16, 0.42, 0.85];
+
+  /// The middle of the search: this phone, the registered area or a searched place.
+  ({double lat, double lng})? _centre;
+
+  /// The phone has told us where it is.
+  bool _located = false;
+  _MapState _mapState = _MapState.checking;
+  double _sheetExtent = _sheetSnaps[1];
   bool _recentering = false;
 
   List<Map<String, dynamic>> _suggestions = [];
   String? _searchedLabel;
   bool _searching = false;
+  bool _nothingFound = false;
   Timer? _debounce;
 
   String _bloodGroupFilter = 'All';
   String? _highlightedDonorId;
-  String? _sendingDonorId;
-  /// Kept across a timed-out send so the retry can't raise a second request.
-  String? _requestId;
   int _retryToken = 0;
 
   /// Bounded donor query around the current search centre (see
@@ -81,23 +87,18 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
   String? _nearbyKey;
 
   Stream<List<_Doc>> get _donorStream {
-    final p = _position;
+    final p = _centre;
     if (p == null) return Stream.value(const []);
-    final key = '${NearbyDonors.cellOf(p.latitude, p.longitude)}#$_retryToken';
+    final key = '${NearbyDonors.cellOf(p.lat, p.lng)}#$_retryToken';
     if (key != _nearbyKey) {
       _nearby?.dispose();
-      _nearby = NearbyDonors(p.latitude, p.longitude);
+      _nearby = NearbyDonors(p.lat, p.lng);
       _nearbyKey = key;
     }
     return _nearby!.stream.map((docs) => [for (final d in docs) (id: d.id, data: d.data())]);
   }
 
   static const _bloodGroups = ['All', 'A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
-
-  /// The geohash grid query (Backend.availableDonorsNearbyStream) only
-  /// bounds which documents Firestore returns — this is the real cutoff
-  /// applied to that candidate set below.
-  static const _searchRadiusKm = 50.0;
 
   /// Donors whose ID the team checked come first, then nearest first.
   static int _idCheckedThenNearest(Map<String, dynamic> a, Map<String, dynamic> b) {
@@ -116,9 +117,14 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
   void initState() {
     super.initState();
     _checkPermission();
-    _sheetController.addListener(() {
-      if (_sheetController.isAttached) setState(() => _sheetExtent = _sheetController.size);
-    });
+    _sheetController.addListener(_onSheetMoved);
+  }
+
+  /// The map only hears where the sheet comes to rest: drawing it again on
+  /// every frame of a drag made the drag stutter.
+  void _onSheetMoved() {
+    final size = _sheetController.size;
+    if (size != _sheetExtent && _sheetSnaps.any((s) => (s - size).abs() < 0.001)) setState(() => _sheetExtent = size);
   }
 
   @override
@@ -131,40 +137,56 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
   }
 
   Future<void> _checkPermission() async {
-    setState(() => _permissionState = _MapPermissionState.checking);
     final permission = await Geolocator.checkPermission();
-    final granted = permission == LocationPermission.always || permission == LocationPermission.whileInUse;
     if (!mounted) return;
-    if (granted) {
-      _permissionState = _MapPermissionState.granted;
-      _loadPosition();
-    } else {
-      setState(() => _permissionState = _MapPermissionState.prompt);
-    }
+    // Refused for good: the phone won't ask again, so neither does this screen.
+    if (permission == LocationPermission.denied) return setState(() => _mapState = _MapState.prompt);
+    _open(gps: permission != LocationPermission.deniedForever);
   }
 
-  Future<void> _requestPermission() async {
-    final permission = await Geolocator.requestPermission();
-    if (!mounted) return;
-    final granted = permission == LocationPermission.always || permission == LocationPermission.whileInUse;
-    setState(() => _permissionState = granted ? _MapPermissionState.granted : _MapPermissionState.denied);
-    if (granted) _loadPosition();
+  /// Shows the map. Without the phone's location it opens on the area this
+  /// person registered with, and searching by place works as always.
+  Future<void> _open({required bool gps}) async {
+    setState(() => _mapState = _MapState.ready);
+    final here = gps ? await Backend.instance.preciseLocation() : null;
+    final centre = here == null ? await Backend.instance.homePoint() : (lat: here.latitude, lng: here.longitude);
+    if (!mounted || _searchedLabel != null) return; // they chose a place meanwhile
+    final first = _centre == null;
+    setState(() {
+      _centre = centre;
+      _located = here != null;
+    });
+    if (!first) _moveMap(centre.lat, centre.lng, null);
+    _notLocated = here == null && gps;
+    _sayWhenSeen();
   }
 
-  Future<void> _loadPosition() async {
-    final p = await Backend.instance.currentPosition();
-    if (!mounted) return;
-    setState(() => _position = p);
-    if (Backend.isFallback(p)) _warnFallback();
+  /// This tab is made when the app starts: what it has to say waits until they
+  /// look at it, else it stands on the Request tab.
+  bool _notLocated = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sayWhenSeen();
   }
 
-  /// The map opened on the default city because there's no GPS fix — say
-  /// so, instead of letting someone read distances from a place they're not.
-  void _warnFallback() {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      duration: Duration(seconds: 5),
-      content: Text('Couldn’t get your location, so this shows Chennai. Search for your area, or tap locate once GPS is on.'),
-    ));
+  void _sayWhenSeen() {
+    final seen = Visibility.of(context);
+    if (!seen || !_notLocated) return;
+    _notLocated = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _sayNotLocated();
+    });
+  }
+
+  /// Distances are read from the middle of the map, so say when that isn't them.
+  Future<void> _sayNotLocated() async {
+    const text = 'Couldn’t get your location, so this shows the area you registered with. You can also search for a place.';
+    // Android says "denied" here also after a refusal for good.
+    final refused = const [LocationPermission.denied, LocationPermission.deniedForever].contains(await Geolocator.checkPermission());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(refused ? openSettingsSnackBar(text) : const SnackBar(duration: Duration(seconds: 5), content: Text(text)));
   }
 
   /// Google Maps-style recenter: re-fetches a fresh GPS fix (not the last
@@ -176,12 +198,10 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
     try {
       final p = await Backend.instance.preciseLocation();
       if (!mounted) return;
-      if (p == null) {
-        _warnFallback();
-        return;
-      }
+      if (p == null) return await _sayNotLocated();
       setState(() {
-        _position = p;
+        _centre = (lat: p.latitude, lng: p.longitude);
+        _located = true;
         _searchController.clear();
         _searchedLabel = null;
       });
@@ -193,42 +213,40 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
 
   void _onSearchChanged(String value) {
     _debounce?.cancel();
+    setState(() => _nothingFound = false);
     if (value.trim().length < 3) {
-      setState(() => _suggestions = []);
+      setState(() {
+        _suggestions = [];
+        _searching = false;
+      });
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 400), () async {
       setState(() => _searching = true);
-      final results = await Backend.instance.searchAddress(value);
-      if (!mounted) return;
+      final results = await Backend.instance.searchAddress(value, near: _centre);
+      if (!mounted || value != _searchController.text) return; // they typed on, or chose a place
       setState(() {
         _suggestions = results;
+        _nothingFound = results.isEmpty;
         _searching = false;
       });
     });
   }
 
   void _pickLocation(Map<String, dynamic> suggestion) {
+    _debounce?.cancel();
+    FocusScope.of(context).unfocus(); // the keyboard would hide the donors
     final lat = suggestion['lat'] as double;
     final lng = suggestion['lng'] as double;
+    final first = _centre == null; // no map yet: it opens there
     setState(() {
       _searchController.text = suggestion['label'] as String;
       _searchedLabel = suggestion['label'] as String;
-      _position = Position(
-        latitude: lat,
-        longitude: lng,
-        timestamp: DateTime.now(),
-        accuracy: 0,
-        altitude: 0,
-        altitudeAccuracy: 0,
-        heading: 0,
-        headingAccuracy: 0,
-        speed: 0,
-        speedAccuracy: 0,
-      );
+      _centre = (lat: lat, lng: lng);
       _suggestions = [];
+      _searching = false;
     });
-    _moveMap(lat, lng, null);
+    if (!first) _moveMap(lat, lng, null);
   }
 
   /// Moves whichever map engine is on screen; a null [zoom] keeps the
@@ -268,9 +286,12 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       ));
     }
     return gm.GoogleMap(
-      initialCameraPosition: gm.CameraPosition(target: gm.LatLng(_position!.latitude, _position!.longitude), zoom: 13),
-      onMapCreated: (c) => _gmap = c,
-      myLocationEnabled: !Backend.isFallback(_position!),
+      initialCameraPosition: gm.CameraPosition(target: gm.LatLng(_centre!.lat, _centre!.lng), zoom: 13),
+      onMapCreated: (c) {
+        _gmap = c;
+        _moveMap(_centre!.lat, _centre!.lng, null); // it may have changed meanwhile
+      },
+      myLocationEnabled: _located,
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
       mapToolbarEnabled: false,
@@ -288,79 +309,21 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       _searchController.clear();
       _searchedLabel = null;
       _suggestions = [];
+      _nothingFound = false;
     });
-    _loadPosition();
+    _open(gps: _located);
   }
 
-  Future<void> _sendRequestTo(Map<String, dynamic> donor) async {
-    final donorId = donor['id'] as String;
-    if (_sendingDonorId != null) return; // guards against a double-tap firing two requests
-    final bloodGroup = donor['bloodGroup'] as String;
-    final confirmed = await ConfirmSheet.show(
-      context,
-      title: 'Ask nearby donors for $bloodGroup?',
-      message: 'This goes to all compatible donors nearby, not only this donor. No phone number is shared.',
-      confirmLabel: 'Send request',
-      cancelLabel: 'Not now',
-    );
-    if (!confirmed || !mounted || _sendingDonorId != null) return;
-    setState(() => _sendingDonorId = donorId);
-    if (!await ensurePhoneConfirmed(context)) {
-      if (mounted) setState(() => _sendingDonorId = null);
-      return;
-    }
-    try {
-      // The search centre is only a valid request location if it's a real
-      // fix or a searched place — never the default-city fallback.
-      var pos = _position;
-      if (pos == null || Backend.isFallback(pos)) {
-        pos = await Backend.instance.preciseLocation();
-      }
-      if (pos == null) {
-        if (!mounted) return;
-        final picked = await LocationPickerScreen.open(context, title: 'Where is the blood needed?', confirmLabel: 'Send request here');
-        if (picked == null) {
-          if (mounted) setState(() => _sendingDonorId = null);
-          return;
-        }
-        pos = Position(
-          latitude: picked.lat,
-          longitude: picked.lng,
-          timestamp: DateTime.now(),
-          accuracy: 1,
-          altitude: 0,
-          altitudeAccuracy: 0,
-          heading: 0,
-          headingAccuracy: 0,
-          speed: 0,
-          speedAccuracy: 0,
-        );
-      }
-      await Backend.instance.createRequest(
-        bloodGroup: bloodGroup,
-        unitsNeeded: 1,
-        urgency: 'urgent',
-        lat: pos.latitude,
-        lng: pos.longitude,
-        locationLabel: _searchedLabel ?? 'Requested via Find Donors',
-        requestId: _requestId ??= Backend.instance.newRequestId(),
+  /// Opens the request form: units, urgency and place are the asker's to say.
+  void _ask(String? bloodGroup) => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CreateRequestScreen(like: {
+            'blood_group': bloodGroup,
+            if (_searchedLabel != null) ...{'location_label': _searchedLabel, 'lat': _centre?.lat, 'lng': _centre?.lng},
+          }),
+        ),
       );
-      _requestId = null;
-      if (!mounted) return;
-      HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$bloodGroup blood request sent — visible to nearby donors.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      HapticFeedback.heavyImpact();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e is InvalidRequestException ? e.message : Backend.actionError(e, 'Could not send request. Please try again.'))),
-      );
-    } finally {
-      if (mounted) setState(() => _sendingDonorId = null);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -368,17 +331,18 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       backgroundColor: AppColors.mapBase,
       body: Stack(
         children: [
-          if (_permissionState == _MapPermissionState.granted && _position != null)
+          if (_mapState == _MapState.ready && _centre != null)
+            // No key: a new one would throw the map away, and with it the place
+            // they moved it to. _moveMap takes it to another centre.
             StreamBuilder<List<_Doc>>(
-              key: ValueKey(_nearbyKey),
               stream: _donorStream,
               builder: (context, snapshot) {
                 final myUid = Backend.instance.currentUser?.uid;
                 final donors = (snapshot.data ?? const [])
                     .where((d) => d.id != myUid)
-                    .map(_donorCardData)
+                    .map((d) => orNull(() => _donorCardData(d)))
+                    .nonNulls
                     .where((d) => _bloodGroupFilter == 'All' || d['bloodGroup'] == _bloodGroupFilter)
-                    .where((d) => (d['distanceKm'] as double?) == null || (d['distanceKm'] as double) <= _searchRadiusKm)
                     .toList()
                   ..sort(_idCheckedThenNearest);
                 final mappable = donors.where((d) => d['lat'] != null && d['lng'] != null).toList();
@@ -387,17 +351,18 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                 return FlutterMap(
                   mapController: _mapController,
                   options: MapOptions(
-                    initialCenter: LatLng(_position!.latitude, _position!.longitude),
+                    initialCenter: LatLng(_centre!.lat, _centre!.lng),
                     initialZoom: 13,
                     interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                   ),
                   children: [
                     ...appMapBase(),
-                    appMapAttribution(),
+                    // Above the resting sheet: the map's licence wants it seen.
+                    FractionallySizedBox(alignment: Alignment.topCenter, heightFactor: 1 - _sheetExtent, child: appMapAttribution()),
                     MarkerLayer(
                       markers: [
                         Marker(
-                          point: LatLng(_position!.latitude, _position!.longitude),
+                          point: LatLng(_centre!.lat, _centre!.lng),
                           width: 26,
                           height: 26,
                           child: Container(
@@ -424,10 +389,6 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                           ),
                       ],
                     ),
-                    const RichAttributionWidget(
-                      alignment: AttributionAlignment.bottomLeft,
-                      attributions: [TextSourceAttribution('© OpenStreetMap contributors')],
-                    ),
                   ],
                 );
               },
@@ -439,16 +400,18 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      if (widget.showBackButton) ...[
-                        _floatingCircleButton(icon: RbGlyph.back, onTap: () => Navigator.pop(context)),
-                        const SizedBox(width: 8),
+                  Flexible(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (widget.showBackButton) ...[
+                          _backButton(),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(child: _searchBar()),
                       ],
-                      Expanded(child: _searchBar()),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 10),
                   FilterChipRow(
                     activeBg: AppColors.textPrimaryWarm,
                     chips: [
@@ -461,42 +424,39 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
             ),
           ),
 
-          if (_permissionState == _MapPermissionState.checking) const _MapLoadingOverlay(message: 'Checking location access…'),
-          if (_permissionState == _MapPermissionState.prompt)
+          if (_mapState == _MapState.checking) const _MapLoadingOverlay(message: 'Checking location access…'),
+          if (_mapState == _MapState.prompt)
             _MapOverlay(
-              secondaryLabel: 'Not now',
-              onSecondary: () => setState(() {
-                _permissionState = _MapPermissionState.granted;
-                _loadPosition();
-              }),
+              secondaryLabel: 'Search by place instead',
+              onSecondary: () => _open(gps: false),
               child: StateCard.permission(
                 title: 'Allow location access',
                 message: 'We use your location to find compatible donors and requests nearby.',
                 actionLabel: 'Allow',
-                onAction: _requestPermission,
+                onAction: () => _open(gps: true), // the phone asks
               ),
             ),
-          if (_permissionState == _MapPermissionState.denied)
-            _MapOverlay(
-              child: StateCard(
-                icon: RbGlyph.alert,
-                iconBackground: AppColors.warmAmberBg,
-                iconColor: AppColors.warmAmberText,
-                title: 'Location access denied',
-                message: "Enable location for Rakta Bandhan in your phone's settings to find nearby donors.",
-                actionLabel: 'Open settings',
-                onAction: () => Geolocator.openAppSettings(),
-              ),
-            ),
-          if (_permissionState == _MapPermissionState.granted && _position == null) const _MapLoadingOverlay(message: 'Finding donors near you…'),
+          if (_mapState == _MapState.ready && _centre == null) const _MapLoadingOverlay(message: 'Finding donors near you…'),
 
-          if (_permissionState == _MapPermissionState.granted && _position != null) ...[
-            Positioned(
-              right: 16,
-              bottom: MediaQuery.of(context).size.height * _sheetExtent + 16,
-              child: _myLocationButton(),
+          if (_mapState == _MapState.ready && _centre != null) ...[
+            // Just above the sheet, whatever the height left by the keyboard.
+            ListenableBuilder(
+              listenable: _sheetController,
+              builder: (context, button) => Offstage(
+                // With the list pulled up there is no map left, and the button lay on the search box.
+                offstage: _suggestions.isNotEmpty || (_sheetController.isAttached ? _sheetController.size : _sheetExtent) > .7,
+                child: FractionallySizedBox(
+                  alignment: Alignment.topCenter,
+                  heightFactor: 1 - (_sheetController.isAttached ? _sheetController.size : _sheetExtent),
+                  child: button,
+                ),
+              ),
+              child: Align(
+                alignment: Alignment.bottomRight,
+                child: Padding(padding: const EdgeInsets.all(16), child: _myLocationButton()),
+              ),
             ),
-            _donorSheet(),
+            Offstage(offstage: _suggestions.isNotEmpty, child: _donorSheet()),
           ],
         ],
       ),
@@ -507,11 +467,12 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
   /// (Google Maps' bottom-right "my location" button) — tracks the sheet's
   /// drag extent so it never sits underneath it.
   Widget _myLocationButton() {
-    return GestureDetector(
+    return Pressable(
+      semanticLabel: 'Go to my location',
       onTap: _recenter,
       child: Container(
-        width: 44,
-        height: 44,
+        width: 48,
+        height: 48,
         decoration: BoxDecoration(
           color: Colors.white,
           shape: BoxShape.circle,
@@ -531,11 +492,11 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
   Widget _donorSheet() {
     return DraggableScrollableSheet(
       controller: _sheetController,
-      initialChildSize: 0.42,
-      minChildSize: 0.16,
-      maxChildSize: 0.85,
+      initialChildSize: _sheetSnaps[1],
+      minChildSize: _sheetSnaps.first,
+      maxChildSize: _sheetSnaps.last,
       snap: true,
-      snapSizes: const [0.16, 0.42, 0.85],
+      snapSizes: _sheetSnaps,
       builder: (context, scrollController) {
         return Container(
           decoration: BoxDecoration(
@@ -582,9 +543,9 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                     final myUid = Backend.instance.currentUser?.uid;
                     final donors = snapshot.data!
                         .where((d) => d.id != myUid)
-                        .map(_donorCardData)
+                        .map((d) => orNull(() => _donorCardData(d)))
+                    .nonNulls
                         .where((d) => _bloodGroupFilter == 'All' || d['bloodGroup'] == _bloodGroupFilter)
-                        .where((d) => (d['distanceKm'] as double?) == null || (d['distanceKm'] as double) <= _searchRadiusKm)
                         .toList()
                       ..sort(_idCheckedThenNearest);
 
@@ -597,9 +558,10 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                           RbStatePanel(
                             icon: RbGlyph.community,
                             title: _bloodGroupFilter == 'All' ? 'No available donors here yet' : 'No $_bloodGroupFilter donors nearby',
-                            message: 'Only donors who have switched on availability appear, within ${_searchRadiusKm.round()} km. Try another blood group or search a different area.',
-                            actionLabel: _bloodGroupFilter == 'All' ? null : 'Show all blood groups',
-                            onAction: _bloodGroupFilter == 'All' ? null : () => setState(() => _bloodGroupFilter = 'All'),
+                            message: 'Only donors near this place who have switched on availability appear. A blood request also reaches donors farther away.',
+                            actionLabel: 'Request blood',
+                            actionIcon: RbGlyph.droplet,
+                            onAction: () => _ask(_bloodGroupFilter == 'All' ? null : _bloodGroupFilter),
                           )
                         else
                           for (final donor in donors) ...[
@@ -620,7 +582,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
 
   /// Title row of the sheet: what's listed, how many, and in what order.
   Widget _sheetHeader(int? count) {
-    final where = _searchedLabel == null ? 'near you' : 'near ${Backend.shortPlace(_searchedLabel)}';
+    final where = _searchedLabel != null ? 'near ${Backend.shortPlace(_searchedLabel)}' : (_located ? 'near you' : 'in your area');
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
       child: Row(
@@ -633,7 +595,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                 Text(_bloodGroupFilter == 'All' ? 'Donors $where' : '$_bloodGroupFilter donors $where',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: AppTextStyles.display(fontSize: 20, color: AppColors.ink)),
                 const SizedBox(height: 2),
-                Text('Available now · ID checked, then nearest · within ${_searchRadiusKm.round()} km', style: const TextStyle(fontSize: 12.5, color: AppColors.ink2)),
+                const Text('Available now · ID checked first, then nearest', style: TextStyle(fontSize: 12.5, color: AppColors.ink2)),
               ],
             ),
           ),
@@ -646,19 +608,20 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
     );
   }
 
-  Widget _floatingCircleButton({required RbGlyph icon, required VoidCallback onTap}) {
-    return GestureDetector(
-      onTap: onTap,
+  Widget _backButton() {
+    return Pressable(
+      semanticLabel: 'Back',
+      onTap: () => Navigator.pop(context),
       child: Container(
-        width: 44,
-        height: 44,
+        width: 48,
+        height: 48,
         decoration: BoxDecoration(
           color: Colors.white,
           shape: BoxShape.circle,
           border: Border.all(color: AppColors.cardBorderWarm),
           boxShadow: [BoxShadow(color: AppColors.shadowCard, blurRadius: 10, offset: const Offset(0, 3))],
         ),
-        child: RbIcon(icon, size: 18, color: AppColors.textPrimaryWarm),
+        child: const RbIcon(RbGlyph.back, size: 18, color: AppColors.textPrimaryWarm),
       ),
     );
   }
@@ -674,39 +637,45 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 48,
-            child: TextField(
-              controller: _searchController,
-              onChanged: _onSearchChanged,
-              style: const TextStyle(fontSize: 14),
-              decoration: InputDecoration(
-                hintText: 'Search location',
-                prefixIcon: const RbIcon(RbGlyph.search, size: 19, color: AppColors.textSecondary),
-                suffixIcon: _searching
-                    ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
-                    : (_searchedLabel != null
-                        ? IconButton(
-                      tooltip: 'Close',icon: const RbIcon(RbGlyph.close, size: 18, color: AppColors.textSecondary), onPressed: _clearSearch)
-                        : null),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                isCollapsed: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-              ),
+          TextField(
+            controller: _searchController,
+            onChanged: _onSearchChanged,
+            style: const TextStyle(fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'Search location',
+              prefixIcon: const RbIcon(RbGlyph.search, size: 19, color: AppColors.textSecondary),
+              suffixIcon: _searching
+                  ? const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                  : (_searchedLabel != null
+                      ? IconButton(
+                    tooltip: 'Close',icon: const RbIcon(RbGlyph.close, size: 18, color: AppColors.textSecondary), onPressed: _clearSearch)
+                      : null),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              isCollapsed: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
             ),
           ),
+          if (_nothingFound) const Align(alignment: Alignment.centerLeft, child: NoPlaceFound()),
           if (_suggestions.isNotEmpty) ...[
             const Divider(height: 1),
-            for (final suggestion in _suggestions)
-              ListTile(
-                dense: true,
-                leading: const RbIcon(RbGlyph.pin, size: 16, color: AppColors.textSecondary),
-                title: Text(suggestion['label'] as String, style: const TextStyle(fontSize: 12.5), maxLines: 2, overflow: TextOverflow.ellipsis),
-                onTap: () => _pickLocation(suggestion),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final suggestion in _suggestions)
+                    ListTile(
+                      dense: true,
+                      leading: const RbIcon(RbGlyph.pin, size: 16, color: AppColors.textSecondary),
+                      title: Text(suggestion['label'] as String, style: const TextStyle(fontSize: 12.5), maxLines: 2, overflow: TextOverflow.ellipsis),
+                      onTap: () => _pickLocation(suggestion),
+                    ),
+                ],
               ),
+            ),
           ],
         ],
       ),
@@ -782,7 +751,6 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
     final distanceKmValue = donor['distanceKm'] as double?;
     final area = donor['area'] as String;
     final bloodGroup = donor['bloodGroup'] as String;
-    final sending = _sendingDonorId == donor['id'];
 
     void openProfile() => Navigator.push(
           context,
@@ -834,7 +802,7 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                       const SizedBox(height: 3),
                       Text(
                         [
-                          distanceKmValue == null ? 'Distance unknown' : '${distanceKmValue < 10 ? distanceKmValue.toStringAsFixed(1) : distanceKmValue.round()} km away',
+                          distanceKmValue == null ? 'Distance unknown' : '${kmText(distanceKmValue)} away',
                           if (area.isNotEmpty) area,
                         ].join(' · '),
                         maxLines: 1,
@@ -869,10 +837,8 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
             if (isHighlighted) ...[
               const SizedBox(height: 12),
               ElevatedButton.icon(
-                onPressed: _sendingDonorId == null ? () => _sendRequestTo(donor) : null,
-                icon: sending
-                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const RbIcon(RbGlyph.droplet, size: 15),
+                onPressed: () => _ask(bloodGroup),
+                icon: const RbIcon(RbGlyph.droplet, size: 15),
                 label: Text('Ask nearby donors for $bloodGroup'),
               ),
               const SizedBox(height: 8),
@@ -892,7 +858,8 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
     final initials = name.trim().isEmpty ? '?' : initialsOf(name.trim());
     final lat = (data['lat'] as num?)?.toDouble();
     final lng = (data['lng'] as num?)?.toDouble();
-    final km = (_position != null && lat != null && lng != null) ? distanceKm(_position!.latitude, _position!.longitude, lat, lng) : null;
+    final centre = _centre;
+    final km = (centre != null && lat != null && lng != null) ? distanceKm(centre.lat, centre.lng, lat, lng) : null;
 
     return {
       'id': doc.id,

@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/backend.dart' show firstWordOf;
 import '../services/emergency_contact_service.dart';
+import '../services/indian_mobile.dart';
 import '../services/phone_privacy.dart';
 import '../theme/app_colors.dart';
 import '../widgets/loading_button.dart';
+import '../widgets/rb_ui.dart';
 import '../widgets/state_card.dart';
 import '../widgets/rb_icon.dart';
 
-/// Emergency contact capture.
-///
-/// Backed by MockEmergencyContactService — see that file for the backend
-/// boundary. Device-local until the donor schema carries the field, which
-/// the screen tells the user rather than implying a synced record.
+/// The person to call if something goes wrong during a donation: saved on this
+/// phone only, and called only by the button here, which the page says.
 class EmergencyContactScreen extends StatefulWidget {
   const EmergencyContactScreen({super.key});
 
@@ -19,7 +20,7 @@ class EmergencyContactScreen extends StatefulWidget {
 }
 
 class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
-  final EmergencyContactService _service = MockEmergencyContactService();
+  final _service = EmergencyContactService();
 
   final _nameController = TextEditingController();
   final _relationshipController = TextEditingController();
@@ -95,6 +96,14 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
     );
   }
 
+  /// Opens the phone's own dialler with the number; the person presses call there.
+  Future<void> _call() async {
+    final opened = await launchUrl(Uri(scheme: 'tel', path: '+91${_contact!.phone}'), mode: LaunchMode.externalApplication).catchError((_) => false);
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Couldn’t open that on this phone.')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -115,9 +124,12 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
                       onPressed: () => Navigator.pop(context),
                     ),
                   ),
-                  const Text(
-                    'Emergency contact',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 48),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Emergency contact', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                    ),
                   ),
                 ],
               ),
@@ -207,6 +219,8 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           ),
         ),
         const SizedBox(height: 16),
+        ElevatedButton(onPressed: _call, child: Text('Call ${firstWordOf(contact.name)}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+        const SizedBox(height: 10),
         OutlinedButton(
           onPressed: () => setState(() => _editing = true),
           child: const Text('Edit contact'),
@@ -230,34 +244,41 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 4),
             child: Text(
-              'Add someone we can reach if something goes wrong during a donation.',
+              'The person you would call if something goes wrong during a donation.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.5),
             ),
           ),
           const SizedBox(height: 22),
         ],
-        _label('Full name'),
-        TextField(
-          controller: _nameController,
-          textCapitalization: TextCapitalization.words,
-          decoration: InputDecoration(hintText: 'e.g. Meera Sharma', errorText: _nameError),
+        RbField(
+          'Full name',
+          TextField(
+            controller: _nameController,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(hintText: 'e.g. Meera Sharma', errorText: _nameError),
+          ),
         ),
         const SizedBox(height: 16),
-        _label('Relationship'),
-        TextField(
-          controller: _relationshipController,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(hintText: 'e.g. Sister (optional)'),
+        RbField(
+          'Relationship',
+          TextField(
+            controller: _relationshipController,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(hintText: 'e.g. Sister (optional)'),
+          ),
         ),
         const SizedBox(height: 16),
-        _label('Phone number'),
-        TextField(
-          controller: _phoneController,
-          keyboardType: TextInputType.phone,
-          decoration: InputDecoration(
-            hintText: _contact == null ? '10-digit number' : 'New number, or leave empty to keep ${maskPhone(_contact!.phone)}',
-            errorText: _phoneError,
+        RbField(
+          'Phone number',
+          TextField(
+            controller: _phoneController,
+            keyboardType: TextInputType.phone,
+            inputFormatters: const [IndianMobileFormatter()],
+            decoration: InputDecoration(
+              hintText: _contact == null ? '10-digit number' : 'New number, or leave empty to keep ${maskPhone(_contact!.phone)}',
+              errorText: _phoneError,
+            ),
           ),
         ),
         const SizedBox(height: 24),
@@ -280,14 +301,6 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
     );
   }
 
-  Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: Text(
-          text,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.textSecondary),
-        ),
-      );
-
   Widget _localNote() => Container(
         padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
@@ -295,7 +308,7 @@ class _EmergencyContactScreenState extends State<EmergencyContactScreen> {
           borderRadius: BorderRadius.circular(14),
         ),
         child: const Text(
-          'Saved on this device only. Emergency contacts will sync to your account once the backend field is added.',
+          'Saved on this phone only, until you log out. Nobody else can see it, and that includes Rakta Bandhan. We never call them for you: use the Call button.',
           style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
         ),
       );

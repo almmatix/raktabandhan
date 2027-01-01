@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../legal/legal_config.dart';
 import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/filter_chip_row.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
 import 'my_reports_screen.dart';
 
 /// Help & support: FAQs, issue submission and the author's private replies.
@@ -38,7 +40,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     ),
     (
       'Who can see my number?',
-      'Nobody. The donor and request lists only show name, blood group and approximate distance, and your number is never shown — not even after a match. You only ever see its last three digits yourself. Matched people talk through in-app messages and calls.',
+      'No other user, unless you tap "Share my number" in a matched chat yourself. The donor and request lists only show name, blood group and approximate distance. Our administrators can see it. You only ever see its last three digits yourself. Matched people talk through in-app messages and calls.',
     ),
     (
       'Why am I in a 90-day cooldown?',
@@ -50,7 +52,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     ),
     (
       'How do I create a blood request?',
-      'From the Request tab, open My requests and use "Need blood yourself?" to start a new request. It walks you through blood group, urgency and location, then posts a real request that compatible nearby donors can see and accept.',
+      'In the Request tab, use "Need blood yourself?" to start a new request. It walks you through blood group, urgency and location, then posts a real request that compatible nearby donors can see and accept.',
     ),
     (
       'How do I find compatible donors?',
@@ -62,15 +64,15 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     ),
     (
       'How do I check the status of my request?',
-      'Open the Request tab and find it under My requests. Each request shows its real status — open, matched, completed, cancelled or expired — and updates live as things change.',
+      'Open the Request tab and find it under Yours. Each request shows its real status — open, matched, completed, cancelled or expired — and updates live as things change.',
     ),
     (
       'How do I contact support?',
-      'Use Report an issue below, then open My reports to read the status and replies from the team. Email and push delivery are pending setup. Official support contact details and hours are pending confirmation.',
+      'Use "Report an issue" below. The status and the team’s replies appear in "My reports & replies" on this page. You can also email $kLegalContactEmail.',
     ),
     (
       'What do I do if something looks incorrect?',
-      'If a request, donor listing or your own profile shows something that looks wrong, avoid relying on it until it’s confirmed. An official process for correcting information is pending confirmation from the Rakta Bandhan team.',
+      'You can change your own name and number in My Page › Personal information. If anything else looks wrong, such as a request or a donor listing, use "Report an issue" below, and don’t rely on it until the team has checked it.',
     ),
     (
       'How do I report an issue?',
@@ -102,6 +104,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: AppColors.warmGround,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (sheetContext) => const _ReportIssueSheet(),
@@ -124,7 +127,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                     IconButton(
                       tooltip: 'Back',icon: const RbIcon(RbGlyph.back, color: AppColors.textPrimaryWarm), onPressed: () => Navigator.pop(context)),
                     const SizedBox(width: 4),
-                    const Text('Help & support', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                    const Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Help & support', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)))),
                   ],
                 ),
               ),
@@ -141,36 +144,33 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                         border: Border.all(color: AppColors.warmBorder),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: SizedBox(
-                        height: 48,
-                        child: TextField(
-                          controller: _searchController,
-                          onChanged: (v) => setState(() {
-                            _query = v;
-                            _expanded = null;
-                          }),
-                          style: const TextStyle(fontSize: 14, color: AppColors.textPrimaryWarm),
-                          decoration: InputDecoration(
-                            hintText: 'Search help',
-                            hintStyle: const TextStyle(color: AppColors.disabledTint),
-                            prefixIcon: const RbIcon(RbGlyph.search, size: 19, color: AppColors.disabledTint),
-                            suffixIcon: _query.isEmpty
-                                ? null
-                                : IconButton(
-                                  tooltip: 'Close',
-                                    icon: const RbIcon(RbGlyph.close, size: 15, color: AppColors.disabledTint),
-                                    onPressed: () => setState(() {
-                                      _searchController.clear();
-                                      _query = '';
-                                    }),
-                                  ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            filled: false,
-                            isCollapsed: true,
-                            contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
-                          ),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (v) => setState(() {
+                          _query = v;
+                          _expanded = null;
+                        }),
+                        style: const TextStyle(fontSize: 14, color: AppColors.textPrimaryWarm),
+                        decoration: InputDecoration(
+                          hintText: 'Search help',
+                          hintStyle: const TextStyle(color: AppColors.mutedInk),
+                          prefixIcon: const RbIcon(RbGlyph.search, size: 19, color: AppColors.disabledTint),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                tooltip: 'Close',
+                                  icon: const RbIcon(RbGlyph.close, size: 15, color: AppColors.disabledTint),
+                                  onPressed: () => setState(() {
+                                    _searchController.clear();
+                                    _query = '';
+                                  }),
+                                ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          isCollapsed: true,
+                          contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
                         ),
                       ),
                     ),
@@ -222,15 +222,6 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                           ],
                         ),
                       ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                      decoration: BoxDecoration(color: AppColors.goldTint, border: const Border(left: BorderSide(color: AppColors.gold, width: 3)), borderRadius: const BorderRadius.horizontal(right: Radius.circular(12))),
-                      child: const Text(
-                        'These answers describe what the app actually does today. Support contact route and hours are undecided and not invented here.',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.goldDeepest, height: 1.5),
-                      ),
-                    ),
                     const SizedBox(height: 12),
                     TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyReportsScreen())), child: const Text('My reports & replies')),
                     InkWell(
@@ -337,21 +328,19 @@ class _ReportIssueSheetState extends State<_ReportIssueSheet> {
                 SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))),
               ] else ...[
                 const Text('Reason', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.ink2)),
-                const SizedBox(height: 8),
                 FilterChipRow(
                   activeBg: AppColors.primary,
                   chips: [for (final r in _reasons) FilterChipItem(label: r, active: _reason == r, onTap: () => setState(() => _reason = r))],
                 ),
-                const SizedBox(height: 16),
-                const Text('Details (optional)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.ink2)),
-                const SizedBox(height: 8),
-                Container(
-                  decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.warmBorder), borderRadius: BorderRadius.circular(12)),
-                  child: TextField(
+                const SizedBox(height: 7),
+                RbField(
+                  'Details (optional)',
+                  TextField(
                     controller: _detailsController,
                     minLines: 3,
                     maxLines: 5,
-                    decoration: const InputDecoration(hintText: 'What went wrong?', border: InputBorder.none, filled: false, contentPadding: EdgeInsets.all(12)),
+                    maxLength: 2000,
+                    decoration: const InputDecoration(counterText: '', hintText: 'What went wrong?'),
                   ),
                 ),
                 if (_error != null) ...[

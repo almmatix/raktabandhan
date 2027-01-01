@@ -162,7 +162,7 @@ export default function RequestsPage() {
                           className="text-red-600"
                           title="Delete outright — for spam, duplicates or test postings"
                           onClick={() => {
-                            if (confirm('Delete this request? This cannot be undone.')) deleteRequest(req.id);
+                            if (confirm('Delete this request? This cannot be undone.')) deleteRequest(req.id, req.status === 'matched');
                           }}
                         >
                           <Trash2 className="w-3.5 h-3.5" />

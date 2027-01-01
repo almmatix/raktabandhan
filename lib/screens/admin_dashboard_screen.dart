@@ -77,6 +77,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   Text('Admin console', style: AppTextStyles.display(fontSize: 19, color: AppColors.textPrimaryWarm)),
                   const Spacer(),
                   IconButton(
+                    tooltip: 'Log out',
                     icon: const Icon(LucideIcons.logOut, size: 18, color: AppColors.textMuted),
                     onPressed: () async {
                       await Backend.instance.signOut();
@@ -528,6 +529,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Edit ${hospital.name}',
                         icon: const Icon(LucideIcons.chevronRight, size: 18, color: AppColors.textMuted),
                         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => AdminHospitalFormScreen(hospital: hospital))),
                       ),

@@ -59,7 +59,7 @@ Not installed, with reasons: `expo-deployment` does not exist in `expo/skills` (
 
 ## 4. Phase 1: make the app store-ready (Claude, in this repo)
 
-- [x] **[Claude]** Findings list written: [`PLAY_READINESS_FINDINGS.md`](PLAY_READINESS_FINDINGS.md). `flutter analyze` clean, 97 tests pass, target API 36, no restricted permissions.
+- [x] **[Claude]** Findings list written: [`PLAY_READINESS_FINDINGS.md`](PLAY_READINESS_FINDINGS.md). `flutter analyze` clean, all tests pass, target API 36, no restricted permissions.
 - [x] **[Claude]** Version `1.0.0+1` is right for a first upload. R8 is on. `flutter build appbundle --release --dart-define=GOOGLE_MAPS=true` builds (86.7 MB, debug-signed because `key.properties` is missing; see section 0 items 2 and 5). Removed geolocator's unused location foreground service from the manifest.
 - [x] **[Claude]** `store-listing.md` and `docs/publishing/README.md` now cover the free-plan email + password build (Play "App access" block added). Fill the `<REVIEW_*>` placeholders once the accounts exist.
 - [x] **[Claude]** Listing text checked: the short description is 76 characters (limit 80), the long description and keywords are in `store-listing.md`, no invented stats or partners. Optional: ask the ASO skills for A/B variants after the first release.

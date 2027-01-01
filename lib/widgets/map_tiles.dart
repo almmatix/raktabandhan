@@ -20,4 +20,5 @@ List<Widget> appMapBase() => [
       ),
     ];
 
-Widget appMapAttribution() => const SimpleAttributionWidget(source: Text(kTileAttribution));
+/// One line at any phone text size, or it runs off the map.
+Widget appMapAttribution() => MediaQuery.withNoTextScaling(child: const SimpleAttributionWidget(source: Text(kTileAttribution)));

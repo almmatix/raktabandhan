@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
+import 'pressable.dart';
 
 class FilterChipItem {
   final String label;
@@ -34,22 +35,29 @@ class FilterChipRow extends StatelessWidget {
           for (final chip in chips)
             Padding(
               padding: const EdgeInsets.only(right: 6),
-              child: GestureDetector(
-                onTap: chip.onTap,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: chip.active ? activeBg : Colors.white,
-                    borderRadius: BorderRadius.circular(999),
-                    border: chip.active ? null : Border.all(color: AppColors.warmBorder),
-                    boxShadow: const [BoxShadow(color: AppColors.shadowCard, blurRadius: 8, offset: Offset(0, 2))],
-                  ),
-                  child: Text(
-                    chip.label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: chip.active ? FontWeight.w600 : FontWeight.w500,
-                      color: chip.active ? activeText : inactiveText,
+              child: Semantics(
+                selected: chip.active,
+                child: Pressable(
+                  onTap: chip.onTap,
+                  // The touch area is a full finger high, the pill is not.
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: chip.active ? activeBg : Colors.white,
+                        borderRadius: BorderRadius.circular(999),
+                        border: chip.active ? null : Border.all(color: AppColors.warmBorder),
+                        boxShadow: const [BoxShadow(color: AppColors.shadowCard, blurRadius: 8, offset: Offset(0, 2))],
+                      ),
+                      child: Text(
+                        chip.label,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: chip.active ? FontWeight.w600 : FontWeight.w500,
+                          color: chip.active ? activeText : inactiveText,
+                        ),
+                      ),
                     ),
                   ),
                 ),

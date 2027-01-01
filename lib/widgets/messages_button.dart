@@ -42,6 +42,7 @@ class MessagesButton extends StatelessWidget {
                     alignment: Alignment.center,
                     child: Text(
                       unread > 9 ? '9+' : '$unread',
+                      semanticsLabel: '', // the button's name says it
                       style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white, height: 1),
                     ),
                   ),

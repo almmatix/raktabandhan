@@ -28,12 +28,7 @@ The real production acceptance in the original handoff remains pending owner pro
 
 ## Local validation
 
-- Flutter: analyzer clean; 63 tests pass, and the login tests also pass in emailed-code mode (`EMAIL_CODE_LIVE=true`). The demo-only tests were removed with the demo layer.
-- On an Android emulator, against the Firebase emulators and this repo's rules: the donor journey (sign up → simulated email check → register → phone-check simulation → accept a request → in-app call → both confirm → rest period → certificate → Find → Community) passes. The requester, account (log out/in, export, delete) and community/support journeys are written in `integration_test/` but were **not** completed, so they are unverified.
-- Functions: 27 unit tests. Emulator smoke covers login/review accounts, lifecycle, jobs, username release/reuse, support delivery off and migration/search/cursor behaviour across 410 records.
-- Edge: 26 tests and dry-run Worker bundle.
-- Rules: 77 tests, including username atomicity/cooldown, phone protection, contact privacy, private support access and the email-proof switch.
-- Admin: TypeScript, production build and lint pass. Seven pre-existing lint warnings remain in shared UI components; the build also reports its existing chunk-size warning.
+The newest numbers and dates are in [VERIFICATION.md](VERIFICATION.md): app tests, phone checks per Android version, rules, functions, Worker, admin and website.
 
 Final check logs and APKs are local, ignored artifacts in `build/checks/` and `build/`. Re-run `bash tool/preflight.sh` for reproducible checks. In Windows use Git Bash, not an unconfigured WSL installation.
 
@@ -44,6 +39,8 @@ Deployed by the coding agent after the owner told it to finish the Cloudflare se
 Checked live from outside, without signing in: `/health` returns `{"ok":true}`; `/ice`, ID-photo reads and uploads without a valid token return 401; a missing public photo returns 404 (the R2 binding works); an unsigned "emulator" token is refused with 401, so emulator mode is off in production; a token with an unknown signing key returns 401 and not 503 (the Worker can fetch Google's signing keys); CORS allows the Hosting origin and no other. The TURN key was also validated directly against Cloudflare (HTTP 201 with relay credentials).
 
 Not verified: uploads, private-photo access and relay credentials for a real signed-in user and matched request. They need a real sign-in on a phone.
+
+**2 January 2027:** the Worker was deployed again (at most 50 story photos per person; an admin can remove a profile photo) and has a new TURN key. `/health` answers and every private address refuses callers who are not signed in. The relay was tried with the key the live Worker holds, through a private preview that never showed it: connected over UDP, TCP and TLS.
 
 The Worker was redeployed by the owner on 2026-10-02 (version `69ec0db3-6648-4529-b86e-8ba9b0512d22`) so that accounts with an unproven email can upload (until `config/features.email_verified_required` is set); the TURN secrets survived the redeploy.
 

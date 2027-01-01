@@ -7,8 +7,9 @@ library;
 
 const kLegalApproved = false;
 
-const kLegalVersion = '1.4';
-const kLegalEffectiveDate = '25 December 2026';
+/// Also what a new donor's profile keeps as the version they agreed to.
+const kLegalVersion = '1.5';
+const kLegalEffectiveDate = '1 January 2027';
 
 /// The data fiduciary (DPDP Act, 2023) — the organisation responsible.
 /// Rakta Bandhan is a service project of this trust, managed by Rotary Club
@@ -25,4 +26,5 @@ const kLegalCity = 'Chennai, Tamil Nadu';
 /// policy and for account-deletion requests.
 /// Move to support@raktabandhan.com once the domain's email forwarding works.
 const kLegalContactEmail = 'raktabandhan2026@gmail.com';
+const kSuspendedNote = 'This account has been suspended. If you think that is a mistake, email $kLegalContactEmail.';
 const kGrievanceOfficerName = 'Adarsh Betala';

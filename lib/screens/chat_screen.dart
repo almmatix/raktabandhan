@@ -9,13 +9,17 @@ import '../services/backend.dart';
 import '../services/call_service.dart';
 import '../services/chat_service.dart';
 import '../services/maps_link.dart';
+import '../services/phone_privacy.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/call_ready_notice.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/identity_disc.dart';
 import '../widgets/pressable.dart';
 import 'call_screen.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
+import '../widgets/say_while.dart';
 
 /// In-app chat between the requester and the donor on one matched request.
 ///
@@ -49,15 +53,19 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Id of the newest peer message already marked read, so the read
   /// marker is written once per new message, not on every rebuild.
-  String? _markedReadUpTo;
+  DateTime? _markedReadUpTo;
 
   String get _myUid => Backend.instance.currentUser?.uid ?? '';
-  Stream<Map<String, dynamic>?> get _doc => Backend.instance.requestStream(widget.requestId);
-  Stream<List<ChatMessage>> get _messages => ChatService.instance.watchMessages(widget.requestId);
+  late final Stream<Map<String, dynamic>?> _doc = Backend.instance.requestStream(widget.requestId);
+  late final Stream<List<ChatMessage>> _messages = ChatService.instance.watchMessages(widget.requestId);
+
+  /// A message that came in the meantime counts as read now.
+  late final AppLifecycleListener _backAgain;
 
   @override
   void initState() {
     super.initState();
+    _backAgain = AppLifecycleListener(onShow: () => setState(() {}));
     _controller.addListener(() => setState(() {}));
     ChatService.instance.activeRequestId = widget.requestId;
   }
@@ -65,6 +73,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     if (ChatService.instance.activeRequestId == widget.requestId) ChatService.instance.activeRequestId = null;
+    _backAgain.dispose();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -74,53 +83,36 @@ class _ChatScreenState extends State<ChatScreen> {
     final text = preset ?? _controller.text;
     if (text.trim().isEmpty || _sending) return;
     setState(() => _sending = true);
-    try {
-      if (preset == null) _controller.clear();
-      HapticFeedback.selectionClick();
-      await ChatService.instance.sendText(widget.requestId, text, amRequester: _amRequester);
-    } catch (_) {
+    if (preset == null) _controller.clear();
+    HapticFeedback.selectionClick();
+    final sent = ChatService.instance.sendText(widget.requestId, text, amRequester: _amRequester).catchError((_) {
       if (!mounted) return;
       // Put the text back so nothing typed is lost.
       if (preset == null && _controller.text.isEmpty) _controller.text = text;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Message not sent — this chat may have closed. Try again.')));
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  Future<void> _callInApp(_Peer peer) async {
-    final me = (await Backend.instance.myDonorDoc()).data();
-    if (!mounted) return;
-    await startCallFlow(
-      context,
-      requestId: widget.requestId,
-      peerUid: peer.uid,
-      peerName: peer.name,
-      myName: me?['name'] as String? ?? 'Rakta Bandhan user',
-    );
+    });
+    // With no internet this ends only once the phone is back online. The
+    // thread already shows the message as "Sending", so let them go on typing.
+    await sent.timeout(const Duration(seconds: 1), onTimeout: () {});
+    if (mounted) setState(() => _sending = false);
   }
 
   Future<void> _shareLocation(Map<String, dynamic> request) async {
     final hospitalLat = (request['lat'] as num?)?.toDouble();
     final hospitalLng = (request['lng'] as num?)?.toDouble();
     final hospitalLabel = (request['location_label'] as String? ?? '').trim();
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (hospitalLat != null && hospitalLng != null)
-                _sheetRow(sheet, 'hospital', RbGlyph.building, 'Send the hospital location',
-                    hospitalLabel.isEmpty ? 'Where the blood is needed' : hospitalLabel),
-              _sheetRow(sheet, 'me', RbGlyph.locate, 'Send my current location', 'Only to this person, just this once'),
-            ],
-          ),
+    final choice = await showRbSheet<String>(
+      context,
+      (sheet) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 14, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hospitalLat != null && hospitalLng != null)
+              _sheetRow(sheet, 'hospital', RbGlyph.building, 'Send the hospital location',
+                  hospitalLabel.isEmpty ? 'Where the blood is needed' : hospitalLabel),
+            _sheetRow(sheet, 'me', RbGlyph.locate, 'Send my current location', 'Only to this person, just this once'),
+          ],
         ),
       ),
     );
@@ -131,8 +123,9 @@ class _ChatScreenState extends State<ChatScreen> {
         await ChatService.instance.sendLocation(widget.requestId, lat: hospitalLat!, lng: hospitalLng!, label: hospitalLabel, amRequester: _amRequester);
       } else {
         final pos = await Backend.instance.preciseLocation();
-        if (pos == null) {
-          messenger.showSnackBar(const SnackBar(content: Text('Couldn’t get your GPS location. Turn on location and try again.')));
+        // Over 500 m off, someone would drive to the wrong place.
+        if (pos == null || pos.accuracy > 500) {
+          messenger.showSnackBar(const SnackBar(content: Text('Couldn’t get your exact location. Turn on location, allow precise location for this app, and try again.')));
           return;
         }
         final label = await Backend.instance.reverseGeocode(pos.latitude, pos.longitude) ?? 'My current location';
@@ -157,125 +150,118 @@ class _ChatScreenState extends State<ChatScreen> {
     final bloodGroup = request['blood_group'] as String? ?? '';
     final units = request['units_needed'] ?? 1;
     final location = (request['location_label'] as String? ?? '').trim();
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.white,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IdentityDisc(initials: peer.initials, size: 72, bloodGroup: _amRequester ? bloodGroup : null),
-              const SizedBox(height: 12),
-              Text(peer.name, textAlign: TextAlign.center, style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)),
-              const SizedBox(height: 4),
-              Text(
-                _amRequester ? 'Donor for your $bloodGroup request' : 'Needs $bloodGroup · $units unit${units == 1 ? '' : 's'}',
-                style: const TextStyle(fontSize: 13, color: AppColors.ink2),
-              ),
-              if (location.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(location, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: AppColors.mutedInk)),
+    showRbSheet<void>(
+      context,
+      (sheet) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 22, 20, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IdentityDisc(initials: peer.initials, size: 72, bloodGroup: _amRequester ? bloodGroup : null),
+            const SizedBox(height: 12),
+            Text(peer.name, textAlign: TextAlign.center, style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)),
+            const SizedBox(height: 4),
+            Text(
+              _amRequester ? 'Donor for your $bloodGroup request' : 'Needs $bloodGroup · $units unit${units == 1 ? '' : 's'}',
+              style: const TextStyle(fontSize: 13, color: AppColors.ink2),
+            ),
+            if (location.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(location, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: AppColors.mutedInk)),
+            ],
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                if (open && peer.uid.isNotEmpty)
+                  _SheetAction(icon: RbGlyph.phone, label: 'Voice call', onTap: () {
+                    Navigator.pop(sheet);
+                    startCallFlow(context, requestId: widget.requestId, peerName: peer.name);
+                  }),
+                if (location.isNotEmpty && request['lat'] != null)
+                  _SheetAction(icon: RbGlyph.pin, label: 'Directions', onTap: () {
+                    Navigator.pop(sheet);
+                    openInMaps((request['lat'] as num).toDouble(), (request['lng'] as num).toDouble());
+                  }),
               ],
-              const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  if (open && peer.uid.isNotEmpty)
-                    _SheetAction(icon: RbGlyph.phone, label: 'Voice call', onTap: () {
-                      Navigator.pop(sheet);
-                      _callInApp(peer);
-                    }),
-                  if (location.isNotEmpty && request['lat'] != null)
-                    _SheetAction(icon: RbGlyph.pin, label: 'Directions', onTap: () {
-                      Navigator.pop(sheet);
-                      openInMaps((request['lat'] as num).toDouble(), (request['lng'] as num).toDouble());
-                    }),
-                ],
-              ),
-              const SizedBox(height: 14),
-              const Divider(color: AppColors.warmDivider, height: 1),
+            ),
+            const SizedBox(height: 14),
+            const Divider(color: AppColors.warmDivider, height: 1),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const RbIcon(RbGlyph.flag, size: 18, color: AppColors.ink2),
+              title: const Text('Report', style: TextStyle(fontSize: 14.5, color: AppColors.ink)),
+              onTap: () {
+                Navigator.pop(sheet);
+                _report(peer);
+              },
+            ),
+            if (open)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const RbIcon(RbGlyph.flag, size: 18, color: AppColors.ink2),
-                title: const Text('Report', style: TextStyle(fontSize: 14.5, color: AppColors.ink)),
+                leading: const RbIcon(RbGlyph.closeCircle, size: 18, color: AppColors.red700),
+                title: const Text('Block and close chat', style: TextStyle(fontSize: 14.5, color: AppColors.red700)),
                 onTap: () {
                   Navigator.pop(sheet);
-                  _report(peer);
+                  _block(peer, confirmedByOne: Backend.donationConfirmed(request));
                 },
               ),
-              if (open)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const RbIcon(RbGlyph.closeCircle, size: 18, color: AppColors.red700),
-                  title: const Text('Block and close chat', style: TextStyle(fontSize: 14.5, color: AppColors.red700)),
-                  onTap: () {
-                    Navigator.pop(sheet);
-                    _block(peer);
-                  },
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
   }
 
   Future<void> _report(_Peer peer) async {
-    final reason = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheet) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Report ${peer.firstName}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.ink)),
-              const SizedBox(height: 4),
-              const Text('Our admin team reviews every report. They won’t be told who reported them.', style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.4)),
-              const SizedBox(height: 10),
-              for (final r in chatReportReasons)
-                InkWell(
-                  onTap: () => Navigator.pop(sheet, r),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.warmDivider))),
-                    child: Row(children: [
-                      Expanded(child: Text(r, style: const TextStyle(fontSize: 14.5, color: AppColors.ink))),
-                      const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted),
-                    ]),
-                  ),
+    final reason = await showRbSheet<String>(
+      context,
+      (sheet) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Report ${peer.firstName}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.ink)),
+            const SizedBox(height: 4),
+            const Text('Our admin team reviews every report. The person you report isn’t told.', style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.4)),
+            const SizedBox(height: 10),
+            for (final r in chatReportReasons)
+              InkWell(
+                onTap: () => Navigator.pop(sheet, r),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.warmDivider))),
+                  child: Row(children: [
+                    Expanded(child: Text(r, style: const TextStyle(fontSize: 14.5, color: AppColors.ink))),
+                    const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted),
+                  ]),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
     if (reason == null || !mounted) return;
-    try {
-      await ChatService.instance.report(requestId: widget.requestId, reportedUid: peer.uid, reason: reason);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report sent. You can also block to end this chat.')));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not send the report. Please try again.')));
-    }
+    await sayWhile(
+      context,
+      'Sending the report…',
+      () => ChatService.instance.report(requestId: widget.requestId, reportedUid: peer.uid, reason: reason),
+      done: 'Report sent. You can also block to end this chat.',
+      failed: 'Could not send the report. Please try again.',
+    );
   }
 
   /// Phone numbers stay private unless the person chooses to share theirs.
   Future<void> _shareNumber(_Peer peer) async {
+    String? phone;
+    try {
+      phone = (await Backend.instance.myDonorDoc().timeout(const Duration(seconds: 3))).data()?['phone'] as String?;
+    } catch (_) {}
+    if (!mounted) return;
     final confirmed = await ConfirmSheet.show(
       context,
       title: 'Share your number with ${peer.firstName}?',
-      message: '${peer.firstName} will see your phone number in this chat. Only share it if you need to call outside the app.',
+      message: '${peer.firstName} will see your phone number${phone == null ? '' : ' (${maskPhone(phone)})'} in this chat. Only share it if you need to call outside the app.',
       confirmLabel: 'Share my number',
       cancelLabel: 'Not now',
     );
@@ -288,21 +274,28 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _block(_Peer peer) async {
+  Future<void> _block(_Peer peer, {required bool confirmedByOne}) async {
+    final amRequester = _amRequester;
     final confirmed = await ConfirmSheet.show(
       context,
       title: 'Block ${peer.firstName} and close this chat?',
-      message: 'Neither of you will be able to message or call inside the app about this request again. This can’t be undone.',
+      message: 'Neither of you can message or call about this request again'
+          '${amRequester ? ', and ${peer.firstName} can’t accept your requests any more' : ''}.'
+          '${confirmedByOne ? '' : amRequester ? ' Your request goes back to other donors.' : ' The request goes back to other donors.'}'
+          ' This can’t be undone.',
       confirmLabel: 'Block and close',
       cancelLabel: 'Not now',
     );
     if (!confirmed || !mounted) return;
-    try {
-      await ChatService.instance.closeChat(widget.requestId);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not close this chat. Please try again.')));
-    }
+    final done = await sayWhile(
+      context,
+      'Closing the chat…',
+      () => ChatService.instance.block(widget.requestId),
+      done: confirmedByOne ? null : 'Blocked. ${amRequester ? 'Your' : 'The'} request is open to other donors again.',
+      failed: 'Could not close this chat. Please try again.',
+    );
+    // The match ended with it: there is no conversation left to look at.
+    if (done && !confirmedByOne && mounted) Navigator.pop(context);
   }
 
   @override
@@ -319,9 +312,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 _BackOnlyHeader(onBack: () => Navigator.pop(context)),
                 Expanded(
                   child: Center(
-                    child: reqSnap.connectionState != ConnectionState.waiting
-                        ? const Text('This conversation is no longer available.', style: TextStyle(color: AppColors.ink2))
-                        : const CircularProgressIndicator(strokeWidth: 2),
+                    child: reqSnap.connectionState == ConnectionState.waiting
+                        ? const CircularProgressIndicator(strokeWidth: 2)
+                        : _note(reqSnap.error, gone: 'This conversation is no longer available.'),
                   ),
                 ),
               ]);
@@ -330,17 +323,27 @@ class _ChatScreenState extends State<ChatScreen> {
             _amRequester = amRequester;
             final peer = _Peer(
               uid: (amRequester ? request['matched_donor_id'] : request['requester_uid']) as String? ?? '',
-              name: (amRequester ? request['matched_donor_name'] : request['requester_name']) as String? ?? 'Donor',
+              name: (amRequester ? request['matched_donor_name'] : request['requester_name']) as String? ?? (amRequester ? 'Donor' : 'Requester'),
               username: (amRequester ? request['matched_donor_username'] : request['requester_username']) as String?,
             );
             final closure = _closure(request);
+            // The donor is gone, and the messages with them.
+            if (amRequester && peer.uid.isEmpty) {
+              return Column(children: [
+                _BackOnlyHeader(onBack: () => Navigator.pop(context)),
+                Expanded(child: Center(child: _note(null, gone: requestOutcomeNote(request, forRequester: true) ?? 'This conversation is no longer available.'))),
+              ]);
+            }
 
             return Column(
               children: [
                 _header(request, peer, closure == null),
                 Container(height: 1, color: AppColors.warmDivider),
                 _OnCallBar(requestId: widget.requestId),
-                Expanded(child: _thread(request, peer, amRequester)),
+                if (closure == null) CallReadyNotice(name: peer.firstName, margin: const EdgeInsets.fromLTRB(16, 10, 16, 0)),
+                // Keyed: when the chat closes the notice above goes, and a
+                // thread built anew would wait for ever for its messages.
+                Expanded(key: const ValueKey('thread'), child: _thread(request, peer, amRequester)),
                 if (closure == null) ...[
                   if (_controller.text.trim().isEmpty) _quickReplies(amRequester),
                   _composer(request),
@@ -354,6 +357,17 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  /// Instead of the thread. The server says "permission-denied" once the
+  /// match is over; any other [error] is the connection.
+  Widget _note(Object? error, {required String gone}) => Padding(
+        padding: const EdgeInsets.all(28),
+        child: Text(
+          error == null || (error is FirebaseException && error.code == 'permission-denied') ? gone : 'Couldn’t load this chat. Check your internet: it opens here as soon as you’re back online.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 14, color: AppColors.ink2, height: 1.45),
+        ),
+      );
+
   /// Why the conversation is read-only, or null if it's open.
   String? _closure(Map<String, dynamic> request) {
     final closedBy = request['chat_closed_by'] as String?;
@@ -363,15 +377,15 @@ class _ChatScreenState extends State<ChatScreen> {
       'fulfilled' => 'Donation completed — this chat is now a record.',
       'cancelled' => 'The request was cancelled, so this chat is closed.',
       'expired' => 'The request expired, so this chat is closed.',
-      _ => 'This chat is closed.',
+      _ => 'This match has ended, so this chat is closed.',
     };
   }
 
   Widget _header(Map<String, dynamic> request, _Peer peer, bool open) {
     final bloodGroup = request['blood_group'] as String? ?? '';
     final units = request['units_needed'] ?? 1;
-    return SizedBox(
-      height: 60,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
       child: Row(
         children: [
           IconButton(
@@ -414,7 +428,7 @@ class _ChatScreenState extends State<ChatScreen> {
             IconButton(
               tooltip: 'Voice call',
               icon: const RbIcon(RbGlyph.phone, size: 20, color: AppColors.brandRed),
-              onPressed: () => _callInApp(peer),
+              onPressed: () => startCallFlow(context, requestId: widget.requestId, peerName: peer.name),
             ),
           PopupMenuButton<String>(
             tooltip: 'More',
@@ -424,7 +438,7 @@ class _ChatScreenState extends State<ChatScreen> {
             onSelected: (v) => switch (v) {
               'number' => _shareNumber(peer),
               'report' => _report(peer),
-              'block' => _block(peer),
+              'block' => _block(peer, confirmedByOne: Backend.donationConfirmed(request)),
               _ => null,
             },
             itemBuilder: (_) => [
@@ -445,7 +459,7 @@ class _ChatScreenState extends State<ChatScreen> {
       child: Row(children: [
         RbIcon(icon, size: 16, color: color),
         const SizedBox(width: 10),
-        Text(label, style: TextStyle(fontSize: 14, color: color)),
+        Flexible(child: Text(label, style: TextStyle(fontSize: 14, color: color))),
       ]),
     );
   }
@@ -454,11 +468,14 @@ class _ChatScreenState extends State<ChatScreen> {
     return StreamBuilder<List<ChatMessage>>(
       stream: _messages,
       builder: (context, snap) {
+        if (snap.hasError) return Center(child: _note(snap.error, gone: 'The messages were removed when this match ended.'));
         if (!snap.hasData) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
         final messages = snap.data!;
         _initialIds ??= messages.map((m) => m.id).toSet();
 
-        // Mark read once per newest peer message (never on every rebuild).
+        // Mark read once per newest peer message (never on every rebuild),
+        // and only when the person can see it: the call page may lie over the
+        // chat, and Flutter sometimes builds while the app is in a pocket.
         ChatMessage? newestFromPeer;
         for (final m in messages.reversed) {
           if (m.senderUid != _myUid && m.sentAt != null) {
@@ -467,10 +484,17 @@ class _ChatScreenState extends State<ChatScreen> {
           }
         }
         final myReadAt = (request[amRequester ? 'requester_read_at' : 'donor_read_at'] as Timestamp?)?.toDate();
-        if (newestFromPeer != null &&
-            newestFromPeer.id != _markedReadUpTo &&
-            (myReadAt == null || newestFromPeer.sentAt!.isAfter(myReadAt))) {
-          _markedReadUpTo = newestFromPeer.id;
+        // Or the inbox line is newer than any message here: it counts as
+        // unread, and would stay so for ever.
+        final last = request['last_message'] as Map<String, dynamic>?;
+        final lastAt = last?['sender_uid'] == _myUid ? null : (last?['sent_at'] as Timestamp?)?.toDate();
+        final fromPeerAt = [?newestFromPeer?.sentAt, ?lastAt].fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+        if (fromPeerAt != null &&
+            (ModalRoute.of(context)?.isCurrent ?? true) &&
+            ![AppLifecycleState.hidden, AppLifecycleState.paused].contains(WidgetsBinding.instance.lifecycleState) &&
+            fromPeerAt != _markedReadUpTo &&
+            (myReadAt == null || fromPeerAt.isAfter(myReadAt))) {
+          _markedReadUpTo = fromPeerAt;
           ChatService.instance.markRead(widget.requestId, amRequester: amRequester).catchError((_) {});
         }
 
@@ -536,15 +560,17 @@ class _ChatScreenState extends State<ChatScreen> {
         ? const ['Please come to the blood bank counter', 'How long will you take?', 'I’ll meet you at the entrance', 'Thank you so much']
         : const ['I’m on my way', 'Which blood bank should I go to?', 'Reached the hospital', 'Running 10 min late'];
     return SizedBox(
-      height: 44,
+      height: 48,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         itemCount: replies.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, i) => Pressable(
           onTap: _sending ? null : () => _send(replies[i]),
+          // Drawn at 36, easy to hit at 48.
           child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 6),
             padding: const EdgeInsets.symmetric(horizontal: 13),
             alignment: Alignment.center,
             decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.warmBorder), borderRadius: BorderRadius.circular(999)),
@@ -588,7 +614,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
                   isDense: true,
-                  contentPadding: EdgeInsets.symmetric(vertical: 12),
+                  contentPadding: EdgeInsets.symmetric(vertical: 14), // 48 high
                 ),
                 onSubmitted: (_) => _send(),
               ),
@@ -602,8 +628,8 @@ class _ChatScreenState extends State<ChatScreen> {
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 160),
               curve: Curves.easeOut,
-              width: 46,
-              height: 46,
+              width: 48,
+              height: 48,
               decoration: BoxDecoration(color: canSend ? AppColors.brandRed : AppColors.sand, shape: BoxShape.circle),
               alignment: Alignment.center,
               child: RbIcon(RbGlyph.send, size: 18, color: canSend ? AppColors.whiteTextOnPrimary : AppColors.mutedInk),
@@ -827,11 +853,9 @@ class _CallLogRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final seconds = message.callSeconds;
-    final answered = seconds != null;
-    final duration = answered ? '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}' : null;
-    final label = answered ? 'Voice call · $duration' : (mine ? message.text : 'Missed voice call');
-    final color = answered ? AppColors.ink2 : AppColors.red700;
+    final answered = message.callSeconds != null;
+    final label = callLine(message.text, seconds: message.callSeconds, mine: mine);
+    final color = label == missedLine ? AppColors.red700 : AppColors.ink2;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Center(
@@ -841,7 +865,7 @@ class _CallLogRow extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             RbIcon(answered ? RbGlyph.phone : RbGlyph.phoneMissed, size: 13, color: color),
             const SizedBox(width: 7),
-            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+            Flexible(child: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: color, fontFeatures: const [FontFeature.tabularFigures()]))),
             const SizedBox(width: 6),
             Text(_clock(message.sentAt), style: const TextStyle(fontSize: 11.5, color: AppColors.mutedInk)),
           ]),
@@ -897,7 +921,6 @@ class _LocationBubble extends StatelessWidget {
             constraints: BoxConstraints(maxWidth: math.min(MediaQuery.sizeOf(context).width, 430.0) * 0.76),
             child: Pressable(
               onTap: message.lat == null ? null : () => openInMaps(message.lat!, message.lng!),
-              semanticLabel: 'Open location in maps',
               child: Container(
                 padding: const EdgeInsets.fromLTRB(12, 11, 14, 11),
                 decoration: BoxDecoration(
@@ -956,7 +979,6 @@ class _SheetAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Pressable(
         onTap: onTap,
-        semanticLabel: label,
         child: SizedBox(
           width: 88,
           child: Column(
@@ -1016,7 +1038,7 @@ class _OnCallBarState extends State<_OnCallBar> {
           : Material(
               color: AppColors.successText,
               child: InkWell(
-                onTap: () => Navigator.maybePop(context),
+                onTap: () => showCall(Navigator.of(context), call),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
                   child: Row(
@@ -1025,9 +1047,11 @@ class _OnCallBarState extends State<_OnCallBar> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          call.phase == CallPhase.active
-                              ? 'On a call with ${call.peerName} · ${_mmss(call.talkSeconds ?? 0)}'
-                              : 'Calling ${call.peerName}…',
+                          switch (call.phase) {
+                            CallPhase.active => 'On a call with ${call.peerName} · ${_mmss(call.talkSeconds ?? 0)}',
+                            CallPhase.reconnecting => 'Reconnecting to ${call.peerName}…',
+                            _ => 'Calling ${call.peerName}…',
+                          },
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Colors.white, fontFeatures: [FontFeature.tabularFigures()]),

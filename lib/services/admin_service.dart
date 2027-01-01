@@ -595,9 +595,6 @@ class AdminService extends ChangeNotifier {
 
   Future<void> confirmDonation(String requestId) => Backend.instance.adminConfirmDonation(requestId);
 
-  /// Deletes the donor's Firestore profile only — see
-  /// Backend.adminDeleteDonor for why the Auth account can't come with it
-  /// on Spark. Use banDonor for an actual access lock.
   Future<void> deleteDonor(String id) => Backend.instance.adminDeleteDonor(id);
   Future<void> deleteRequest(String id) => Backend.instance.adminDeleteRequest(id);
 

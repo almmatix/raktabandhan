@@ -192,7 +192,8 @@ export const verifyLoginCode = onCall({ secrets: [REVIEW_CODE] }, async (req) =>
     if ((e as { code?: string }).code !== 'auth/user-not-found') throw e;
     user = await auth.createUser({ email, emailVerified: true });
   }
-  if (user.disabled) throw new HttpsError('permission-denied', 'This account has been disabled. Contact support.');
+  // The app's own words (kSuspendedNote; a test compares them).
+  if (user.disabled) throw new HttpsError('permission-denied', 'This account has been suspended. If you think that is a mistake, email raktabandhan2026@gmail.com.');
   // A review address is a stand-in for a reviewer, never for staff: the fixed
   // code must never open an admin account. Every review sign-in is logged.
   if (reviewList().includes(email)) {

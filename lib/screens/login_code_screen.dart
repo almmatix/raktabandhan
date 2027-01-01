@@ -123,7 +123,7 @@ class _CodeEntryScreenState extends State<CodeEntryScreen> {
       setState(() {
         _verifying = false;
         _error = friendlyAuthError(e);
-        _code.clear();
+        if (!Backend.noAnswer(e)) _code.clear(); // else it is still good: not to be typed again
       });
       _focus.requestFocus();
     }
@@ -138,6 +138,7 @@ class _CodeEntryScreenState extends State<CodeEntryScreen> {
       final wait = await widget.onResend();
       if (!mounted) return;
       _code.clear();
+      _focus.requestFocus();
       _startCountdown(wait);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A new code is on its way. The old one no longer works.')));
     } catch (e) {
@@ -260,24 +261,27 @@ class CodeBoxes extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: focusNode.requestFocus,
+      excludeFromSemantics: true, // a screen reader uses the real input
       child: Stack(
         children: [
           // The real input: invisible, but it owns focus, the keyboard,
-          // paste and autofill.
+          // paste and autofill. Not 0: what isn't drawn at all has no place,
+          // and the "Paste" menu of a long press then stays hidden.
           Opacity(
-            opacity: 0,
+            opacity: 0.01,
             // Keep the real input in the semantics tree (screen readers).
             alwaysIncludeSemantics: true,
             child: SizedBox(
               height: 56,
               child: TextField(
+                scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 90), // "wrong code" appears below, above the keyboard
                 controller: controller,
                 focusNode: focusNode,
                 keyboardType: TextInputType.number,
                 autofillHints: const [AutofillHints.oneTimeCode],
+                decoration: InputDecoration(labelText: '$length-digit code'), // for a screen reader
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(length)],
                 showCursor: false,
-                enableInteractiveSelection: false,
                 onChanged: (v) {
                   if (v.length == length) onCompleted();
                 },
@@ -285,39 +289,45 @@ class CodeBoxes extends StatelessWidget {
             ),
           ),
           IgnorePointer(
-            child: ListenableBuilder(
-              listenable: Listenable.merge([controller, focusNode]),
-              builder: (context, _) {
-                final text = controller.text;
-                return Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    for (var i = 0; i < length; i++)
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 120),
-                        width: 46,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: hasError
-                                ? AppColors.primary
-                                : (focusNode.hasFocus && i == text.length.clamp(0, length - 1))
-                                    ? AppColors.textPrimaryWarm
-                                    : AppColors.cardBorderWarm,
-                            width: focusNode.hasFocus && i == text.length.clamp(0, length - 1) ? 1.6 : 1,
+            child: ExcludeSemantics(
+              child: ListenableBuilder(
+                listenable: Listenable.merge([controller, focusNode]),
+                builder: (context, _) {
+                  final text = controller.text;
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    spacing: 6,
+                    children: [
+                      for (var i = 0; i < length; i++)
+                        // Narrower than 46 on a small phone, or six don't fit.
+                        Flexible(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 120),
+                            width: 46,
+                            height: 56,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: hasError
+                                    ? AppColors.primary
+                                    : (focusNode.hasFocus && i == text.length.clamp(0, length - 1))
+                                        ? AppColors.textPrimaryWarm
+                                        : AppColors.cardBorderWarm,
+                                width: focusNode.hasFocus && i == text.length.clamp(0, length - 1) ? 1.6 : 1,
+                              ),
+                            ),
+                            child: Text(
+                              i < text.length ? text[i] : '',
+                              style: AppTextStyles.display(fontSize: 24, color: AppColors.textPrimaryWarm),
+                            ),
                           ),
                         ),
-                        child: Text(
-                          i < text.length ? text[i] : '',
-                          style: AppTextStyles.display(fontSize: 24, color: AppColors.textPrimaryWarm),
-                        ),
-                      ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ],

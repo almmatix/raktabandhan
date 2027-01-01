@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import 'backend.dart';
+import 'live_merge.dart';
 
 /// Available donors around a point — the bounded replacement for scanning
 /// the whole `donors_public` collection.
@@ -12,8 +14,7 @@ import 'backend.dart';
 /// within 15 km" search radius. Firestore bills one read per donor returned,
 /// so cost now scales with local density instead of total signups — at
 /// 5,000 signups/month a full scan would be ~30,000 reads per map open by
-/// month six. Stays client-side (no Cloud Function), per the Spark-first
-/// architecture; needs the (is_available, geohash) index.
+/// month six. Needs the (is_available, geohash) index.
 ///
 /// Owned by one screen: create it, listen to [stream] as often as needed
 /// (every new listener immediately gets the latest list), and [dispose] it.
@@ -33,14 +34,16 @@ class NearbyDonors {
   /// square — using Firestore count() aggregation, billed at one read per
   /// 1,000 matching index entries. So this costs ~9 reads however many
   /// donors there are, versus downloading every donor document to count
-  /// them. Needs the (is_available, blood_group, geohash) index.
-  static Future<int> countCompatible(double lat, double lng, List<String> groups) async {
+  /// them. Needs the (is_available, blood_group, geohash) index. [except] is
+  /// the person asking: they can't help themselves.
+  static Future<int> countCompatible(double lat, double lng, List<String> groups, {required String? except}) async {
     if (groups.isEmpty) return 0;
     final cells = <String>{
       for (final dy in const [-1, 0, 1])
         for (final dx in const [-1, 0, 1]) cellOf(lat + dy * _cellDegrees, lng + dx * _cellDegrees),
     };
     final db = FirebaseFirestore.instance;
+    final own = except == null ? null : (await db.collection('donors_public').doc(except).get()).data();
     final counts = await Future.wait(cells.map((cell) => db
         .collection('donors_public')
         .where('is_available', isEqualTo: true)
@@ -50,12 +53,19 @@ class NearbyDonors {
         .count()
         .get()
         .then((agg) => agg.count ?? 0)));
-    return counts.fold<int>(0, (a, b) => a + b);
+    return counts.fold<int>(isCounted(own, cells, groups) ? -1 : 0, (a, b) => a + b);
   }
 
+  /// Whether [countCompatible]'s queries find this `donors_public` document.
+  @visibleForTesting
+  static bool isCounted(Map<String, dynamic>? donor, Set<String> cells, List<String> groups) =>
+      donor != null &&
+      donor['is_available'] == true &&
+      groups.contains(donor['blood_group']) &&
+      cells.any((cell) => (donor['geohash'] as String? ?? '').startsWith(cell));
+
   final _updates = StreamController<List<QueryDocumentSnapshot<Map<String, dynamic>>>>.broadcast();
-  final _byCell = <String, List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
-  final _subs = <StreamSubscription<dynamic>>[];
+  late final StreamSubscription<dynamic> _sub;
   List<QueryDocumentSnapshot<Map<String, dynamic>>>? _latest;
   Object? _error;
 
@@ -65,40 +75,37 @@ class NearbyDonors {
         for (final dx in const [-1, 0, 1]) cellOf(lat + dy * _cellDegrees, lng + dx * _cellDegrees),
     };
     final db = FirebaseFirestore.instance;
-    for (final cell in cells) {
-      _subs.add(db
+    _sub = mergeCellStreams(
+      cells: cells,
+      idOf: (doc) => doc.id,
+      open: (cell) => db
           .collection('donors_public')
           .where('is_available', isEqualTo: true)
           .where('geohash', isGreaterThanOrEqualTo: cell)
           .where('geohash', isLessThan: '$cell~')
           .limit(perCellLimit)
-          .snapshots()
-          .listen((snap) {
-        _byCell[cell] = snap.docs;
-        // Wait until every cell has answered once, so the list doesn't
-        // flicker in cell by cell on first load.
-        if (_byCell.length == cells.length) {
-          _latest = [for (final docs in _byCell.values) ...docs];
-          _updates.add(_latest!);
-        }
-      }, onError: (Object e) {
-        _error = e;
-        _updates.addError(e);
-      }));
-    }
+          .answers()
+          .map((snap) => snap.docs),
+    ).listen((donors) {
+      _error = null;
+      _latest = donors;
+      _updates.add(donors);
+    }, onError: (Object e) {
+      _error = e;
+      _updates.addError(e);
+    });
   }
 
   Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> get stream async* {
-    if (_error != null) throw _error!;
+    // Not thrown: after a lost connection the donors still follow.
+    if (_error != null) yield* Stream.error(_error!);
     final latest = _latest;
-    if (latest != null) yield latest;
+    if (_error == null && latest != null) yield latest;
     yield* _updates.stream;
   }
 
   Future<void> dispose() async {
-    for (final s in _subs) {
-      await s.cancel();
-    }
+    await _sub.cancel();
     await _updates.close();
   }
 }

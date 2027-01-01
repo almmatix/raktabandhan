@@ -1,10 +1,13 @@
 // Checks for the release features that don't need a live Firebase project:
 // sign-in form validation, the "area name, never coordinates" rules, the
 // donation cooldown, push topics, and the community guidelines document.
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:rakta_bandhan/legal/legal_config.dart';
 import 'package:rakta_bandhan/legal/legal_documents.dart';
 import 'package:rakta_bandhan/screens/legal_reader_screen.dart';
 import 'package:rakta_bandhan/screens/login_code_screen.dart';
@@ -92,9 +95,39 @@ void main() {
       expect(Backend.onCooldown(null), isFalse);
     });
 
-    test('the rest period is 90 days', () {
+    test('the rest period is 90 days, and says so from the first second', () {
       expect(donorCooldownDays, 90);
+      final now = DateTime(2026, 12, 25, 12);
+      expect(restDaysLeft(now.add(const Duration(days: 90, seconds: 3)), now: now), 90, reason: 'the server clock is a little ahead');
+      expect(restDaysLeft(now.add(const Duration(days: 89, hours: 23)), now: now), 90);
+      expect(restDaysLeft(now.add(const Duration(minutes: 5)), now: now), 1);
+      expect(restDaysLeft(now.subtract(const Duration(minutes: 5)), now: now), 0);
     });
+  });
+
+  test('a suspended person reads the same in the app and when signing in', () {
+    expect(File('functions/src/login.ts').readAsStringSync(), contains("'$kSuspendedNote'"));
+  });
+
+  test('deleting the account waits for nothing: no plain read or write', () {
+    final deletion = File('lib/services/account_service.dart').readAsStringSync();
+    // Those wait on a dead line, and a plain write goes out by itself later.
+    expect(RegExp(r'\.get\(\)|\.commit\(|(?<!tx|FieldValue)\.(update|set|delete)\(').allMatches(deletion).map((m) => m[0]), isEmpty);
+  });
+
+  test('what other people write is read entry by entry: a broken one must not empty a page', () {
+    for (final (file, reader) in const [
+      ('lib/services/chat_service.dart', 'ChatMessage.fromDoc('), ('lib/services/chat_service.dart', 'Conversation.fromRequest('),
+      ('lib/services/notifications_service.dart', '_fromDonorDoc(doc)'), ('lib/screens/find_donors_screen.dart', '_donorCardData(d)'),
+    ]) {
+      final calls = File(file).readAsLinesSync().where((l) => l.contains(reader) && !l.contains('factory') && !l.contains('static'));
+      expect(calls, isNotEmpty, reason: '$reader in $file');
+      for (final line in calls) { expect(line, contains('orNull('), reason: '$file: $line'); }
+    }
+  });
+
+  test('the app and the server allow the same number of stories a day', () {
+    expect(File('functions/src/lifecycle.ts').readAsStringSync(), contains('MAX_STORIES_PER_DAY = $kStoriesPerDay;'));
   });
 
   test('push topics match the Cloud Functions naming', () {

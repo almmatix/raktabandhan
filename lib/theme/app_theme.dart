@@ -53,6 +53,7 @@ class AppTheme {
         onPrimary: AppColors.whiteTextOnPrimary,
         onSurface: AppColors.textPrimary,
         outline: AppColors.border,
+        outlineVariant: AppColors.warmBorder, // dividers and chip outlines: black unless set
       ),
 
       // Default Icon Style
@@ -64,8 +65,9 @@ class AppTheme {
       textTheme: barlowTextTheme,
 
       // Most app bars are transparent over cream, which Flutter would read
-      // as a dark background and answer with white status icons.
-      appBarTheme: AppBarTheme(systemOverlayStyle: systemBarsOnLight),
+      // as a dark background and answer with white status icons, and tint pink
+      // as soon as the page scrolls.
+      appBarTheme: AppBarTheme(systemOverlayStyle: systemBarsOnLight, scrolledUnderElevation: 0),
 
       // Outlined and ElevatedButton themes
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -124,6 +126,8 @@ class AppTheme {
       // Bottom Sheet Theme
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: AppColors.surface,
+        dragHandleColor: AppColors.warmBorder,
+        dragHandleSize: Size(38, 4),
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),

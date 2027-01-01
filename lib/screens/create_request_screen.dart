@@ -8,10 +8,14 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/loading_button.dart';
+import '../widgets/no_place_found.dart';
 import 'matching_screen.dart';
 import 'location_picker_screen.dart';
 import 'phone_code_screen.dart';
+import '../widgets/pressable.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
+import '../widgets/settings_snack_bar.dart';
 
 enum _LocationState { idle, checking, denied, error }
 
@@ -28,7 +32,11 @@ enum _LocationState { idle, checking, denied, error }
 /// who the blood is needed for — auto-filling it would fabricate data, so
 /// blood group has no default and is always the first live question here.
 class CreateRequestScreen extends StatefulWidget {
-  const CreateRequestScreen({super.key});
+  /// Answers to start from, by their names on a request: an earlier request
+  /// to ask again, or the blood group and place chosen in Find.
+  final Map<String, dynamic> like;
+
+  const CreateRequestScreen({super.key, this.like = const {}});
 
   @override
   State<CreateRequestScreen> createState() => _CreateRequestScreenState();
@@ -42,15 +50,17 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
     (id: 'critical', label: 'Critical', desc: 'Life-threatening — notify fastest', bars: 3),
   ];
 
-  String? _bloodGroup;
-  int _units = 1;
-  String? _urgency;
+  late String? _bloodGroup = widget.like['blood_group'] as String?;
+  late int _units = (widget.like['units_needed'] as num?)?.toInt() ?? 1;
+  late String? _urgency = widget.like['urgency'] as String?;
   bool _locationEditing = false;
-  final _locationController = TextEditingController();
-  double? _selectedLat;
-  double? _selectedLng;
+  late final _locationController = TextEditingController(text: _selectedLat == null ? null : widget.like['location_label'] as String?);
+  late double? _selectedLat = (widget.like['lat'] as num?)?.toDouble();
+  late double? _selectedLng = (widget.like['lng'] as num?)?.toDouble();
   List<Map<String, dynamic>> _suggestions = [];
   bool _searching = false;
+  bool _nothingFound = false;
+  final _placeBox = GlobalKey();
   Timer? _debounce;
   _LocationState _locationState = _LocationState.idle;
 
@@ -66,7 +76,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
     // Approved flow pre-fills location from GPS when available — start the
     // lookup immediately so it's usually resolved by the time the location
     // question is reached, without blocking the group/urgency questions.
-    _useCurrentLocation(silent: true);
+    if (_selectedLat == null) _useCurrentLocation(silent: true);
   }
 
   @override
@@ -80,23 +90,40 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
     _selectedLat = null;
     _selectedLng = null;
     _debounce?.cancel();
+    setState(() => _nothingFound = false);
     if (value.trim().length < 3) {
-      setState(() => _suggestions = []);
+      setState(() {
+        _suggestions = [];
+        _searching = false;
+      });
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 400), () async {
       setState(() => _searching = true);
       final results = await Backend.instance.searchAddress(value);
-      if (!mounted) return;
+      if (!mounted || value != _locationController.text) return; // they typed on, or chose a place
       setState(() {
         _suggestions = results;
+        _nothingFound = results.isEmpty;
         _searching = false;
+      });
+      // The answers come below the box, which sits right above the keyboard.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final box = _placeBox.currentContext;
+        if (box != null) Scrollable.ensureVisible(box, duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(box) ? 0 : 200), curve: Curves.easeOut);
       });
     });
   }
 
+  void _clearPlace() {
+    _locationController.clear();
+    _onLocationChanged('');
+  }
+
   void _pickAddress(Map<String, dynamic> suggestion) {
+    _debounce?.cancel();
     setState(() {
+      _searching = false;
       _locationController.text = suggestion['label'] as String;
       _selectedLat = suggestion['lat'] as double;
       _selectedLng = suggestion['lng'] as double;
@@ -107,6 +134,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   }
 
   Future<void> _useCurrentLocation({bool silent = false}) async {
+    final before = _locationController.text;
     if (!silent) setState(() => _locationState = _LocationState.checking);
     try {
       var permission = await Geolocator.checkPermission();
@@ -115,7 +143,12 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-        if (mounted) setState(() => _locationState = _LocationState.denied);
+        if (!mounted) return;
+        setState(() => _locationState = _LocationState.denied);
+        // After a second refusal the phone no longer asks: only its settings help.
+        if (permission == LocationPermission.deniedForever && !silent) {
+          ScaffoldMessenger.of(context).showSnackBar(openSettingsSnackBar('Location is off for Rakta Bandhan. Search for the place, pin it on the map, or allow location in settings.'));
+        }
         return;
       }
       final position = await Backend.instance.preciseLocation();
@@ -123,12 +156,24 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
         if (mounted && !silent) setState(() => _locationState = _LocationState.error);
         return;
       }
+      // Android's "approximate location" can be a kilometre off: good enough
+      // to open the map there, not to send a donor to a bed.
+      if (position.accuracy > 500) {
+        if (!mounted || silent) return;
+        setState(() => _locationState = _LocationState.idle);
+        return await _pinOnMap(near: position);
+      }
       final label = await Backend.instance.reverseGeocode(position.latitude, position.longitude);
       if (!mounted) return;
+      if (_locationController.text != before) {
+        // They chose or typed a place while the GPS was looking: theirs counts.
+        if (!silent) setState(() => _locationState = _LocationState.idle);
+        return;
+      }
       setState(() {
         _selectedLat = position.latitude;
         _selectedLng = position.longitude;
-        _locationController.text = label ?? 'Current location';
+        _locationController.text = label ?? kCurrentLocation;
         _locationState = _LocationState.idle;
         _locationEditing = false;
         _suggestions = [];
@@ -142,13 +187,15 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
 
   /// Exact hospital/bed location — donors navigate here, so the pin matters
   /// more than the address text.
-  Future<void> _pinOnMap() async {
+  Future<void> _pinOnMap({Position? near}) async {
+    _debounce?.cancel();
     final picked = await LocationPickerScreen.open(
       context,
       title: 'Where is the blood needed?',
       confirmLabel: 'Use this location',
-      initialLat: _selectedLat,
-      initialLng: _selectedLng,
+      initialLat: _selectedLat ?? near?.latitude,
+      initialLng: _selectedLng ?? near?.longitude,
+      initialSearch: _selectedLat == null && near == null ? _locationController.text.trim() : '',
     );
     if (picked == null || !mounted) return;
     setState(() {
@@ -166,33 +213,21 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
 
   Future<void> _handleSubmit() async {
     if (!_canSubmit || _isSubmitting) return;
+    // Typed words are not a place yet: donors are found by distance and drive
+    // there, so it has to be one from the search or the map.
+    if (!_locationResolved) return _pinOnMap();
     setState(() => _isSubmitting = true);
     if (!await ensurePhoneConfirmed(context)) {
       if (mounted) setState(() => _isSubmitting = false);
       return;
     }
     try {
-      double lat, lng;
-      if (_selectedLat != null && _selectedLng != null) {
-        lat = _selectedLat!;
-        lng = _selectedLng!;
-      } else {
-        final position = await Backend.instance.preciseLocation();
-        if (position == null) {
-          if (!mounted) return;
-          setState(() => _isSubmitting = false);
-          await _pinOnMap();
-          return;
-        }
-        lat = position.latitude;
-        lng = position.longitude;
-      }
       final requestId = await Backend.instance.createRequest(
         bloodGroup: _bloodGroup!,
         unitsNeeded: _units,
         urgency: _urgency!,
-        lat: lat,
-        lng: lng,
+        lat: _selectedLat!,
+        lng: _selectedLng!,
         locationLabel: _locationController.text.trim(),
         requestId: _requestId ??= Backend.instance.newRequestId(),
       );
@@ -211,7 +246,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       HapticFeedback.heavyImpact();
       setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e is InvalidRequestException ? e.message : Backend.actionError(e, 'Could not send request. Please try again.'))),
+        SnackBar(content: Text(Backend.actionError(e, 'Could not send request. Please try again.'))),
       );
     }
   }
@@ -277,9 +312,8 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            _stepperButton(RbGlyph.minus, () => setState(() => _units = _units > 1 ? _units - 1 : 1)),
-                            const SizedBox(width: 6),
-                            _stepperButton(RbGlyph.plus, () => setState(() => _units = _units < 10 ? _units + 1 : 10)),
+                            _stepperButton(RbGlyph.minus, 'One unit less', () => setState(() => _units = _units > 1 ? _units - 1 : 1)),
+                            _stepperButton(RbGlyph.plus, 'One unit more', () => setState(() => _units = _units < 10 ? _units + 1 : 10)),
                           ],
                         ),
                       ),
@@ -321,7 +355,9 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                 ),
               ),
             ),
-            Padding(
+            // While they type a place, the room above the keyboard is for the answers.
+            if (MediaQuery.viewInsetsOf(context).bottom == 0)
+              Padding(
               padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
               child: Column(
                 children: [
@@ -374,32 +410,34 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   }
 
   Widget _answeredRow({required String label, required VoidCallback onTap, Widget? leading, required String value, Widget? trailing}) {
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Row(
-        children: [
-          Container(
-            width: 18,
-            height: 18,
-            decoration: const BoxDecoration(color: AppColors.warmGreenText, shape: BoxShape.circle),
-            alignment: Alignment.center,
-            child: const RbIcon(RbGlyph.check, size: 11, color: Colors.white),
-          ),
-          const SizedBox(width: 11),
-          if (leading != null) ...[leading, const SizedBox(width: 12)],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.textSecondary)),
-                const SizedBox(height: 2),
-                Text(value, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
-              ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48), // a full finger high
+        child: Row(
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              decoration: const BoxDecoration(color: AppColors.warmGreenText, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: const RbIcon(RbGlyph.check, size: 11, color: Colors.white),
             ),
-          ),
-          trailing ?? const RbIcon(RbGlyph.chevron, size: 15, color: AppColors.textSecondary),
-        ],
+            const SizedBox(width: 11),
+            if (leading != null) ...[leading, const SizedBox(width: 12)],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.textSecondary)),
+                  const SizedBox(height: 2),
+                  Text(value, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                ],
+              ),
+            ),
+            trailing ?? const RbIcon(RbGlyph.chevron, size: 15, color: AppColors.textSecondary),
+          ],
+        ),
       ),
     );
   }
@@ -438,22 +476,27 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       children: [
         const Text('Units', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
         const Spacer(),
-        _stepperButton(RbGlyph.minus, () => setState(() => _units = _units > 1 ? _units - 1 : 1)),
-        SizedBox(width: 30, child: Text('$_units', textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimaryWarm))),
-        _stepperButton(RbGlyph.plus, () => setState(() => _units = _units < 10 ? _units + 1 : 10)),
+        _stepperButton(RbGlyph.minus, 'One unit less', () => setState(() => _units = _units > 1 ? _units - 1 : 1)),
+        ConstrainedBox(constraints: const BoxConstraints(minWidth: 30), child: Text('$_units', textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimaryWarm))),
+        _stepperButton(RbGlyph.plus, 'One unit more', () => setState(() => _units = _units < 10 ? _units + 1 : 10)),
       ],
     );
   }
 
-  Widget _stepperButton(RbGlyph icon, VoidCallback onTap) {
-    return GestureDetector(
+  Widget _stepperButton(RbGlyph icon, String label, VoidCallback onTap) {
+    return Pressable(
+      semanticLabel: label,
       onTap: onTap,
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.dividerWarm), borderRadius: BorderRadius.circular(10)),
-        alignment: Alignment.center,
-        child: RbIcon(icon, size: 13, color: AppColors.textPrimaryWarm),
+      // Drawn at 30, easy to hit at 48.
+      child: Padding(
+        padding: const EdgeInsets.all(9),
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.dividerWarm), borderRadius: BorderRadius.circular(10)),
+          alignment: Alignment.center,
+          child: RbIcon(icon, size: 13, color: AppColors.textPrimaryWarm),
+        ),
       ),
     );
   }
@@ -468,7 +511,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
       childAspectRatio: 0.82,
       children: [
         for (final group in _bloodGroups)
-          GestureDetector(
+          Pressable(
             onTap: () => setState(() => _bloodGroup = group),
             child: Center(
               child: BloodGroupDroplet(label: group, size: 40, filled: true, color: AppColors.dividerWarm, textColor: AppColors.textSecondary, fontSize: 12),
@@ -480,7 +523,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
 
   Widget _urgencyRow(({String id, String label, String desc, int bars}) option) {
     final accent = option.id == 'critical' ? AppColors.brandRed : (option.id == 'urgent' ? AppColors.orange : AppColors.borderStrong);
-    return GestureDetector(
+    return Pressable(
       onTap: () => setState(() => _urgency = option.id),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
@@ -542,7 +585,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
               children: [
                 SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                 SizedBox(width: 8),
-                Text('Checking location access…', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                Flexible(child: Text('Checking location access…', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary))),
               ],
             ),
             const SizedBox(height: 12),
@@ -586,8 +629,9 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
             const SizedBox(height: 12),
           ],
           Container(
+            key: _placeBox,
             decoration: BoxDecoration(border: Border.all(color: AppColors.dividerWarm), borderRadius: BorderRadius.circular(15), color: Colors.white),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.only(left: 14),
             child: Row(
               children: [
                 const RbIcon(RbGlyph.pin, size: 16, color: AppColors.textSecondary),
@@ -605,10 +649,16 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                     ),
                   ),
                 ),
-                if (_searching) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                if (_searching)
+                  const Padding(padding: EdgeInsets.all(16), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                else if (_locationController.text.isNotEmpty)
+                  IconButton(tooltip: 'Clear', icon: const RbIcon(RbGlyph.close, size: 18, color: AppColors.textSecondary), onPressed: _clearPlace)
+                else
+                  const SizedBox(width: 14),
               ],
             ),
           ),
+          if (_nothingFound && !_locationResolved) const NoPlaceFound(),
           if (_suggestions.isNotEmpty)
             Container(
               margin: const EdgeInsets.only(top: 6),
@@ -626,50 +676,18 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                 ],
               ),
             ),
-          const SizedBox(height: 10),
           Wrap(
             spacing: 16,
-            runSpacing: 6,
             children: [
-              if (_locationState != _LocationState.denied && _locationState != _LocationState.error)
-                GestureDetector(
-                  onTap: () => _useCurrentLocation(),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      RbIcon(RbGlyph.locate, size: 13, color: AppColors.primary),
-                      SizedBox(width: 6),
-                      Text('Use current location', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary)),
-                    ],
-                  ),
+              if (_locationState != _LocationState.error)
+                RbLink(
+                  _locationState == _LocationState.denied ? 'Turn on location instead' : 'Use current location',
+                  icon: RbGlyph.locate,
+                  onTap: _useCurrentLocation,
                 ),
-              GestureDetector(
-                onTap: _pinOnMap,
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    RbIcon(RbGlyph.pin, size: 13, color: AppColors.primary),
-                    SizedBox(width: 6),
-                    Text('Pin exact spot on map', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary)),
-                  ],
-                ),
-              ),
+              RbLink('Pin exact spot on map', icon: RbGlyph.pin, onTap: _pinOnMap),
             ],
           ),
-          if (_locationState == _LocationState.denied) ...[
-            const SizedBox(height: 4),
-            GestureDetector(
-              onTap: () => _useCurrentLocation(),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  RbIcon(RbGlyph.pin, size: 13, color: AppColors.primary),
-                  SizedBox(width: 6),
-                  Text('Turn on location instead', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary)),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );

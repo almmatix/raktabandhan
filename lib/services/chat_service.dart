@@ -1,8 +1,9 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'backend.dart';
+import 'call_service.dart' show missedLine;
+import 'live_merge.dart';
 import 'support_service.dart';
 
 enum ChatMessageKind { text, system, call, location }
@@ -108,7 +109,7 @@ class Conversation {
       requestId: id,
       amRequester: amRequester,
       peerUid: (amRequester ? donorUid : r['requester_uid']) as String? ?? '',
-      peerName: (amRequester ? r['matched_donor_name'] : r['requester_name']) as String? ?? 'Donor',
+      peerName: (amRequester ? r['matched_donor_name'] : r['requester_name']) as String? ?? (amRequester ? 'Donor' : 'Requester'),
       bloodGroup: r['blood_group'] as String? ?? '',
       status: r['status'] as String? ?? '',
       closedByBlock: r['chat_closed_by'] != null,
@@ -142,9 +143,8 @@ const chatReportReasons = [
 /// sender's own read marker on the request doc (that's what powers the
 /// inbox preview, unread badges and "Seen").
 ///
-/// Spark plan: live only while the app is open (Firestore listeners). On
-/// Blaze, an onCreate function on the messages collection sends the push —
-/// nothing here changes.
+/// Live while the app is open (Firestore listeners); a Cloud Function on
+/// the messages collection sends the push.
 class ChatService {
   ChatService._();
   static final ChatService instance = ChatService._();
@@ -163,29 +163,30 @@ class ChatService {
 
   Stream<List<ChatMessage>> watchMessages(String requestId) => _messages(requestId)
       .orderBy('sent_at')
-      .snapshots(includeMetadataChanges: true)
-      .map((snap) => snap.docs.map(ChatMessage.fromDoc).toList());
+      .answers()
+      .map((snap) => [for (final doc in snap.docs) ?orNull(() => ChatMessage.fromDoc(doc))]);
 
-  Future<void> _send(String requestId, bool amRequester, Map<String, dynamic> message, String preview) {
+  Future<void> _send(String requestId, bool amRequester, Map<String, dynamic> message, String? preview, {String? id}) {
     final batch = _db.batch();
-    batch.set(_messages(requestId).doc(), {
+    batch.set(_messages(requestId).doc(id), {
       ...message,
       'sender_uid': _uid,
       'sent_at': FieldValue.serverTimestamp(),
       // Firestore TTL deletes every message 180 days after it was sent.
       'purge_at': Timestamp.fromDate(DateTime.now().add(const Duration(days: 180))),
     });
-    batch.update(_request(requestId), {
-      'last_message': {'text': preview, 'sender_uid': _uid, 'sent_at': FieldValue.serverTimestamp()},
-      _readField(amRequester): FieldValue.serverTimestamp(),
-    });
+    if (preview != null) {
+      batch.update(_request(requestId), {
+        'last_message': {'text': preview, 'sender_uid': _uid, 'sent_at': FieldValue.serverTimestamp()},
+        _readField(amRequester): FieldValue.serverTimestamp(),
+      });
+    }
     return batch.commit();
   }
 
   Future<void> sendText(String requestId, String text, {required bool amRequester}) {
-    var trimmed = text.trim();
+    final trimmed = text.trim();
     if (trimmed.isEmpty) return Future.value();
-    if (trimmed.length > 1000) trimmed = trimmed.substring(0, 1000);
     return _send(requestId, amRequester, {'kind': 'text', 'text': trimmed}, trimmed);
   }
 
@@ -204,14 +205,11 @@ class ChatService {
     return _send(requestId, amRequester, {'kind': 'location', 'text': text.length > 300 ? text.substring(0, 300) : text, 'lat': lat, 'lng': lng}, 'Location: $text');
   }
 
-  /// A call-log row in the thread (written by the caller's side when a call
-  /// finishes, so exactly one row is written per call).
-  Future<void> logCall(String requestId, {required int? seconds, required String outcome}) async {
-    final req = (await _request(requestId).get()).data();
-    if (req == null) return;
-    final amRequester = req['requester_uid'] == _uid;
-    await _send(requestId, amRequester, {'kind': 'call', 'text': outcome, 'call_seconds': seconds}, outcome);
-  }
+  /// A call-log row in the thread, written by the caller's side when a call
+  /// finishes. Named after the call, so there is never a second one. Only a
+  /// missed call is news in the other person's inbox ([callLine] words it).
+  Future<void> logCall(String requestId, {required String callId, required bool amRequester, required int? seconds, required String outcome}) =>
+      _send(requestId, amRequester, {'kind': 'call', 'text': outcome, 'call_seconds': seconds}, outcome == missedLine ? outcome : null, id: 'call_$callId');
 
   /// Moves this user's read marker to now. Cheap to call: ChatScreen only
   /// calls it when there's something unread from the other person.
@@ -222,46 +220,33 @@ class ChatService {
   /// requester (their own requests) and as donor (requests they accepted).
   Stream<List<Conversation>> watchConversations() {
     final uid = _uid;
-    final controller = StreamController<List<Conversation>>();
-    QuerySnapshot<Map<String, dynamic>>? mine;
-    QuerySnapshot<Map<String, dynamic>>? accepted;
-    void emit() {
-      if (mine == null || accepted == null) return;
-      final byId = <String, Conversation>{};
-      for (final doc in [...mine!.docs, ...accepted!.docs]) {
-        final c = Conversation.fromRequest(doc.id, doc.data(), uid);
-        if (c != null) byId[doc.id] = c;
-      }
-      controller.add(byId.values.toList()..sort((a, b) => b.sortKey.compareTo(a.sortKey)));
-    }
-
-    final subs = <StreamSubscription<dynamic>>[];
-    controller.onListen = () {
-      subs.add(_db.collection('requests').where('requester_uid', isEqualTo: uid).snapshots().listen((s) {
-        mine = s;
-        emit();
-      }, onError: controller.addError));
-      subs.add(_db.collection('requests').where('matched_donor_id', isEqualTo: uid).snapshots().listen((s) {
-        accepted = s;
-        emit();
-      }, onError: controller.addError));
-    };
-    controller.onCancel = () async {
-      for (final s in subs) {
-        await s.cancel();
-      }
-    };
-    return controller.stream;
+    return Backend.instance.myRequestsInBothRolesStream().map((docs) => [
+          for (final doc in docs) ?orNull(() => Conversation.fromRequest(doc.id, doc.data(), uid)),
+        ]..sort((a, b) => b.sortKey.compareTo(a.sortKey)));
   }
 
   Stream<int> watchUnreadCount() =>
       watchConversations().map((list) => list.where((c) => c.unreadFor(_uid)).length);
 
-  /// Block: closes the conversation for both people. Calls and messages
-  /// are refused from then on (rules check `chat_closed_by`).
-  Future<void> closeChat(String requestId) => _request(requestId).update({
-        'chat_closed_by': _uid,
-        'chat_closed_at': FieldValue.serverTimestamp(),
+  /// Block: no more messages or calls between the two, and the other person
+  /// can't accept a request of this one again (the rules look at
+  /// `donors/{uid}/blocked`). The match ends with it and the request goes to
+  /// other donors, unless someone has confirmed the donation already: then
+  /// only the conversation closes (`chat_closed_by`).
+  Future<void> block(String requestId) => Backend.instance.act((tx) async {
+        final ref = _request(requestId);
+        final request = (await tx.get(ref)).data();
+        final amRequester = request?['requester_uid'] == _uid;
+        final other = (amRequester ? request!['matched_donor_id'] : request?['requester_uid']) as String?;
+        if (other == null) return; // the match ended meanwhile
+        final me = _db.collection('donors').doc(_uid);
+        tx.set(me.collection('blocked').doc(other), {'created_at': FieldValue.serverTimestamp()});
+        if (request!['status'] == 'matched' && !Backend.donationConfirmed(request)) {
+          tx.update(ref, Backend.backToOthers(by: amRequester ? 'requester' : 'donor'));
+          if (!amRequester) tx.update(me, {'active_request_id': null});
+        } else if (request['chat_closed_by'] == null) {
+          tx.update(ref, {'chat_closed_by': _uid, 'chat_closed_at': FieldValue.serverTimestamp()});
+        }
       });
 
   Future<void> report({
@@ -283,9 +268,9 @@ class ChatService {
   /// Used by account deletion — removes every message this user sent on
   /// one request's thread.
   Future<void> deleteMyMessages(String requestId) async {
-    final mine = await _messages(requestId).where('sender_uid', isEqualTo: _uid).get();
+    final mine = await _messages(requestId).where('sender_uid', isEqualTo: _uid).fresh();
     for (final doc in mine.docs) {
-      await doc.reference.delete();
+      await Backend.instance.act((tx) async => tx.delete(doc.reference));
     }
   }
 }

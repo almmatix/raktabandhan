@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BLOOD_COMPATIBILITY, bloodGroupTopic, cellsCovering, distanceKm, encodeGeohash } from '../geo';
+import { alertCells, BLOOD_COMPATIBILITY, bloodGroupTopic, cellsCovering, distanceKm, encodeGeohash } from '../geo';
 import { shortPlace } from '../text';
 
 test('encodeGeohash matches the reference encoding', () => {
@@ -26,6 +26,21 @@ test('cellsCovering includes the centre cell and every point inside the radius',
     assert.ok(distanceKm(lat, lng, pLat, pLng) < 25.5);
     assert.ok(cells.includes(encodeGeohash(pLat, pLng, 4)), `edge point at ${deg}° not covered`);
   }
+});
+
+test('in a crowded city the nearest donors are among those alerted', () => {
+  const lat = 13.0827;
+  const lng = 80.2707;
+  // 4,900 donors on an even grid, 56 × 56 km around the request.
+  const donors = Array.from({ length: 4900 }, (_, i) => {
+    const d = { lat: lat + (Math.floor(i / 70) - 34.6) * 0.0072, lng: lng + ((i % 70) - 34.6) * 0.0074 };
+    return { ...d, hash: encodeGeohash(d.lat, d.lng), km: distanceKm(lat, lng, d.lat, d.lng) };
+  });
+  const byHash = [...donors].sort((a, b) => (a.hash < b.hash ? -1 : 1));
+  const nearest = [...donors].sort((a, b) => a.km - b.km).slice(0, 100);
+  // What Firestore gives back: the first 60 of each cell, in geohash order.
+  const found = new Set(alertCells(lat, lng, 25).flatMap((cell) => byHash.filter((d) => d.hash.startsWith(cell)).slice(0, 60)));
+  assert.deepEqual(nearest.filter((d) => !found.has(d)).map((d) => d.km), []);
 });
 
 test('distanceKm is roughly right', () => {

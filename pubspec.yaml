@@ -100,6 +100,7 @@ flutter:
   assets:
     - assets/branding/final-logo.jpeg
     - assets/branding/final-logo-transparent.png
+    - assets/branding/app-icon-1024.png
     - assets/sounds/urgent_alert.wav
     - assets/sounds/incoming_call.wav
     # About › Our team: member photos and logo.

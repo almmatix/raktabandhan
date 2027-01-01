@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/call_service.dart';
+import '../services/native_call.dart';
 import '../services/push_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -11,8 +12,9 @@ import '../widgets/rb_icon.dart';
 
 enum _Ask { idle, asking, allowed, refused }
 
-/// "Turn on alerts": the one place the app asks for notifications and the
-/// microphone, each behind its own Allow button with the reason next to it.
+/// "Turn on alerts": the one place the app asks for notifications, the
+/// microphone and (Android 14+) full-screen calls, each behind its own Allow
+/// button with the reason next to it.
 /// Shown once after registration, and once on a phone that signs in to an
 /// existing account with notifications still off. "Not now" never blocks.
 class TurnOnAlertsScreen extends StatefulWidget {
@@ -38,23 +40,49 @@ class TurnOnAlertsScreen extends StatefulWidget {
   State<TurnOnAlertsScreen> createState() => _TurnOnAlertsScreenState();
 }
 
-class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> {
+class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> with WidgetsBindingObserver {
   static const _compact = EdgeInsets.symmetric(horizontal: 18, vertical: 10);
   _Ask _notifications = _Ask.idle;
   _Ask _mic = _Ask.idle;
 
+  /// Null where the phone already lets a call fill the screen.
+  _Ask? _fullScreen;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     SharedPreferences.getInstance().then((p) => p.setBool(TurnOnAlertsScreen._offeredKey, true)).catchError((_) => false);
-    _loadNotificationState();
+    _load();
   }
 
-  Future<void> _loadNotificationState() async {
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Back from the phone's settings.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _load();
+  }
+
+  Future<void> _load() async {
     final allowed = await PushService.instance.notificationsAllowed();
     final refused = await PushService.instance.refusedBefore();
-    if (!mounted || _notifications != _Ask.idle) return;
-    setState(() => _notifications = allowed == true ? _Ask.allowed : (refused ? _Ask.refused : _Ask.idle));
+    final mic = (await NativeCall.health())?.mic ?? false;
+    final fullScreen = await NativeCall.fullScreenAllowed();
+    if (!mounted) return;
+    setState(() {
+      if (_notifications != _Ask.asking) _notifications = allowed == true ? _Ask.allowed : (refused ? _Ask.refused : _Ask.idle);
+      if (mic) _mic = _Ask.allowed;
+      if (!fullScreen) {
+        _fullScreen = _Ask.idle;
+      } else if (_fullScreen != null) {
+        _fullScreen = _Ask.allowed;
+      }
+    });
   }
 
   Future<void> _allowNotifications() async {
@@ -63,19 +91,9 @@ class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> {
     if (mounted) setState(() => _notifications = allowed ? _Ask.allowed : _Ask.refused);
   }
 
-  /// flutter_webrtc asks for the microphone the first time audio is opened:
-  /// open it, then let go at once. Nothing is recorded.
   Future<void> _allowMic() async {
     setState(() => _mic = _Ask.asking);
-    var allowed = false;
-    try {
-      final stream = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
-      for (final track in stream.getTracks()) {
-        await track.stop();
-      }
-      await stream.dispose();
-      allowed = true;
-    } catch (_) {}
+    final allowed = await askForMicrophone();
     if (mounted) setState(() => _mic = allowed ? _Ask.allowed : _Ask.refused);
   }
 
@@ -83,7 +101,8 @@ class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final done = (_notifications == _Ask.allowed || !PushService.supported) && _mic == _Ask.allowed;
+    final fullScreen = _fullScreen;
+    final done = (_notifications == _Ask.allowed || !PushService.supported) && _mic == _Ask.allowed && (fullScreen ?? _Ask.allowed) == _Ask.allowed;
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       body: SafeArea(
@@ -97,7 +116,7 @@ class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> {
               Text('Turn on alerts', style: AppTextStyles.display(fontSize: 24, color: AppColors.textPrimaryWarm)),
               const SizedBox(height: 8),
               const Text(
-                'Two permissions help you reach people in time. You can change them later in your phone’s settings.',
+                'These permissions help you reach people in time. You can change them later in your phone’s settings.',
                 style: TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.45),
               ),
               const SizedBox(height: 22),
@@ -118,6 +137,16 @@ class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> {
                 state: _mic,
                 onAllow: _allowMic,
               ),
+              if (fullScreen != null) ...[
+                const SizedBox(height: 12),
+                _permission(
+                  icon: RbGlyph.phone,
+                  title: 'Calls on a locked phone',
+                  reason: 'So a call fills the screen with Answer and Decline when your phone is locked. Your phone’s settings open next.',
+                  state: fullScreen,
+                  onAllow: NativeCall.askFullScreen,
+                ),
+              ],
               const SizedBox(height: 24),
               if (done)
                 SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _continue, child: const Text('Continue')))
@@ -148,6 +177,8 @@ class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> {
       _Ask.refused => OutlinedButton(onPressed: Geolocator.openAppSettings, style: OutlinedButton.styleFrom(padding: _compact), child: const Text('Open settings')),
       _Ask.idle => ElevatedButton(onPressed: onAllow, style: ElevatedButton.styleFrom(padding: _compact), child: const Text('Allow')),
     };
+    // With very large text the button left no room for the word beside it.
+    final below = MediaQuery.textScalerOf(context).scale(10) > 13;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -163,11 +194,12 @@ class _TurnOnAlertsScreenState extends State<TurnOnAlertsScreen> {
               RbIcon(icon, size: 18, color: AppColors.brandRed),
               const SizedBox(width: 10),
               Expanded(child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm))),
-              action,
+              if (!below) action,
             ],
           ),
           const SizedBox(height: 8),
           Text(reason, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.45)),
+          if (below) ...[const SizedBox(height: 10), action],
         ],
       ),
     );

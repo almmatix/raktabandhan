@@ -1,0 +1,166 @@
+name: Phone checks
+
+# tool/call_states_test.py, app_states_test.py and journey_test.py on simulated phones: one machine for each Android version and group
+# of checks in .github/phone-checks.json. A push to `testing` starts it (GitHub offers the button only for files on master).
+# No secrets, test data only: the app is built for the local Firebase emulators, and the live addresses are blocked too.
+
+on:
+  push:
+    branches: [testing]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: echo "plan=$(jq -c . .github/phone-checks.json)" >> "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: lab
+          key: lab-${{ hashFiles('lib/**', 'android/**', 'web/**', 'assets/**', 'integration_test/call_lab.dart', 'pubspec.*') }}-2  # one higher when the build step below changes
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.0'
+          cache: true
+      # As people get it (release: shrunk, compiled ahead of time), but talking to the local emulators and sending no crash reports.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          sed -i "s/if (kDebugMode && const bool.fromEnvironment('USE_EMULATORS'))/if (const bool.fromEnvironment('USE_EMULATORS'))/" lib/services/backend.dart
+          sed -i "s/if (!kDebugMode || !const bool/if (!const bool/" integration_test/call_lab.dart
+          sed -i 's/, kReleaseMode;/;/; s/kReleaseMode/false/g' lib/main.dart
+          grep -q "if (const bool.fromEnvironment('USE_EMULATORS'))" lib/services/backend.dart
+          grep -q "if (!const bool" integration_test/call_lab.dart
+          if grep -q kReleaseMode lib/main.dart; then exit 1; fi
+          mkdir -p android/app/src/release/res/xml ~/.gradle/init.d lab
+          cp android/app/src/debug/AndroidManifest.xml android/app/src/release/
+          cp android/app/src/debug/res/xml/network_security_config_debug.xml android/app/src/release/res/xml/
+          echo 'allprojects { tasks.matching { it.name.startsWith("uploadCrashlytics") }.configureEach { enabled = false } }' > ~/.gradle/init.d/no-upload.gradle
+          flutter pub get
+          flutter build apk --release --target-platform android-x64 -t integration_test/call_lab.dart --dart-define=USE_EMULATORS=true --dart-define=EDGE_URL=
+          cp build/app/outputs/flutter-apk/app-release.apk lab/lab.apk
+          # The app without the test buttons, for testers who only use their fingers.
+          flutter build apk --release --target-platform android-x64 --dart-define=USE_EMULATORS=true --dart-define=EDGE_URL=
+          cp build/app/outputs/flutter-apk/app-release.apk lab/plain.apk
+          flutter build web --debug -t integration_test/call_lab.dart --dart-define=USE_EMULATORS=true --dart-define=EMULATOR_HOST=127.0.0.1 --dart-define=EDGE_URL= --no-web-resources-cdn -o lab/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab
+          path: lab
+          retention-days: 3
+
+
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.0'
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - id: want
+        run: if grep -q journey_test .github/phone-checks.json; then echo yes=1 >> "$GITHUB_OUTPUT"; fi
+      - id: built
+        if: steps.want.outputs.yes
+        uses: actions/cache@v4
+        with:
+          path: lab
+          key: journeys-${{ hashFiles('lib/**', 'android/**', 'assets/**', 'integration_test/**', 'pubspec.*') }}-1
+      - if: steps.want.outputs.yes && steps.built.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.want.outputs.yes && steps.built.outputs.cache-hit != 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.0'
+          cache: true
+      - if: steps.want.outputs.yes && steps.built.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p lab/journeys
+          for j in every_page account_flow app_flow requester_flow engagement_flow; do
+            flutter build apk --debug --target-platform android-x64 -t integration_test/${j}_test.dart --dart-define=USE_EMULATORS=true --dart-define=EDGE_URL=
+            cp build/app/outputs/flutter-apk/app-debug.apk lab/journeys/$j.apk
+          done
+      - if: steps.want.outputs.yes
+        uses: actions/upload-artifact@v4
+        with:
+          name: journeys
+          path: lab
+          retention-days: 3
+
+  phone:
+    needs: [build, journeys]
+    name: Android API ${{ matrix.android }}, ${{ matrix.group.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 18  # of the 20 this organisation gets, so other checks aren't held up
+      matrix: ${{ fromJSON(needs.build.outputs.plan) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.group.script == 'journey_test' && 'journeys' || 'lab' }}
+          path: lab
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          printf 'SMTP_URL=emulator-no-mail\nREVIEW_CODE=246810\n' > functions/.secret.local
+          again() { "$@" || { sleep 20; "$@"; }; }  # a download that fails gets a second try
+          # Four that don't need each other, at the same time.
+          (again sudo apt-get update -q && again sudo apt-get install -qy libpulse0 libgl1 xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libgles2 mesa-vulkan-drivers tesseract-ocr) & a=$!
+          again pip install --break-system-packages pillow & b=$!
+          again npm install --global firebase-tools@15 & c=$!
+          (cd functions && again npm ci && npm run build) & d=$!
+          for p in $a $b $c $d; do wait $p || exit 1; done
+      # The second lock: this machine can't reach the live server at all.
+      - run: echo '0.0.0.0 firestore.googleapis.com identitytoolkit.googleapis.com securetoken.googleapis.com firebasestorage.googleapis.com us-central1-rakta-bandhan-india.cloudfunctions.net asia-south1-rakta-bandhan-india.cloudfunctions.net rakta-bandhan-edge.raktabandhan.workers.dev' | sudo tee -a /etc/hosts
+      - run: bash tool/phone_checks.sh ${{ matrix.android }} ${{ matrix.group.script }} ${{ matrix.group.checks }}
+        env:
+          FUNCTIONS_DISCOVERY_TIMEOUT: '120'
+          FILM: ${{ matrix.group.film }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api${{ matrix.android }}-${{ matrix.group.name }}
+          path: build/phone_checks
+          retention-days: 14

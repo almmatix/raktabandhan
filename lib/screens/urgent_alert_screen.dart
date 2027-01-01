@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -17,7 +20,10 @@ import 'request_detail_screen.dart';
 class UrgentAlertScreen extends StatefulWidget {
   final UrgentAlert alert;
 
-  const UrgentAlertScreen({super.key, required this.alert});
+  /// The request itself: the alarm closes once nobody can accept it any more.
+  final Stream<Map<String, dynamic>?>? request;
+
+  const UrgentAlertScreen({super.key, required this.alert, this.request});
 
   @override
   State<UrgentAlertScreen> createState() => _UrgentAlertScreenState();
@@ -25,7 +31,10 @@ class UrgentAlertScreen extends StatefulWidget {
 
 class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTickerProviderStateMixin {
   static const _window = Duration(seconds: 45);
-  late final AnimationController _countdown = AnimationController(vsync: this, duration: _window);
+  // A clock, not a flourish: without "preserve" it runs 20 times faster on a
+  // phone with animations off, and the alarm was gone after 2 seconds.
+  late final AnimationController _countdown = AnimationController(vsync: this, duration: _window, animationBehavior: AnimationBehavior.preserve);
+  StreamSubscription<Map<String, dynamic>?>? _request;
   bool _leaving = false;
 
   UrgentAlert get alert => widget.alert;
@@ -35,10 +44,17 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
     super.initState();
     AlertSound.urgentRequest.start();
     _countdown.forward().whenComplete(() => _leave());
+    _request = widget.request?.listen((r) {
+      if (r == null || r['status'] != 'open') _leave();
+    }, onError: (Object e) {
+      // Accepted by somebody else: from then on only its two people may read it.
+      if (e is FirebaseException && e.code == 'permission-denied') _leave();
+    });
   }
 
   @override
   void dispose() {
+    _request?.cancel();
     AlertSound.urgentRequest.stop();
     _countdown.dispose();
     super.dispose();
@@ -51,7 +67,9 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
     if (open) {
       Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => RequestDetailScreen(requestId: alert.requestId)));
     } else {
-      Navigator.of(context).pop();
+      // A call may have come up on top: that one stays.
+      final mine = ModalRoute.of(context)!;
+      mine.isCurrent ? Navigator.of(context).pop() : Navigator.of(context).removeRoute(mine);
     }
   }
 
@@ -84,40 +102,43 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
                   children: [
                     const PulsingDot(color: AppColors.onEmberAccent, size: 8),
                     const SizedBox(width: 9),
-                    Text(
-                      critical ? 'Critical request nearby' : 'Urgent request nearby',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onEmberEyebrow),
+                    Flexible(
+                      child: Text(
+                        critical ? 'Critical request nearby' : 'Urgent request nearby',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.onEmberEyebrow),
+                      ),
                     ),
                   ],
                 ),
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 28),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        BloodGroupDroplet(label: alert.bloodGroup, size: 96, filled: true, color: AppColors.brandRed, textColor: AppColors.onEmber, fontSize: 30, serif: true),
-                        const SizedBox(height: 26),
-                        Text(
-                          '${alert.bloodGroup} needed,\n$km away',
-                          textAlign: TextAlign.center,
-                          style: AppTextStyles.display(fontSize: 32, color: AppColors.onEmberStrong, height: 1.15),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '${alert.units} unit${alert.units == 1 ? '' : 's'}${place.isEmpty ? '' : ' · $place'}',
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 14, color: AppColors.onEmberMuted, height: 1.5),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Your blood group can help. First donor to accept is matched.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12.5, color: AppColors.onEmberFaint, height: 1.5),
-                        ),
-                      ],
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: Column(
+                        children: [
+                          BloodGroupDroplet(label: alert.bloodGroup, size: 96, filled: true, color: AppColors.brandRed, textColor: AppColors.onEmber, fontSize: 30, serif: true),
+                          const SizedBox(height: 26),
+                          Text(
+                            '${alert.bloodGroup} needed,\n$km away',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.display(fontSize: 32, color: AppColors.onEmberStrong, height: 1.15),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            '${alert.units} unit${alert.units == 1 ? '' : 's'}${place.isEmpty ? '' : ' · $place'}',
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 14, color: AppColors.onEmberMuted, height: 1.5),
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Your blood group can help. First donor to accept is matched.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12.5, color: AppColors.onEmberFaint, height: 1.5),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -141,23 +162,26 @@ class _UrgentAlertScreenState extends State<UrgentAlertScreen> with SingleTicker
                         child: const Text('Not now', style: TextStyle(fontSize: 14, color: AppColors.onEmberMuted)),
                       ),
                       const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: AnimatedBuilder(
-                          animation: _countdown,
-                          builder: (context, _) => LinearProgressIndicator(
-                            value: 1 - _countdown.value,
-                            minHeight: 3,
-                            backgroundColor: Colors.white.withValues(alpha: 0.08),
-                            valueColor: AlwaysStoppedAnimation(AppColors.onEmber.withValues(alpha: 0.5)),
+                      // Only to look at: a screen reader would hear the percentage change all the time.
+                      ExcludeSemantics(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(2),
+                          child: AnimatedBuilder(
+                            animation: _countdown,
+                            builder: (context, _) => LinearProgressIndicator(
+                              value: 1 - _countdown.value,
+                              minHeight: 3,
+                              backgroundColor: Colors.white.withValues(alpha: 0.08),
+                              valueColor: AlwaysStoppedAnimation(AppColors.onEmber.withValues(alpha: 0.5)),
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(height: 10),
-                      Text(
+                      const Text(
                         'You get these because urgent alerts are on. Turn them off anytime in My Page.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.4), height: 1.4),
+                        style: TextStyle(fontSize: 11, color: AppColors.onEmberFaint, height: 1.4),
                       ),
                       const SizedBox(height: 12),
                     ],

@@ -1,6 +1,6 @@
 # Rakta Bandhan: the complete guide
 
-> **Out of date for sign-in (2026-12-25):** the password sign-in and every simulated check described below are gone. All builds sign in with a real code sent by email; the phone number is collected and not checked. See [sign-in](launch/SIGN_IN_AND_PHONE_VERIFICATION.md).
+> **Out of date (2026-12-25):** the password sign-in and every simulated check described below are gone. All builds sign in with a real code sent by email; the phone number is collected and not checked. See [sign-in](launch/SIGN_IN_AND_PHONE_VERIFICATION.md). Wherever this guide says "Needs Blaze" or "not deployed", the Cloud Functions are live: push, ringing on a closed or locked phone, and the server jobs work. How calls and every other edge case behave now is in [the edge-case analysis](launch/EDGE_CASE_ANALYSIS.md).
 
 *A bond of humanity, tied by blood.*
 
@@ -418,7 +418,7 @@ Costs are bounded: **at most 60 requests per cell** in the feed and **30 donors 
 ### Chat
 
 - Exists **only between the requester and the matched donor**, under `requests/{id}/messages`. No open DMs.
-- Writable only while the request is `matched` and nobody has blocked.
+- Writable only while the request is `matched` and nobody has blocked. A block before anyone confirmed the donation ends the match: the request goes to other donors, and a donor blocked by the requester can't accept that person's requests again (`donors/{uid}/blocked`). "Find another donor" on the requester's page does the same, for a donor who doesn't come or answer.
 - Kinds written to the database: `text`, `location` (opens in a maps app) and `call` (a call-log row).
 - Every send is **one batch**: the message, plus `last_message` and the sender's own read time on the request. That is what powers the **Messages inbox** (one listener for all conversations), unread badges, the dot on the Request tab, "Seen", and the in-app banner.
 - Quick replies are written for the one thing these two need to do: meet at a blood bank.
@@ -550,9 +550,9 @@ Photo (camera or gallery, with a preview step), name, blood group, verification 
 
 **Legal documents** live in `lib/legal/legal_documents.dart` (version 1.1, effective 1 October 2026): Privacy policy, Terms of use, Community guidelines. They must always match real behaviour, so any change to data handling updates them in the same change, plus `ios/Runner/PrivacyInfo.xcprivacy` and `docs/publishing/store-listing.md`. Hosted copies are regenerated with `python tool/export_legal_html.py`. They show a **draft banner** until `kLegalApproved` is set after counsel review. `kLegalContactEmail` and `kGrievanceOfficerName` are **still blank** and are store blockers.
 
-**Store-policy choices baked in:** no advertising ID, no full-screen-intent permission, no camera foreground-service type, no call or SMS permissions (the phone fallback is a `tel:` link), no iOS background `voip` mode, in-app account deletion, report and block on user content, an 18+ target audience on Google Play, category Medical.
+**Store-policy choices baked in:** no advertising ID, the full-screen permission for incoming calls only (Android 14 and newer hide Answer and Decline without it), no camera foreground-service type, no call or SMS permissions (the phone fallback is a `tel:` link), no iOS background `voip` mode, in-app account deletion, report and block on user content, an 18+ target audience on Google Play, category Medical.
 
-**Android permissions actually requested:** fine and coarse location, internet and network state, record audio and audio settings (calls), Bluetooth connect (headsets), post notifications, vibrate. One foreground service type is declared: `phoneCall|microphone`, used only while a call is ringing or live.
+**Android permissions actually requested:** fine and coarse location, internet and network state, record audio and audio settings (calls), Bluetooth connect (headsets), post notifications, full-screen notifications (incoming calls only), vibrate. One foreground service type is declared: `phoneCall|microphone`, used only while a call is ringing or live.
 
 ---
 
@@ -733,6 +733,7 @@ It never holds a key that could impersonate a user. It **verifies the caller's F
 | `expireOldRequests` | Every 15 minutes (Asia/Kolkata) | Closes open requests past their expiry |
 | `reactivateDonors` | Daily 06:00 (Asia/Kolkata) | Switches donors back on after rest, sends "You can donate again" |
 | `onBroadcast` | New broadcast | Sends to the `all` or `bg_<group>` topic and records the result |
+| `onStoryCreated` | New community story | Removes a person's sixth story in 24 hours |
 | `onDonorUpdated`, `onDonorDeleted` | Donor changed or removed | A ban disables the sign-in account and revokes sessions; an unban re-enables it; a removal deletes the Auth user, subcollections and username claim |
 | `onReplyCreated` | New support reply | Optional email and push, **off by default** (`ENABLE_SUPPORT_DELIVERY`) |
 
@@ -885,7 +886,7 @@ bash tool/e2e_screenshots.sh build/e2e_donor integration_test/app_flow_test.dart
 
 ### Working agreements
 
-The owner performs every Firebase deployment and all real-device and external-service testing. The main repository is `Yash13606/rakta-bandhan` (since 23 December 2026; before that, `ashigupta1103/rakta-bandhan`). Pull requests go to its `master` branch. Local analysis, compile checks and small regression tests are development checks. CI mirrors `tool/preflight.sh`.
+The owner performs every Firebase deployment and all real-device and external-service testing. The main repository is `almmatix/raktabandhan` (since 25 December 2026). Pull requests go to its `master` branch. Local analysis, compile checks and small regression tests are development checks. CI mirrors `tool/preflight.sh`.
 
 ---
 

@@ -27,6 +27,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text(healthDeclarationNote), findsOneWidget);
+    final semantics = tester.ensureSemantics();
+    expect(tester.getSemantics(find.text(healthDeclarationItems.first)), isSemantics(hasCheckedState: true, isChecked: false, label: healthDeclarationItems.first), reason: 'a screen reader says the sentence with its tick');
+    semantics.dispose();
 
     ElevatedButton confirm() => tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'Yes, I will go'));
     for (final item in healthDeclarationItems.take(healthDeclarationItems.length - 1)) {

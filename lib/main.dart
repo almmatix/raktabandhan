@@ -1,18 +1,18 @@
 import 'dart:async';
-import 'package:firebase_app_check/firebase_app_check.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
-import 'package:flutter/foundation.dart'
-    show LicenseEntry, LicenseEntryWithLineBreaks, LicenseRegistry, defaultTargetPlatform, kDebugMode, kIsWeb, kReleaseMode;
+import 'package:flutter/foundation.dart' show LicenseEntry, LicenseEntryWithLineBreaks, LicenseRegistry, defaultTargetPlatform, kIsWeb, kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'firebase_options.dart';
 import 'services/backend.dart';
+import 'services/call_service.dart';
+import 'services/native_call.dart';
 import 'services/push_service.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
+import 'screens/call_screen.dart';
 import 'screens/splash_screen.dart';
+import 'widgets/tap_guard.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,22 +20,17 @@ Future<void> main() async {
   // network, and no request (with the phone's IP) to Google's font servers.
   GoogleFonts.config.allowRuntimeFetching = false;
   LicenseRegistry.addLicense(_fontLicenses);
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  await initFirebase();
   _reportCrashes();
   _softErrorWidget();
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
-  if (!(kDebugMode && const bool.fromEnvironment('USE_EMULATORS'))) {
-    unawaited(_activateAppCheck());
-  }
-  // Local end-to-end testing against the Firebase emulators (debug only):
-  //   flutter run --dart-define=USE_EMULATORS=true
-  if (kDebugMode && const bool.fromEnvironment('USE_EMULATORS')) {
-    await Backend.connectToEmulators(const String.fromEnvironment('EMULATOR_HOST', defaultValue: '10.0.2.2'));
-  }
-  // Background message handler, notification taps, and the native
-  // incoming-call screen's accept/decline events.
+  // As Android 15 does by itself; older ones left a white strip under dark pages.
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+  // Background messages and notification taps; then the phone's own ringing
+  // page. Answer on it opens the app straight into the call.
   await PushService.instance.init();
-  runApp(const MyApp());
+  final answered = await NativeCall.init();
+  runApp(MyApp(call: answered == null ? null : CallService.instance.answer(answered)));
 }
 
 Stream<LicenseEntry> _fontLicenses() async* {
@@ -43,6 +38,12 @@ Stream<LicenseEntry> _fontLicenses() async* {
     yield LicenseEntryWithLineBreaks([family], await rootBundle.loadString('assets/google_fonts/OFL-$family.txt'));
   }
 }
+
+/// A picture that couldn't load (Flutter calls that silent) is no crash, and
+/// its address would say which map somebody looked at, or whose photo.
+bool isCrash(FlutterErrorDetails details) => !details.silent;
+
+String withoutAddresses(String error) => error.replaceAll(RegExp(r'\w+://\S+'), '(address)');
 
 /// Release phone builds send crashes to Crashlytics; debug builds collect
 /// nothing. Only the error, its stack trace and the device details travel:
@@ -52,9 +53,11 @@ void _reportCrashes() {
   if (!phone) return;
   unawaited(FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(kReleaseMode).catchError((_) {}));
   if (!kReleaseMode) return;
-  FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+  FlutterError.onError = (details) {
+    if (isCrash(details)) FirebaseCrashlytics.instance.recordFlutterFatalError(details);
+  };
   WidgetsBinding.instance.platformDispatcher.onError = (error, stack) {
-    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    FirebaseCrashlytics.instance.recordError(withoutAddresses('$error'), stack, fatal: true);
     return true;
   };
 }
@@ -80,24 +83,19 @@ void _softErrorWidget() {
       );
 }
 
-Future<void> _activateAppCheck() async {
-  const siteKey = String.fromEnvironment('RECAPTCHA_SITE_KEY');
-  if (kIsWeb && siteKey.isEmpty) return;
-  try {
-    await FirebaseAppCheck.instance.activate(
-      androidProvider: kDebugMode ? AndroidProvider.debug : AndroidProvider.playIntegrity,
-      appleProvider: kDebugMode ? AppleProvider.debug : AppleProvider.deviceCheck,
-      webProvider: kIsWeb ? ReCaptchaV3Provider(siteKey) : null,
-    );
-  } catch (_) { debugPrint('App Check activation unavailable; startup continues.'); }
-}
+final _tapGuard = TapGuard();
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  /// The call whose Answer button opened the app: it is the first screen, and
+  /// the usual start follows when it ends.
+  final ActiveCall? call;
+
+  const MyApp({super.key, this.call});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorObservers: [_tapGuard],
       title: 'Rakta Bandhan',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
@@ -113,7 +111,7 @@ class MyApp extends StatelessWidget {
         // the ember screens set their own), so white icons never linger.
         final page = AnnotatedRegion<SystemUiOverlayStyle>(
           value: AppTheme.systemBarsOnLight,
-          child: child ?? const SizedBox.shrink(),
+          child: _tapGuard.around(child ?? const SizedBox.shrink()),
         );
         if (!kIsWeb) return page;
         return ColoredBox(
@@ -126,7 +124,7 @@ class MyApp extends StatelessWidget {
           ),
         );
       },
-      home: const SplashScreen(),
+      home: call == null ? const SplashScreen() : CallScreen(call: call!),
     );
   }
 }

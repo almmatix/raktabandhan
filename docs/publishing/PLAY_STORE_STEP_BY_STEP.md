@@ -137,7 +137,7 @@ Never add `SHOW_ERRORS`. Output: `build/app/outputs/bundle/release/app-release.a
 
 **2.5 Screenshots:** 6–8 phone screenshots from an emulator filled with **made-up people and a made-up hospital** (shot list in store-listing.md). The icon and feature graphic are ready in `docs/publishing/store-assets/`.
 
-**2.6 Video for the foreground-service declaration:** screen-record an incoming in-app call on a locked phone with the app closed (30–60 s). Upload it unlisted to YouTube.
+**2.6 Video for the calling declarations:** record one phone starting an in-app call and the other, locked with the app closed, ringing and answering it (30–60 s). The same video serves the foreground-service and the full-screen forms. Upload it unlisted to YouTube.
 
 **2.7 Clean the data** right before the public release: delete test requests, donors, posts and reports in Firestore (keep `admins` and `config`), test sign-in users in Authentication (keep the admins), and test photos in the R2 bucket `bloodbank`. Then re-seed the two review accounts.
 
@@ -148,7 +148,7 @@ Never add `SHOW_ERRORS`. Output: `build/app/outputs/bundle/release/app-release.a
 **3.1 Create app:** name *Rakta Bandhan*, default language English (India), App, Free.
 
 **3.2 App content** (left menu → Policy → App content). Answers are in `store-listing.md`:
-- Privacy policy URL · App access (review code text) · Ads: **No** · Content rating questionnaire · Target audience **18+** · News app: No · **Data safety** (table in store-listing.md, including Crashlytics) · Government app: No · Financial features: none · **Health apps**: blood and organ donation · **Foreground service**: Phone call, paste the video link · Account deletion URL `…/legal/delete-account.html` · Advertising ID: **No**.
+- Privacy policy URL · App access (review code text) · Ads: **No** · Content rating questionnaire · Target audience **18+** · News app: No · **Data safety** (table in store-listing.md, including Crashlytics) · Government app: No · Financial features: none · **Health apps**: blood and organ donation · **Foreground service**: Phone call, paste the video link · **Full-screen intent**: receiving calls · Account deletion URL `…/legal/delete-account.html` · Advertising ID: **No**.
 
 **3.3 Store listing:** short and full description (store-listing.md), 512 icon, 1024×500 feature graphic, screenshots, category **Medical**, contact email (support@), website (the share page).
 

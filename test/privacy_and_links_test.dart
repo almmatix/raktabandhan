@@ -48,7 +48,10 @@ void main() {
     ];
     for (final f in files) {
       // Fixed public helplines (108, 112, 104) may be dialled; a person's number never.
-      final src = f.readAsStringSync().replaceAll(RegExp(r"Uri\(scheme: 'tel', path: '1\d\d'\)"), '');
+      var src = f.readAsStringSync().replaceAll(RegExp(r"Uri\(scheme: 'tel', path: '1\d\d'\)"), '');
+      // One exception (the owner, 2 January 2027): the number someone saved
+      // themselves, on this phone only, as their emergency contact.
+      if (f.path.endsWith('emergency_contact_screen.dart')) src = src.replaceFirst(r"Uri(scheme: 'tel', path: '+91${_contact!.phone}')", '');
       for (final re in banned) {
         expect(re.hasMatch(src), isFalse, reason: '${f.path} matches ${re.pattern}');
       }

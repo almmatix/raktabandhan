@@ -9,7 +9,7 @@ void main() {
 
   test('donor confirmed -> requester sees a privacy-safe "Donation confirmed"', () {
     final e = FirestoreNotificationsService.requesterEntry('r1', {...base, 'donor_confirmed_at': Timestamp.now()}, ago)!.$1;
-    expect(e.kind, NotificationKind.donationConfirmed);
+    expect(e.kind, NotificationKind.request, reason: 'they still have to confirm: it gets the "View request" button');
     expect(e.title, 'Donation confirmed');
     expect(e.body, 'A donor has confirmed the donation for your blood request.');
     expect(e.body.contains('Asha'), isFalse);

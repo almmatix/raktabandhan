@@ -20,7 +20,10 @@ class MainNavigationScreen extends StatefulWidget {
   /// Tab to open on (0 Request, 1 Find, 2 Community, 3 My Page).
   final int initialTab;
 
-  const MainNavigationScreen({super.key, this.initialTab = 0});
+  /// The Request tab opens on "Yours".
+  final bool yourRequests;
+
+  const MainNavigationScreen({super.key, this.initialTab = 0, this.yourRequests = false});
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -38,11 +41,11 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     PushService.instance.registerDevice();
   }
 
-  final List<Widget> _screens = const [
-    RequestsScreen(),
-    FindDonorsScreen(showBackButton: false),
-    CommunityScreen(),
-    ProfileScreen(),
+  late final List<Widget> _screens = [
+    RequestsScreen(yours: widget.yourRequests),
+    const FindDonorsScreen(showBackButton: false),
+    const CommunityScreen(),
+    const ProfileScreen(),
   ];
 
   static const _tabs = [
@@ -146,14 +149,16 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              tab.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                color: isActive ? AppColors.ink : AppColors.ink2,
+            // Large text on a small phone: the whole word, smaller, rather than "Communi…".
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                tab.label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+                  color: isActive ? AppColors.ink : AppColors.ink2,
+                ),
               ),
             ),
           ],

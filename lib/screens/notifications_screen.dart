@@ -5,7 +5,6 @@ import '../theme/app_text_styles.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/notifications_off_notice.dart';
 import '../widgets/rb_ui.dart';
-import 'match_contact_screen.dart';
 import 'tracking_screen.dart';
 import '../widgets/rb_icon.dart';
 
@@ -23,8 +22,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   @override
   void initState() {
     super.initState();
-    // Opening the feed clears the bell's dot (AppHeader).
-    NotificationsSeen.markSeen();
+    // Opening the feed clears the bell's dot (AppHeader), which can't change
+    // while this page is still being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) => NotificationsSeen.markSeen());
   }
 
   @override
@@ -34,7 +34,6 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.warmPageBackground,
         elevation: 0,
-        scrolledUnderElevation: 0,
         leading: IconButton(
           tooltip: 'Back',
           icon: const RbIcon(RbGlyph.back, color: AppColors.textPrimaryWarm),
@@ -97,21 +96,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   /// The one actionable item: red-edge card, group droplet, primary button.
-  /// Feed ids are `<requestId>_<event>` (see FirestoreNotificationsService),
-  /// so the request is recoverable without widening AppNotification.
-  void _openRequest(AppNotification n) {
-    final sep = n.id.lastIndexOf('_');
-    if (sep <= 0) {
-      return;
-    }
-    final requestId = n.id.substring(0, sep);
-    // A cancellation is the donor-side event; everything else in the feed
-    // is about the requester's own request.
-    final Widget screen = n.kind == NotificationKind.cancellation
-        ? MatchContactScreen(requestId: requestId)
-        : TrackingScreen(requestId: requestId);
-    Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-  }
+  /// It is always about the person's own request.
+  void _openRequest(AppNotification n) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => TrackingScreen(requestId: n.requestId!)));
 
   Widget _actionableCard(AppNotification n) {
     return RbCard(

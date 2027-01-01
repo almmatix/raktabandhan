@@ -10,11 +10,13 @@ import '../theme/app_text_styles.dart';
 import '../widgets/app_header.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/brand_glyph.dart';
+import '../widgets/pressable.dart';
 import '../widgets/rb_ui.dart';
 import 'create_experience_screen.dart';
 import 'notifications_screen.dart';
 import 'testimonials_screen.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/say_while.dart';
 
 /// Community tab root. Stories are real: they live in `community_stories`
 /// and are posted from CreateExperienceScreen. Likes/comments/leaderboard
@@ -61,13 +63,12 @@ class _CommunityScreenState extends State<CommunityScreen> {
   /// Authors this person chose to hide ("Hide posts from …") — kept on the
   /// device, so blocking someone never needs to tell them.
   Set<String> _hiddenAuthors = {};
-  static const _hiddenAuthorsKey = 'rb_hidden_story_authors';
 
   @override
   void initState() {
     super.initState();
     SharedPreferences.getInstance().then((prefs) {
-      if (mounted) setState(() => _hiddenAuthors = (prefs.getStringList(_hiddenAuthorsKey) ?? const []).toSet());
+      if (mounted) setState(() => _hiddenAuthors = (prefs.getStringList(kHiddenAuthorsKey) ?? const []).toSet());
     }).catchError((_) {});
     // Reads the public_stats/impact counter, not a `requests` query: a
     // normal user is not allowed to query fulfilled requests (they carry
@@ -138,28 +139,38 @@ class _CommunityScreenState extends State<CommunityScreen> {
             // would also drop every story written before moderation
             // existed (no such field at all).
             final docs = snapshot.data!.where((d) => d.data['is_hidden'] != true && !_hiddenAuthors.contains(d.data['author_uid'])).toList();
-            if (docs.isEmpty) {
+            final hidden = snapshot.data!.any((d) => _hiddenAuthors.contains(d.data['author_uid']));
+            if (docs.isEmpty && !hidden) {
               return RbStatePanel(
                 icon: RbGlyph.community,
                 tone: GlyphTone.gold,
                 title: 'No stories yet',
                 message: 'Be the first to share what donating — or receiving — meant to you.',
                 actionLabel: 'Share your story',
+                actionIcon: RbGlyph.pen,
                 onAction: _openComposer,
               );
             }
             return Column(
               children: [
                 for (final doc in docs) ...[
-                  _storyCard(doc.id, doc.data),
+                  safeCard(() => _storyCard(doc.id, doc.data)),
                   const SizedBox(height: 14),
                 ],
+                if (hidden) RbLink('Show the posts you hid', onTap: _showHidden),
               ],
             );
           },
         ),
       ],
     );
+  }
+
+  Future<void> _showHidden() async {
+    setState(() => _hiddenAuthors = {});
+    try {
+      await (await SharedPreferences.getInstance()).remove(kHiddenAuthorsKey);
+    } catch (_) {}
   }
 
   /// Looks like the start of a post: one slim row, not a card of its own.
@@ -193,7 +204,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       if (data['edited_at'] != null) 'edited',
     ].join(' · ');
 
-    return RbCard(
+    final card = RbCard(
       padding: EdgeInsets.zero,
       clip: true,
       child: Column(
@@ -235,7 +246,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   ),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: isMine ? 'Story options' : 'More',
+                  tooltip: isMine ? 'Story options' : 'More, post by $name',
                   icon: const RbIcon(RbGlyph.more, size: 18, color: AppColors.ink2),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   color: Colors.white,
@@ -251,7 +262,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
             ),
           ),
           if (imageUrl != null)
-            GestureDetector(
+            Pressable(
+              semanticLabel: 'Open the photo',
               onTap: () => Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => _PhotoViewer(url: imageUrl))),
               child: AspectRatio(
                 aspectRatio: aspect,
@@ -287,6 +299,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
         ],
       ),
     );
+    // Each story by itself: a screen reader read them all as one text.
+    return Semantics(container: true, child: card);
   }
 
   PopupMenuItem<String> _menuItem(String value, RbGlyph glyph, String label, {bool destructive = false}) => PopupMenuItem(
@@ -295,7 +309,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
           children: [
             RbIcon(glyph, size: 17, color: destructive ? AppColors.red700 : AppColors.ink2, accent: Colors.transparent),
             const SizedBox(width: 10),
-            Text(label, style: TextStyle(fontSize: 14.5, color: destructive ? AppColors.red700 : AppColors.ink)),
+            Flexible(child: Text(label, style: TextStyle(fontSize: 14.5, color: destructive ? AppColors.red700 : AppColors.ink))),
           ],
         ),
       );
@@ -337,58 +351,50 @@ class _CommunityScreenState extends State<CommunityScreen> {
         );
       case 'delete':
         if (!await _confirmDeleteStory() || !mounted) return;
-        try {
-          await Backend.instance.deleteMyStory(id);
-          messenger.showSnackBar(const SnackBar(content: Text('Story deleted.')));
-        } catch (_) {
-          messenger.showSnackBar(const SnackBar(content: Text('Could not delete the story. Please try again.')));
-        }
+        await sayWhile(context, 'Deleting the story…', () => Backend.instance.deleteMyStory(id), done: 'Story deleted.', failed: 'Could not delete the story. Please try again.');
       case 'report':
-        final reason = await showModalBottomSheet<String>(
-          context: context,
-          backgroundColor: Colors.white,
-          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-          builder: (sheet) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
-                  child: Text('Why are you reporting this post?', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text('Our team reviews every report. The author isn’t told who reported it.', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
-                ),
-                for (final r in const [
-                  'Asking for or offering money for blood',
-                  'Shares someone’s phone number or private details',
-                  'Harassment or hateful content',
-                  'Spam or advertising',
-                  'Fake or misleading',
-                  'Something else',
-                ])
-                  ListTile(title: Text(r, style: const TextStyle(fontSize: 14.5)), trailing: const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted), onTap: () => Navigator.pop(sheet, r)),
-                const SizedBox(height: 8),
-              ],
-            ),
+        final reason = await showRbSheet<String>(
+          context,
+          (sheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+                child: Text('Why are you reporting this post?', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text('Our team reviews every report. The author isn’t told who reported it.', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
+              ),
+              for (final r in const [
+                'Asking for or offering money for blood',
+                'Shares someone’s phone number or private details',
+                'Harassment or hateful content',
+                'Spam or advertising',
+                'Fake or misleading',
+                'Something else',
+              ])
+                ListTile(title: Text(r, style: const TextStyle(fontSize: 14.5)), trailing: const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted), onTap: () => Navigator.pop(sheet, r)),
+              const SizedBox(height: 8),
+            ],
           ),
         );
-        if (reason == null) return;
-        try {
-          await Backend.instance.reportStory(id, reason: reason);
-          messenger.showSnackBar(const SnackBar(content: Text('Thanks — our team will review this post.')));
-        } catch (_) {
-          messenger.showSnackBar(const SnackBar(content: Text('Could not send the report. Please try again.')));
-        }
+        if (reason == null || !mounted) return;
+        await sayWhile(
+          context,
+          'Sending the report…',
+          () => Backend.instance.reportStory(id, reason: reason),
+          done: 'Thanks — our team will review this post.',
+          failed: 'Could not send the report. Please try again.',
+        );
       case 'hide':
         final author = data['author_uid'] as String?;
         if (author == null) return;
         setState(() => _hiddenAuthors = {..._hiddenAuthors, author});
         try {
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setStringList(_hiddenAuthorsKey, _hiddenAuthors.toList());
+          await prefs.setStringList(kHiddenAuthorsKey, _hiddenAuthors.toList());
         } catch (_) {}
         messenger.showSnackBar(const SnackBar(content: Text('You won’t see posts from this person.')));
     }
@@ -568,7 +574,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Recognition is coming. Individual rankings and Donor of the Year need a public community identity, which hasn’t launched yet — nothing here is a placeholder score.',
+                  'Recognition is coming. Individual rankings and Donor of the Year need a public community identity, which hasn’t launched yet.',
                   style: TextStyle(fontSize: 12.5, color: AppColors.goldDeepest, height: 1.5),
                 ),
               ),

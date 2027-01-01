@@ -61,7 +61,7 @@ class FirestoreDonorMatchService implements DonorMatchService {
         final donorLat = (donor['lat'] as num?)?.toDouble();
         final donorLng = (donor['lng'] as num?)?.toDouble();
         if (reqLat != null && reqLng != null && donorLat != null && donorLng != null) {
-          distance = '${distanceKm(reqLat, reqLng, donorLat, donorLng).toStringAsFixed(1)} km away';
+          distance = '${kmText(distanceKm(reqLat, reqLng, donorLat, donorLng))} away';
         }
       }
     }

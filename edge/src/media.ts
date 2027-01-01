@@ -2,7 +2,7 @@
 //
 //   PUT    /media/{kind}/{uid}/{name}   upload (owner; a verified account once config/features.email_verified_required is on)
 //   GET    /media/{kind}/{uid}/{name}   download
-//   DELETE /media/{kind}/{uid}/{name}   remove (owner; an admin for community and id_proofs)
+//   DELETE /media/{kind}/{uid}/{name}   remove (owner or an admin)
 //
 // kind = community  post photos: any signed-in user can see them, and the link is
 //                   unguessable, like a Firebase Storage download link was.
@@ -17,6 +17,8 @@ import { flag, getDocument, isAdmin } from './firestore.js';
 import { Env, HttpError } from './types.js';
 
 export const MAX_BYTES = 2 * 1024 * 1024;
+/** Post photos one person can keep: a tampered app can't run up the storage bill. */
+export const MAX_POST_PHOTOS = 50;
 
 const KINDS = ['community', 'avatars', 'id_proofs'] as const;
 type Kind = (typeof KINDS)[number];
@@ -111,6 +113,11 @@ async function upload(request: Request, env: Env, p: MediaPath): Promise<Respons
   const wanted = EXT_TYPE[p.name.split('.').pop() as string];
   if (!real || real !== declared || real !== wanted) throw new HttpError(415, 'Only JPEG, PNG or WebP photos are accepted.');
 
+  if (!replaces(p.kind)) {
+    const kept = await env.MEDIA.list({ prefix: `${p.kind}/${p.uid}/`, limit: MAX_POST_PHOTOS });
+    if (kept.objects.length >= MAX_POST_PHOTOS) throw new HttpError(429, 'You have shared as many photos as we can keep. Delete an old story first.');
+  }
+
   await env.MEDIA.put(keyOf(p), bytes, {
     httpMetadata: {
       contentType: real,
@@ -145,9 +152,7 @@ async function download(request: Request, env: Env, p: MediaPath): Promise<Respo
 
 async function remove(request: Request, env: Env, p: MediaPath): Promise<Response> {
   const caller: Caller = await requireCaller(request, env);
-  if (caller.uid !== p.uid && !(p.kind !== 'avatars' && (await isAdmin(env, caller)))) {
-    throw new HttpError(403, 'Not allowed.');
-  }
+  if (caller.uid !== p.uid && !(await isAdmin(env, caller))) throw new HttpError(403, 'Not allowed.');
   await env.MEDIA.delete(keyOf(p));
   return new Response(null, { status: 204 });
 }

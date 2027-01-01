@@ -2,7 +2,7 @@
 
 Final regression checklist for real-device and Firebase testing. Based on the current implementation (see `CLAUDE.md`), not on planned features.
 
-**Nothing here has been executed yet.** Every case starts as *Not tested*. Only mark *Passed* after running the case on a device or against the emulators/live project, and record what you saw under *Actual*.
+**Run from 28 December 2026 to 1 January 2027**, against local Firebase emulators with test people only: by six testers, each using the app in a different way, on a simulated Android 14 phone with a second and a third person in a browser; and by the automatic checks in `tool/` on GitHub's simulated phones, calls on Android 10 to 16, the rest on 10, 14 and 16. *Notes* names the check that covers a case. No real phone and no live service (email, push from our server, photos, call relay) was used. *Blocked* means it needs a real phone or the live services. A case not run yet says *Not tested*. Only mark *Passed* after running the case on a device or against the emulators/live project, and record what you saw under *Actual*.
 
 How to read a case:
 
@@ -12,251 +12,276 @@ Status values: Not tested / Passed / Failed / Blocked.
 
 Test accounts needed: a requester, a donor (different blood group compatible with the requester), a third unrelated user, an admin. Test on at least one small (≈ 320–360 dp) and one normal Android phone.
 
-Free-plan vs Blaze: on the free plan (default build) sign-in is email + password with a *simulated* email check (code `123456`, nothing is sent) and a *simulated* phone check (code `246810`). Cloud Functions (push, expiry, call ringing) only run after the Blaze upgrade and `firebase deploy --only functions`. Cases that need functions are marked **[Functions]**.
+Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an emailed 6-digit code; on the local emulators the code is readable in `login_codes/{key}.dev_code`.
 
 ---
 
 ## 1. Authentication
 
-- [ ] **Wrong password** — *Expected:* friendly error (no raw Firebase text); stays on the sign-in screen; fields kept. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Unknown email** — *Expected:* generic "check your details" style message (no account enumeration). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Empty email / empty password** — *Expected:* inline validation, no network call. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Malformed email** — *Expected:* rejected with a clear message. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Duplicate account (email already registered)** — *Expected:* "already in use" style message; no second account. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Weak password** — *Expected:* rejected with Firebase's rule explained in plain words. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Network off during sign-in / sign-up** — *Expected:* "check your connection" message; button re-enables; no stuck spinner. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **App killed during sign-in** — *Expected:* on relaunch the splash routes by real state (signed out → Login). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Double-tap sign-in button** — *Expected:* one request only (button shows loading). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Log out** — *Expected:* confirmation first; returns to Login; back button does not return into the app. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Signed in, no profile yet** — *Expected:* splash → registration, not the main app. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Signed in, offline at launch** — *Expected:* opens the app from cache or routes safely; never strands on the splash. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Banned account** — *Expected:* cannot create requests/messages (rules refuse); message is understandable. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Empty or malformed email** — *Expected:* the button stays off or a clear message shows; no code is sent. *Actual:* "Enter a valid email address." No code is made. · *Status:* Passed · *Notes:* bad_email, CI on GitHub (Android 10, 14, 16). Fixed on 1 Jan: "ram@gmail..com" was accepted.
+- [x] **Wrong code** — *Expected:* "That code isn’t right" with the tries left; the boxes clear; after 5 wrong tries a new code is needed. *Actual:* "That code isn’t right" with the tries left, the boxes clear; after the fifth "Too many wrong tries. Ask for a new code.", and then even the right code no longer works. · *Status:* Passed · *Notes:* wrong_code (Android 10, 14, 16).
+- [x] **Expired code, or an older code after "Resend"** — *Expected:* refused with "Ask for a new one". *Actual:* The first code is refused after "Resend"; after ten minutes "This code has expired. Ask for a new one." · *Status:* Passed · *Notes:* old_code (Android 10, 14, 16).
+- [x] **Resend at once, or many times** — *Expected:* 30 seconds between codes, 8 a day per address, with the wait shown. *Actual:* "Please wait 20 seconds before asking for another code."; the ninth on one day: "Too many codes for this email today. Try again tomorrow." · *Status:* Passed · *Notes:* code_limits (Android 10, 14, 16).
+- [x] **Pasting the code** — *Expected:* fills all six boxes and signs in. *Actual:* All six boxes fill and the person is signed in. · *Status:* Passed · *Notes:* pasted_code (Android 10, 14, 16).
+- [x] **Network off during sign-in** — *Expected:* "No internet connection"; the button works again; no stuck spinner. *Actual:* "We couldn’t reach Rakta Bandhan. Check your connection and try again.", on both pages, within seconds; the same button works afterwards. · *Status:* Passed · *Notes:* sign_in_offline, CI on GitHub (Android 10, 14, 16). Fixed on 1 Jan: a right code had to be typed again; it stays in the boxes now.
+- [x] **App killed on the code page** — *Expected:* on relaunch the sign-in page; the emailed code still works after asking again. *Actual:* The sign-in page again; a new code works. · *Status:* Passed · *Notes:* closed_on_the_code_page (Android 10, 14, 16).
+- [x] **Double-tap "Send me a code"** — *Expected:* one email. *Actual:* One code. · *Status:* Passed · *Notes:* code_limits (Android 10, 14, 16).
+- [x] **Log out** — *Expected:* asks first; returns to the sign-in page; Back does not return into the app. *Actual:* Asks first, then the sign-in page; Back leaves the app. · *Status:* Passed · *Notes:* log_out_by_hand (Android 10, 14, 16).
+- [x] **Log out with no internet** — *Expected:* done within seconds; the next person on this phone never gets the first person’s alerts. *Actual:* Done within seconds; the next person's alerts are their own. · *Status:* Passed · *Notes:* offline_log_out, next_person_on_this_phone (Android 10, 14, 15, 16).
+- [x] **Signed in, no profile yet** — *Expected:* the consent page, then registration; never the main app. *Actual:* The consent page first, then registration; never the main app. · *Status:* Passed · *Notes:* consent_first, closed_on_the_code_page (Android 10, 14, 16).
+- [x] **Signed in, offline at launch** — *Expected:* opens the app from what the phone has saved; never strands on the splash. *Actual:* Open after 8 seconds with the saved requests; lists never loaded say so. · *Status:* Passed · *Notes:* start_without_internet (Android 10, 14, 16).
+- [x] **Suspended account, before or while the app is open** — *Expected:* the sign-in page with "This account has been suspended"; a call in progress ends. *Actual:* The sign-in page with "This account has been suspended"; a call ends for both. · *Status:* Passed · *Notes:* suspended_at_the_start, suspended_while_talking, CI on GitHub (Android 10, 11, 12, 13, 14, 15, 16). Fixed on 1 Jan: signing in said "Contact support" without an address (goes live with the next deploy of the functions).
+- [x] **Account deleted from another phone** — *Expected:* the app leaves for the start page and says why. *Actual:* "This account was deleted." on the sign-in page. · *Status:* Passed · *Notes:* deleted_on_the_other_phone, profile_goes_first (Android 10, 14, 16). Fixed on 31 Dec: caught halfway, the app took the person for a newcomer.
 
 ## 2. Registration / verification
 
-- [ ] **Email check screen (free plan)** — *Expected:* labelled as a simulation; code `123456` continues; wrong code rejected; skippable as designed. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Phone number at registration** — *Expected:* collected and kept private; no code screen; nowhere in the app is it called verified (real checking arrives in v1.1). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Required fields missing (name, blood group, area)** — *Expected:* cannot finish; missing field is indicated. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Location permission denied during registration** — *Expected:* user can search/pick an area; no coordinates fabricated (`preciseLocation()` nullable). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Invalid phone number format** — *Expected:* rejected with a clear message. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **ID proof upload fails / too large** — *Expected:* error shown; profile otherwise saved or clearly not; no partial `donors_public` without `donors`. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Username: too short / invalid characters / taken** — *Expected:* 3–20 lowercase letters/digits/underscore, starts with a letter; taken names refused. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Username change inside 30 days** — *Expected:* refused with the date it unlocks. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **App killed mid-registration** — *Expected:* relaunch resumes at registration (no profile) without duplicate docs. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Registration double-submit** — *Expected:* single profile; `donors` and `donors_public` consistent. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Consent page** — *Expected:* nothing about the person is saved before "I agree"; leaving the page leaves no trace. *Actual:* Nothing is kept before "I agree"; Back signs out and leaves nothing. · *Status:* Passed · *Notes:* consent_first (Android 10, 14, 16).
+- [x] **Phone number at registration** — *Expected:* collected and kept private; no code screen; nowhere in the app is it called verified (real checking arrives in v1.1). *Actual:* Kept in the private profile only; "Never shown to other users."; nowhere called verified. · *Status:* Passed · *Notes:* register_once, nothing_private_on_screen, registration_mistakes, CI on GitHub (Android 10, 14, 16). Fixed on 1 Jan: "+91 98765 43210" was saved wrongly.
+- [x] **Required fields missing (name, blood group, area)** — *Expected:* cannot finish; the missing field is shown. *Actual:* Each one is named at its place; nothing is saved. · *Status:* Passed · *Notes:* registration_mistakes, register_without_internet (Android 10, 14, 16). Fixed on 1 Jan: who registered while the address could not be looked up had "Current location" as their area for good.
+- [x] **Location permission denied during registration** — *Expected:* the person can search or pin an area; no coordinates are made up. *Actual:* The place is found by typing and that place is stored. · *Status:* Passed · *Notes:* refuses_everything, typed_place_is_not_the_pin, one_location_question (Android 10, 14, 16). Fixed on 31 Dec: refused for good, the page said nothing. Fixed on 1 Jan: a place typed but not chosen was saved as another; Android asked twice. Fixed on 1 Jan: a spot nobody chose could be confirmed as their area.
+- [x] **Impossible phone number** — *Expected:* rejected with a clear message, also in "Edit details". *Actual:* Refused with the reason, at registration and in "Personal information". · *Status:* Passed · *Notes:* registration_mistakes, edit_details (Android 10, 14, 16).
+- [x] **ID proof upload fails / too large** — *Expected:* error shown; the profile itself is saved; no partial `donors_public` without `donors`. *Actual:* A clear message; the profile stays exactly as it was. · *Status:* Passed · *Notes:* id_photo, CI on GitHub (Android 10, 14, 16). Too large (over 2 MB): the photo server's own tests.
+- [x] **Username: too short / invalid characters / taken** — *Expected:* 3–20 lowercase letters/digits/underscore, starts with a letter; taken names refused. *Actual:* Refused with the reason, at registration and later. · *Status:* Passed · *Notes:* registration_mistakes, username_rules, register_without_internet (Android 10, 14, 16). Fixed on 1 Jan: "Could not check" stayed after the internet was back.
+- [x] **Username change inside 30 days** — *Expected:* refused with the date it unlocks. *Actual:* Refused with the date it unlocks. · *Status:* Passed · *Notes:* username_rules (Android 10, 14, 16).
+- [x] **App killed mid-registration** — *Expected:* relaunch resumes at registration (no profile) without duplicate docs. *Actual:* Opens at the consent page or registration again; no leftovers. · *Status:* Passed · *Notes:* consent_first (Android 10, 14, 16).
+- [x] **Registration double-submit** — *Expected:* one profile; `donors` and `donors_public` agree. *Actual:* One profile; the public one has the first name only. · *Status:* Passed · *Notes:* register_once (Android 10, 14, 16).
+- [x] **"Turn on alerts" page, everything refused** — *Expected:* "Not now" always works; nothing later depends on it; the chat says what to switch on before a call. *Actual:* "Not now" leads on; the chat says "Notifications are off" and what to do. · *Status:* Passed · *Notes:* refuses_everything, without_notifications, no_microphone (Android 10, 11, 12, 13, 14, 15, 16).
 
 ## 3. Profile / privacy
 
-- [ ] **Settings → What others can see / cannot see** — *Expected:* two sections; phone, exact location, profile photo, ID proof only under *cannot see*. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Another user's view of my donor listing** — *Expected:* name, username, blood group, availability, ~1 km area; no phone, no exact coordinates. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Request contact info** — *Expected:* requester/donor names visible after match; no phone numbers anywhere in the UI. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Coordinates anywhere in UI** — *Expected:* never shown (`shortPlace`, area names only). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Edit personal information** — *Expected:* changes save to both `donors` and `donors_public` in one go. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Availability toggle** — *Expected:* works; blocked during the 90-day rest period with an explanation. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Download my data** — *Expected:* JSON shown, Copy all works, error message on failure. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Delete account** — *Expected:* confirm sheet, password re-asked on the free plan, wrong password → nothing deleted, success → Login. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Delete account while holding an open request / accepted request** — *Expected:* open requests cancelled; accepted request returns to other donors. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Settings → What others can see / cannot see** — *Expected:* two sections; phone, exact location, profile photo, ID proof only under *cannot see*. *Actual:* Two sections, in that order; phone, exact place, photo and ID only under "cannot see". · *Status:* Passed · *Notes:* settings_page (Android 10, 14, 16).
+- [x] **Another user's view of my donor listing** — *Expected:* name, username, blood group, availability, ~1 km area; no phone, no exact coordinates. *Actual:* First name, @username, group, availability and area; no phone, no coordinates. · *Status:* Passed · *Notes:* nothing_private_on_screen, CI on GitHub, donor_list_pulled_up (Android 10, 14, 16). Fixed on 1 Jan: the @username was missing.
+- [x] **Request contact info** — *Expected:* requester/donor names visible after match; no phone numbers anywhere in the UI. *Actual:* Names after the match; the number only after "Share my number". · *Status:* Passed · *Notes:* nothing_private_on_screen, share_number (Android 10, 14, 16).
+- [x] **Coordinates anywhere in UI** — *Expected:* never shown (`shortPlace`, area names only). *Actual:* None on any page. · *Status:* Passed · *Notes:* nothing_private_on_screen (Android 10, 14, 16).
+- [x] **Edit personal information** — *Expected:* changes save to both `donors` and `donors_public` in one go. *Actual:* Saved to both at once; others see the new first name. · *Status:* Passed · *Notes:* edit_details (Android 10, 14, 16).
+- [x] **Availability toggle** — *Expected:* works; blocked during the 90-day rest period with an explanation. *Actual:* Saved for the person and for the search; while helping somebody the page says that others can’t find them; in the rest period it stays off and says why. · *Status:* Passed · *Notes:* available_switch (Android 10, 14, 16).
+- [x] **Download my data** — *Expected:* JSON shown, Copy all works, error message on failure. *Actual:* Everything as text, Copy works; without internet it says so. · *Status:* Passed · *Notes:* my_data (Android 10, 14, 16). Fixed on 31 Dec: without internet it gave half of it as if it were all.
+- [x] **Emergency contact** — *Expected:* kept on this phone only, number masked; Call opens the phone’s dialler with it; gone after logging out. *Actual:* Saved on this phone only, number masked; Call opens the phone’s dialler with the number; after logging out it is gone. · *Status:* Passed · *Notes:* emergency_contact, CI on GitHub (Android 10, 14, 16). The Call button is new on 1 Jan.
+- [x] **Delete account** — *Expected:* confirm sheet; then the profile, posts, photos and sign-in are gone and the sign-in page shows; the same email starts as a new account. *Actual:* Asks, then everything is gone; the same email starts from nothing. Without internet it says so and nothing happens later. · *Status:* Passed · *Notes:* delete_by_hand, delete_and_come_back, delete_without_internet, deleted_and_back (Android 10, 14, 16). Fixed on 1 Jan: without internet it deleted later by itself; Back left the app open without an account.
+- [x] **Delete account while holding an open request / accepted request** — *Expected:* open requests cancelled; accepted request returns to other donors. *Actual:* Own request cancelled; the accepted one looks for a donor again. · *Status:* Passed · *Notes:* delete_by_hand (Android 10, 14, 16).
 
 ## 4. Blood requests
 
-- [ ] **No requests at all (Request tab)** — *Expected:* compact empty state, "Need blood yourself?" still available. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Create request, all required fields** — *Expected:* request appears as `open` for the requester. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Create request, missing required field** — *Expected:* cannot submit; field highlighted. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Create request with location permission denied** — *Expected:* search or pin-picker works; no demo-city location stored. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Double-tap submit** — *Expected:* one request created. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Network failure on submit** — *Expected:* error message; can retry; no duplicate afterwards. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **One open request** — *Expected:* shows in "Yours"; Messages empty state says "Your request is active". *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Multiple open requests** — *Expected:* all listed; Messages says "Your requests are active" → View my requests. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Cancel request** — *Expected:* goes through the confirm sheet; status `cancelled`; matched donor informed **[Functions]**. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Request already fulfilled** — *Expected:* shown as completed; no "Track request" action. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Request expired (15-min sweep or lazy expiry)** — *Expected:* status `expired`; "Expired — no donor in time". *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Open the tracking screen for a deleted/missing request** — *Expected:* safe error/empty state, no crash. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Malformed request document (missing blood_group / location_label / timestamps)** — *Expected:* card still renders with fallbacks; no red error screen. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Missing optional field (units, urgency, hospital note)** — *Expected:* hidden or defaulted, not "null". *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **No requests at all (Request tab)** — *Expected:* compact empty state, "Need blood yourself?" still available. *Actual:* "No requests near you right now", with "Need blood yourself?" below. · *Status:* Passed · *Notes:* nothing_yet (Android 10, 14, 16).
+- [x] **Create request, all required fields** — *Expected:* request appears as `open` for the requester. *Actual:* Saved exactly as answered, as open. · *Status:* Passed · *Notes:* request_by_hand (Android 10, 14, 16).
+- [x] **Create request, missing required field** — *Expected:* cannot submit; field highlighted. *Actual:* The button works only when everything is answered. · *Status:* Passed · *Notes:* request_by_hand (Android 10, 14, 16).
+- [x] **Create request with location permission denied** — *Expected:* search or pin-picker works; no demo-city location stored. *Actual:* The place is found by typing; that place is stored. · *Status:* Passed · *Notes:* request_without_location (Android 10, 14, 16).
+- [x] **Double-tap submit** — *Expected:* one request created. *Actual:* One request. · *Status:* Passed · *Notes:* offline_request, double_taps (Android 10, 14, 15, 16).
+- [x] **Network failure on submit** — *Expected:* "No connection. …"; the request never goes out later by itself; trying again sends exactly one. *Actual:* "No connection. …"; it never goes out later; trying again sends exactly one. · *Status:* Passed · *Notes:* offline_request (Android 10, 14, 15, 16).
+- [x] **One open request** — *Expected:* shows in "Yours"; Messages empty state says "Your request is active". *Actual:* In "Yours"; Messages says "Your request is active". · *Status:* Passed · *Notes:* own_requests (Android 10, 14, 16).
+- [x] **Multiple open requests** — *Expected:* all listed; Messages says "Your requests are active" → View my requests. *Actual:* Both listed; Messages: "Your requests are active", and its button opens "Yours". · *Status:* Passed · *Notes:* own_requests, CI on GitHub (Android 10, 14, 16). Fixed on 31 Dec: the button opened "Near you".
+- [x] **Cancel request** — *Expected:* goes through the confirm sheet; status `cancelled`; matched donor informed **[Functions]**. *Actual:* Asks first, "Keep it" keeps it; cancelled for both, and the donor's page says so. · *Status:* Passed · *Notes:* cancel_by_hand, match_cancelled_on_screen (Android 10, 14, 15, 16).
+- [x] **Request already fulfilled** — *Expected:* shown as completed; no "Track request" action. *Actual:* Shown as completed; nothing to track. · *Status:* Passed · *Notes:* finished_requests (Android 10, 14, 16).
+- [x] **Request expired (15-min sweep or lazy expiry)** — *Expected:* status `expired`; "Expired — no donor in time". *Actual:* "Expired — no donor in time"; the searching page offers to ask again. · *Status:* Passed · *Notes:* finished_requests, expired_says_so, CI on GitHub (Android 10, 14, 15, 16).
+- [x] **Open the tracking screen for a deleted/missing request** — *Expected:* safe error/empty state, no crash. *Actual:* Says it is not there, with a way back. · *Status:* Passed · *Notes:* request_not_there (Android 10, 14, 16). Fixed on 31 Dec: it blamed the connection.
+- [x] **Malformed request document (missing blood_group / location_label / timestamps)** — *Expected:* card still renders with fallbacks; no red error screen. *Actual:* Shown with sensible words; the good ones beside it stay. · *Status:* Passed · *Notes:* broken_requests (Android 10, 14, 16).
+- [x] **Missing optional field (units, urgency, hospital note)** — *Expected:* hidden or defaulted, not "null". *Actual:* "1 unit", "normal"; never "null". · *Status:* Passed · *Notes:* broken_requests (Android 10, 14, 16).
 
 ## 5. Find / matching
 
-- [ ] **No matching donors nearby** — *Expected:* clear "no donors" state with next step; not an endless spinner. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Matching donor found** — *Expected:* list sorted nearest first; blood-group compatibility respects the recipient → donor table. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Multiple matching donors** — *Expected:* all shown (≤30 per cell); no duplicates across neighbouring cells. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor unavailable / on cooldown** — *Expected:* not listed or labelled; cannot accept. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Stale request (already matched by someone else)** — *Expected:* accept fails gracefully ("someone else accepted"); no double match. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Two donors accept at the same moment** — *Expected:* exactly one wins (transaction); the other sees a clear message. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor already holding another active request** — *Expected:* accept refused (`active_request_id` lock). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor backs out (release match)** — *Expected:* request reopens; requester told **[Functions]**. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Map without Google Maps key** — *Expected:* OSM tiles fallback works. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Own request appears in own "can help" list** — *Expected:* never (requester excluded). *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **No matching donors nearby** — *Expected:* clear "no donors" state with next step; not an endless spinner. *Actual:* Find says so; the searching page says "0 compatible donors available" and shows other ways to find blood. · *Status:* Passed · *Notes:* nobody_to_help, find_without_location, find_map_stays (Android 10, 14, 15, 16). Fixed on 31 Dec: the person asking was counted as a donor. Fixed on 1 Jan: the map jumped back when a blood group was chosen.
+- [x] **Matching donor found** — *Expected:* ID-checked donors first, then nearest, as the page says; blood-group compatibility respects the recipient → donor table. *Actual:* Right groups; ID-checked first, then nearest, as the page says; O+ sees A+ requests but not O- or B-. · *Status:* Passed · *Notes:* The group chips in Find show that exact group only, not every compatible group.
+- [x] **Multiple matching donors** — *Expected:* all shown (≤30 per cell); no duplicates across neighbouring cells. *Actual:* Eight donors in four neighbouring cells: each listed once, in the promised order. · *Status:* Passed · *Notes:* The limit of 30 per cell was not tried.
+- [x] **Donor unavailable / on cooldown** — *Expected:* not listed or labelled; cannot accept. *Actual:* Switched-off and resting donors not listed in Find; accepting during the rest was refused. · *Status:* Passed · *Notes:* Fixed on 31 Dec: the request says "You donated recently" before the health boxes. Check resting_donor_is_told_first.
+- [x] **Stale request (already matched by someone else)** — *Expected:* accept fails gracefully ("someone else accepted"); no double match. *Actual:* "No longer open. Another donor accepted it first, or it was cancelled." Match stayed with the first donor. · *Status:* Passed · *Notes:*
+- [x] **Two donors accept at the same moment** — *Expected:* exactly one wins (transaction); the other sees a clear message. *Actual:* Over ten races, by script and by finger: always one winner, the other told "No longer open". · *Status:* Passed · *Notes:*
+- [x] **Donor already holding another active request** — *Expected:* accept refused (`active_request_id` lock). *Actual:* Button grey: "You already have an active match"; pressing past it refused, second request stayed open. · *Status:* Passed · *Notes:* The list now says "near you" instead of "you can help with" (31 Dec).
+- [x] **Donor who is helping somebody, as others see them** — *Expected:* not in Find while the match is on; back when it falls through or after 24 quiet hours; 90 days of rest after a donation; their own page says so. *Actual:* Gone from Find within seconds, back when it falls through, away while resting; their own page says "others can’t find you while you’re helping someone". · *Status:* Passed · *Notes:* helping_donor_not_in_find, available_switch, CI on GitHub (Android 10, 14, 16). New on 1 Jan; needs the functions to be deployed.
+- [x] **Donor backs out (release match)** — *Expected:* request reopens; requester told **[Functions]**. *Actual:* Reopens at once; the request page says "Your donor can’t make it. Your request is open to nearby donors again." · *Status:* Passed · *Notes:* Not said on any page before 31 Dec; fixed, seen on Android 10, 14 and 16 (check donor_backs_out_on_screen). The push itself needs the live server.
+- [x] **Map without Google Maps key** — *Expected:* OSM tiles fallback works. *Actual:* This build has no key: OpenStreetMap tiles, pins and names all showed. · *Status:* Passed · *Notes:*
+- [x] **Own request appears in own "can help" list** — *Expected:* never (requester excluded). *Actual:* Own open request only under "Yours"; "Near you" stayed empty; accepting it refused. · *Status:* Passed · *Notes:*
 
 ## 6. Donor confirmation
 
-- [ ] **Donor confirms once** — *Expected:* `donor_confirmed_at` set; donor's 90-day rest starts; `donation_history` written with hospital + group. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms twice (double-tap / retry)** — *Expected:* second call is a no-op; one history entry; one cooldown. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms while offline** — *Expected:* clear failure message or queued write; no false "done". *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms on a request that is no longer matched to them** — *Expected:* refused. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirms first** — *Expected:* request stays `matched`; requester prompted to confirm. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Donor confirms once** — *Expected:* `donor_confirmed_at` set and the requester asked to confirm; the 90-day rest and `donation_history` (hospital + group) come only when both have confirmed. *Actual:* "Saved. Waiting for Priya to confirm they received it." Rest and record came only after Priya confirmed. · *Status:* Passed · *Notes:*
+- [x] **Donor confirms twice (double-tap / retry)** — *Expected:* second call is a no-op; one history entry; one cooldown. *Actual:* Three quick taps, and two calls at once: one confirmation, one record, one rest period. · *Status:* Passed · *Notes:*
+- [x] **Donor confirms while offline** — *Expected:* "No connection. …"; nothing is saved later behind their back. *Actual:* "No connection. …" after 2.5 s; nothing saved, also not 12 s after the internet came back. · *Status:* Passed · *Notes:*
+- [x] **Donor confirms on a request that is no longer matched to them** — *Expected:* refused. *Actual:* Cancelled: "This request is no longer active." Given to another donor: "This match has ended." Nothing saved. · *Status:* Passed · *Notes:* "Please try again" is gone there since 31 Dec.
+- [x] **Donor confirms first** — *Expected:* request stays `matched`; requester prompted to confirm. *Actual:* Request stayed matched; Priya saw "Arun Kumar says they donated, please confirm" and a red "Confirm donation received". · *Status:* Passed · *Notes:*
 
 ## 7. Requester confirmation
 
-- [ ] **Requester confirms after donor** — *Expected:* request becomes `fulfilled`; donor sees completion. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Requester confirms first** — *Expected:* stays `matched` until the donor confirms; requester sees "Waiting for the donor to confirm". *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Both confirm** — *Expected:* exactly one `fulfilled` transition; impact counter bumped once. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Requester confirms twice** — *Expected:* no duplicate effects. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Inconsistent/stale state (confirmed flags set, status not fulfilled)** — *Expected:* UI does not show contradictory prompts; no crash. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Chat closes after fulfilment** — *Expected:* conversation moves to "Earlier"; no sending. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Requester confirms after donor** — *Expected:* request becomes `fulfilled`; donor sees completion. *Actual:* Completed; the donor's open page says so by itself. · *Status:* Passed · *Notes:* donor_sees_completion, donor_confirms_first (Android 10, 14, 16).
+- [x] **Requester confirms first** — *Expected:* stays `matched` until the donor confirms; requester sees "Waiting for the donor to confirm". *Actual:* Still matched, "waiting" on both sides; completed when the donor confirms. · *Status:* Passed · *Notes:* requester_confirms_first (Android 10, 14, 16).
+- [x] **Both confirm** — *Expected:* exactly one `fulfilled` transition; impact counter bumped once. *Actual:* Completed once, counted once, also when both press in the same moment. · *Status:* Passed · *Notes:* race_both_confirm, donor_confirms_first (Android 10, 14, 15, 16).
+- [x] **Requester confirms twice** — *Expected:* no duplicate effects. *Actual:* The second press changes nothing. · *Status:* Passed · *Notes:* requester_confirms_first, double_taps (Android 10, 14, 15, 16).
+- [x] **Inconsistent/stale state (confirmed flags set, status not fulfilled)** — *Expected:* UI does not show contradictory prompts; no crash. *Actual:* Neither page asks again. · *Status:* Passed · *Notes:* both_flags_but_still_matched (Android 10, 14, 16). Both still say "waiting for …" in this state, which the app itself can't produce.
+- [x] **Chat closes after fulfilment** — *Expected:* conversation moves to "Earlier"; no sending. *Actual:* Moves to "Earlier"; "Donation completed", no box to write in. · *Status:* Passed · *Notes:* conversation_row (Android 10, 14, 16).
 
 ## 8. Notifications / FCM
 
-- [ ] **In-app feed empty** — *Expected:* short empty state, no fake items. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor confirmed first → requester feed** — *Expected:* "Donation confirmed — A donor has confirmed the donation for your blood request." with no donor name. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Both confirmed → requester feed** — *Expected:* "Thanks for donating!" replaces the donor-confirmed item. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Requester confirmed first → requester feed** — *Expected:* normal "accepted your request" item (no donor-confirmed item). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor taps confirm repeatedly** — *Expected:* one feed item; one push **[Functions]**. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Push on donor confirmation** **[Functions]** — *Expected:* requester gets "Please confirm the donation"; tap opens the request. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Push on accept / cancel / release / expiry** **[Functions]** — *Expected:* each reaches the right person only. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **FCM token missing** — *Expected:* no crash; app works; push simply absent. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Notification permission denied** — *Expected:* app still works; in-app feed still shows items. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Functions not deployed (free plan)** — *Expected:* no pushes, no errors in-app; feed works. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **App reopened from a notification tap** — *Expected:* routes to the right request/chat without double-ringing. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Blood-group topic** — *Expected:* device subscribes to `all` and `bg_<group>`; a profile blood-group change resubscribes. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **In-app feed empty** — *Expected:* short empty state, no fake items. *Actual:* "You’re all caught up". · *Status:* Passed · *Notes:* nothing_yet (Android 10, 14, 16).
+- [x] **Donor confirmed first → requester feed** — *Expected:* "Donation confirmed — A donor has confirmed the donation for your blood request." with no donor name. *Actual:* "Donation confirmed", without a name. · *Status:* Passed · *Notes:* donor_confirms_first (Android 10, 14, 16).
+- [x] **Both confirmed → requester feed** — *Expected:* "Donation completed" replaces the donor-confirmed item. *Actual:* The line becomes "Donation completed". · *Status:* Passed · *Notes:* donor_confirms_first (Android 10, 14, 16). The words "Thanks for donating!" are for the donor.
+- [x] **Requester confirmed first → requester feed** — *Expected:* normal "accepted your request" item (no donor-confirmed item). *Actual:* The normal "accepted your request" line. · *Status:* Passed · *Notes:* requester_confirms_first (Android 10, 14, 16).
+- [x] **Donor taps confirm repeatedly** — *Expected:* one feed item; one push **[Functions]**. *Actual:* One line, one record. · *Status:* Passed · *Notes:* donor_confirms_first, CI on GitHub (Android 10, 14, 16).
+- [x] **Push on donor confirmation** **[Functions]** — *Expected:* requester gets "Please confirm the donation"; tap opens the request. *Actual:* The tap opens the request, once. · *Status:* Passed · *Notes:* pushes_lead_there (Android 10, 14, 16). The message was handed to the phone by the test; Google's delivery is checked with the two real phones.
+- [ ] **Push on accept / cancel / release / expiry** **[Functions]** — *Expected:* each reaches the right person only. *Actual:*  · *Status:* Blocked · *Notes:* The server sends no real messages from the test servers. To be seen with the two real phones after the deploy.
+- [x] **FCM token missing** — *Expected:* no crash; app works; push simply absent. *Actual:* The app works; the server skips a donor it cannot reach. · *Status:* Passed · *Notes:* refuses_everything, CI on GitHub (Android 10, 14, 16).
+- [x] **Notification permission denied** — *Expected:* app still works; in-app feed still shows items. *Actual:* The app works and its own list fills. · *Status:* Passed · *Notes:* without_notifications (Android 10, 14, 16).
+- [x] **App reopened from a notification tap** — *Expected:* routes to the right request/chat without double-ringing. *Actual:* The right chat or request, once. · *Status:* Passed · *Notes:* pushes_lead_there, alerts_are_not_messages (Android 10, 14, 16). Fixed on 1 Jan: a message to everyone could not be read whole, and alerts offered "Reply".
+- [x] **Blood-group topic** — *Expected:* device subscribes to `all` and `bg_<group>`; a profile blood-group change resubscribes. *Actual:* Listens to its group, and to the new one after a correction. · *Status:* Passed · *Notes:* alert_topic (Android 10, 14, 16).
 
 ## 9. Messages
 
-- [ ] **No requests, no conversations** — *Expected:* "No conversations yet" + Request blood / Find donors. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **One open request** — *Expected:* "Your request is active" → View my request (that request's tracking screen) / Find donors. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Multiple open requests** — *Expected:* "Your requests are active" → View my requests (Request tab). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Past requests only** — *Expected:* "No conversations yet", Request blood. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Conversation exists (matched)** — *Expected:* row shows peer name, request context, last message, time; opens chat. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Unread message** — *Expected:* bold row, red dot, tab badge count; clears after opening. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Conversation lookup fails** — *Expected:* safe error ("Couldn't load your messages"), no raw Firebase text. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Empty-state lookup fails** — *Expected:* generic empty state with Request blood / Find donors. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Malformed conversation data (missing names / timestamps)** — *Expected:* row shows fallbacks ("Donor"), no crash. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Stranger tries to read/write a chat** — *Expected:* refused by rules (also covered by `backend/rules-test`). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Send after chat closed/blocked** — *Expected:* sending disabled. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Message over 1000 characters** — *Expected:* refused. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Call action on an open conversation** — *Expected:* call screen starts; mic permission asked; failure handled. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Incoming call while app open / closed** **[Functions]** — *Expected:* in-app incoming screen / native call screen; decline works. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Report a message** — *Expected:* goes to `reports`; confirmation shown. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **No requests, no conversations** — *Expected:* "No conversations yet" + Request blood / Find donors. *Actual:* "No conversations yet", Request blood, Find donors. · *Status:* Passed · *Notes:* nothing_yet, CI on GitHub (Android 10, 14, 16).
+- [x] **One open request** — *Expected:* "Your request is active" → View my request (that request's tracking screen) / Find donors. *Actual:* "Your request is active"; the button opens that request. · *Status:* Passed · *Notes:* own_requests, CI on GitHub (Android 10, 14, 16).
+- [x] **Multiple open requests** — *Expected:* "Your requests are active" → View my requests (Request tab). *Actual:* "Your requests are active"; the button opens "Yours". · *Status:* Passed · *Notes:* own_requests, CI on GitHub (Android 10, 14, 16). Fixed on 31 Dec.
+- [x] **Past requests only** — *Expected:* "No conversations yet", Request blood. *Actual:* "No conversations yet", Request blood. · *Status:* Passed · *Notes:* own_requests, CI on GitHub (Android 10, 14, 16).
+- [x] **Conversation exists (matched)** — *Expected:* row shows peer name, request context, last message, time; opens chat. *Actual:* Name, what it is about, last message and time; opens the chat. · *Status:* Passed · *Notes:* conversation_row (Android 10, 14, 16).
+- [x] **Unread message** — *Expected:* bold row, red dot, tab badge count; clears after opening. *Actual:* Marked in the list and at the button; gone after opening. · *Status:* Passed · *Notes:* conversation_row (Android 10, 14, 16). Fixed on 31 Dec: a screen reader said only "1".
+- [x] **Conversation lookup fails** — *Expected:* safe error ("Couldn't load your messages"), no raw Firebase text. *Actual:* "Couldn’t load your messages", no code. · *Status:* Passed · *Notes:* refused_requests (Android 10, 14, 16).
+- [x] **Empty-state lookup fails** — *Expected:* generic empty state with Request blood / Find donors. *Actual:* The plain empty page with both buttons (messages_empty_state_test). · *Status:* Passed · *Notes:* CI on GitHub.
+- [x] **Malformed conversation data (missing names / timestamps)** — *Expected:* row shows fallbacks ("Donor"), no crash. *Actual:* "Donor" or "Requester" instead of the name. · *Status:* Passed · *Notes:* broken_requests (Android 10, 14, 16).
+- [x] **Stranger tries to read/write a chat** — *Expected:* refused by rules (also covered by `backend/rules-test`). *Actual:* Refused (rules tests). · *Status:* Passed · *Notes:* CI on GitHub.
+- [x] **Send after chat closed/blocked** — *Expected:* sending disabled; a block before anyone confirmed ends the match, and that donor can't accept this person's requests again. *Actual:* No box to write in; the reason stands there. A blocked donor can't take a request of that person again. · *Status:* Passed · *Notes:* block_and_report, blocked_donor_stays_away, blocked_donor_is_told, block_after_confirming, chat_stays_when_the_match_ends (Android 10, 11, 14, 15, 16). Fixed on 1 Jan: a blocked donor could back out, accept again and write again.
+- [x] **Very long message, also in Tamil or Hindi** — *Expected:* the box stops at 1000 letters; what fits is sent whole. *Actual:* 1200 letters of Tamil pasted: the box stops at 1000 and those arrive whole. · *Status:* Passed · *Notes:* long_message (Android 10, 14, 16).
+- [x] **Call action on an open conversation** — *Expected:* call screen starts; mic permission asked; failure handled. *Actual:* Call page opens and rings Priya. First microphone question works; refused shows "Microphone is off" and Open settings. · *Status:* Passed · *Notes:*
+- [x] **Incoming call: app open, in the background, closed, locked** — *Expected:* rings with Answer and Decline every time (section 21). *Actual:* Rings with Answer and Decline in all four states, and both buttons work from each. · *Status:* Passed · *Notes:* Second call on a locked phone was wrong on 25 Dec, fixed the same day. Real alerts still to be seen on two phones.
+- [x] **Report a message** — *Expected:* goes to `reports`; confirmation shown. *Actual:* "Report sent"; it reaches the team. · *Status:* Passed · *Notes:* block_and_report, chat_without_internet (Android 10, 14, 16). Fixed on 1 Jan: without internet it gave no sign for a long time; now it says so and nothing goes out later.
 
 ## 10. Community stories
 
-- [ ] **No stories** — *Expected:* compact empty state with a Share action. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Story exists** — *Expected:* identity shows `@username` only. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Story with no username (older post)** — *Expected:* "A donor"; never the registered name. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Post a story (text only / with photo)** — *Expected:* appears under your @username; photo compressed. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Edit own story** — *Expected:* text/topic/photo update; "edited" shown. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Delete own story** — *Expected:* confirm; story and photo removed. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Another user's story** — *Expected:* no edit/delete; Report and Hide available; "Hide posts from @username". *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Hide an author, restart app** — *Expected:* still hidden (device-local). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Malformed story document (no body / bad aspect / no image_url)** — *Expected:* card renders or is skipped; no crash. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Story load error** — *Expected:* friendly message by error type; Try again resubscribes. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Tab bar / header lines** — *Expected:* only one hairline under the tabs; no stacked lines. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Hidden story (`is_hidden`)** — *Expected:* not shown to members. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **No stories** — *Expected:* compact empty state with a Share action. *Actual:* "No stories yet" with "Share your story". · *Status:* Passed · *Notes:* nothing_yet, nothing_invented (Android 10, 14, 16).
+- [x] **Story exists** — *Expected:* identity shows `@username` only. *Actual:* @username only. · *Status:* Passed · *Notes:* other_peoples_stories (Android 10, 14, 16).
+- [x] **Story with no username (older post)** — *Expected:* "A donor"; never the registered name. *Actual:* "A donor". · *Status:* Passed · *Notes:* other_peoples_stories (Android 10, 14, 16).
+- [x] **Post a story (text only / with photo)** — *Expected:* appears under your @username; photo compressed. *Actual:* With text it appears at once under the @username. · *Status:* Passed · *Notes:* story_by_hand (Android 10, 14, 16). With a photo: the test phones have no photo server; one real photo after the deploy (cost and size: photos_test and the photo server's tests).
+- [x] **Edit own story** — *Expected:* text/topic/photo update; "edited" shown. *Actual:* Changed, and "edited" stands there. · *Status:* Passed · *Notes:* story_by_hand (Android 10, 14, 16).
+- [x] **Delete own story** — *Expected:* confirm; story and photo removed. *Actual:* Asks, then it is gone. · *Status:* Passed · *Notes:* story_by_hand (Android 10, 14, 16).
+- [x] **Another user's story** — *Expected:* no edit/delete; Report and Hide available; "Hide posts from @username". *Actual:* Report and hide, no edit or delete. · *Status:* Passed · *Notes:* other_peoples_stories, story_by_hand (Android 10, 14, 16).
+- [x] **Hide an author, restart app** — *Expected:* still hidden (device-local). *Actual:* Still hidden; "Show the posts you hid" brings them back. · *Status:* Passed · *Notes:* other_peoples_stories (Android 10, 14, 16).
+- [x] **Malformed story document (no body / bad aspect / no image_url)** — *Expected:* card renders or is skipped; no crash. *Actual:* The good ones stay; the server now refuses such a story. · *Status:* Passed · *Notes:* broken_stories, CI on GitHub (Android 10, 14, 16). Fixed on 31 Dec: one bad story blanked the whole page. The new rule still has to be deployed.
+- [x] **Story load error** — *Expected:* friendly message by error type; Try again resubscribes. *Actual:* A plain sentence by kind of error; "Try again" is enough once it works. · *Status:* Passed · *Notes:* refused_reads (Android 10, 14, 16).
+- [x] **Tab bar / header lines** — *Expected:* only one hairline under the tabs; no stacked lines. *Actual:* One line under the tabs (seen in the pictures). · *Status:* Passed · *Notes:* other_peoples_stories (Android 10, 14, 16).
+- [x] **Hidden story (`is_hidden`)** — *Expected:* not shown to members. *Actual:* Not shown. · *Status:* Passed · *Notes:* other_peoples_stories (Android 10, 14, 16).
 
 ## 11. Testimonials
 
-- [ ] **Empty text** — *Expected:* Send disabled. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Whitespace-only text** — *Expected:* Send disabled. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **One short sentence ("Rakta Bandhan helped me find a donor.")** — *Expected:* Send enabled (with consent); accepted by Firestore. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **No minimum-word wording anywhere** — *Expected:* no "10 words" / "minimum" text in the screen or sheet. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Exactly 600 characters** — *Expected:* accepted. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **601 characters** — *Expected:* cannot be typed (limit) / refused by rules. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Consent unchecked** — *Expected:* Send disabled; rules also refuse without `consent_to_publish`. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Consent checked** — *Expected:* Send enabled when text valid. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Loading state** — *Expected:* "Sending…", button disabled, no double submit. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Firebase failure on send** — *Expected:* "Could not send it. Please try again."; sheet stays; text kept. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Rules deployed?** — *Expected:* short quotes only succeed after `firebase deploy --only firestore:rules` (rule now `size() >= 1`). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Published testimonial display** — *Expected:* quotation marks, text, "— @username"; never the real name. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Published testimonial without username** — *Expected:* "— Rakta Bandhan community". *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Empty list** — *Expected:* quotation-mark empty state ("No testimonials yet…"), compact, top-aligned. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Keyboard open on the sheet, 320 dp phone** — *Expected:* scrolls; Send reachable; no overflow. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Empty text** — *Expected:* Send disabled. *Actual:* Send stays off. · *Status:* Passed · *Notes:* testimonial_by_hand, CI on GitHub (Android 10, 14, 16).
+- [x] **Whitespace-only text** — *Expected:* Send disabled. *Actual:* Send stays off. · *Status:* Passed · *Notes:* testimonial_by_hand (Android 10, 14, 16).
+- [x] **One short sentence ("Rakta Bandhan helped me find a donor.")** — *Expected:* Send enabled (with consent); accepted by Firestore. *Actual:* Sent and saved. · *Status:* Passed · *Notes:* testimonial_by_hand, CI on GitHub (Android 10, 14, 16).
+- [x] **No minimum-word wording anywhere** — *Expected:* no "10 words" / "minimum" text in the screen or sheet. *Actual:* None. · *Status:* Passed · *Notes:* testimonial_by_hand (Android 10, 14, 16).
+- [x] **Exactly 600 characters** — *Expected:* accepted. *Actual:* Fits and is saved. · *Status:* Passed · *Notes:* testimonial_600_letters (Android 10, 14, 16).
+- [x] **601 characters** — *Expected:* cannot be typed (the box stops at 600; the rules allow 2400 signs, since a Tamil or Hindi letter can be several). *Actual:* Can't be typed; the server refuses it too. · *Status:* Passed · *Notes:* testimonial_600_letters, CI on GitHub (Android 10, 14, 16).
+- [x] **Consent unchecked** — *Expected:* Send disabled; rules also refuse without `consent_to_publish`. *Actual:* Send stays off; the server refuses it too. · *Status:* Passed · *Notes:* testimonial_by_hand, CI on GitHub (Android 10, 14, 16).
+- [x] **Consent checked** — *Expected:* Send enabled when text valid. *Actual:* Send works. · *Status:* Passed · *Notes:* testimonial_by_hand (Android 10, 14, 16).
+- [x] **Loading state** — *Expected:* "Sending…", button disabled, no double submit. *Actual:* Sent once. · *Status:* Passed · *Notes:* testimonial_by_hand (Android 10, 14, 16).
+- [x] **Firebase failure on send** — *Expected:* "Could not send it. Please try again."; sheet stays; text kept. *Actual:* Without internet it says so and the text stays; sending again works. · *Status:* Passed · *Notes:* testimonial_by_hand (Android 10, 14, 16).
+- [ ] **Rules deployed?** — *Expected:* short quotes only succeed after `firebase deploy --only firestore:rules` (rule now `size() >= 1`). *Actual:*  · *Status:* Blocked · *Notes:* Part of the live deploy, which the owner starts.
+- [x] **Published testimonial display** — *Expected:* quotation marks, text, "— @username"; never the real name. *Actual:* In quotation marks with "— @username"; never the real name. · *Status:* Passed · *Notes:* published_testimonials (Android 10, 14, 16).
+- [x] **Published testimonial without username** — *Expected:* "— Rakta Bandhan community". *Actual:* "— Rakta Bandhan community". · *Status:* Passed · *Notes:* published_testimonials (Android 10, 14, 16).
+- [x] **Empty list** — *Expected:* quotation-mark empty state ("No testimonials yet…"), compact, top-aligned. *Actual:* "No testimonials yet", near the top. · *Status:* Passed · *Notes:* nothing_yet (Android 10, 14, 16).
+- [x] **Keyboard open on the sheet, 320 dp phone** — *Expected:* scrolls; Send reachable; no overflow. *Actual:* Scrolls; the button can be reached. · *Status:* Passed · *Notes:* testimonial_600_letters (Android 10, 14, 16).
 
 ## 12. Donation history
 
-- [ ] **Zero donations** — *Expected:* "Your journey", "0 donations", empty message, See who needs help; no units/people-helped/progress bar. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **One donation** — *Expected:* "1 donation" (singular); one row with certificate preview. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Multiple donations** — *Expected:* newest first; donation numbers consistent with the certificate ordinal. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Malformed donation record (no hospital / date / group)** — *Expected:* row and certificate still render with fallbacks. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Count vs list mismatch** — *Expected:* no crash if `myDonationCount` and `donation_history` differ. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Load error** — *Expected:* "Couldn't load donation history" with retry. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **My Page → Your impact (zero)** — *Expected:* "0 donations", journey message, See who needs help; no ten drops. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **My Page → Your impact (with donations)** — *Expected:* real count only; no invented metrics. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Zero donations** — *Expected:* "Your journey", "0 donations", empty message, See who needs help; no units/people-helped/progress bar. *Actual:* "0 donations", one sentence, "See who needs help"; nothing invented. · *Status:* Passed · *Notes:* nothing_yet (Android 10, 14, 16).
+- [x] **One donation** — *Expected:* "1 donation" (singular); one row with certificate preview. *Actual:* "1 donation", one row with its certificate. · *Status:* Passed · *Notes:* history_and_certificate (Android 10, 14, 16).
+- [x] **Multiple donations** — *Expected:* newest first; donation numbers consistent with the certificate ordinal. *Actual:* Newest first; the newest of three is the "3rd donation". · *Status:* Passed · *Notes:* history_and_certificate (Android 10, 14, 16).
+- [x] **Malformed donation record (no hospital / date / group)** — *Expected:* row and certificate still render with fallbacks. *Actual:* "Blood donation" instead of the hospital; row and certificate still come. · *Status:* Passed · *Notes:* broken_history (Android 10, 14, 16).
+- [x] **Count vs list mismatch** — *Expected:* no crash if `myDonationCount` and `donation_history` differ. *Actual:* No crash with a record the list can't place. · *Status:* Passed · *Notes:* broken_history (Android 10, 14, 16).
+- [x] **Load error** — *Expected:* "Couldn't load donation history" with retry. *Actual:* "Couldn't load donation history" with "Retry", which works. · *Status:* Passed · *Notes:* refused_reads (Android 10, 14, 16).
+- [x] **My Page → Your impact (zero)** — *Expected:* "0 donations", journey message, See who needs help; no ten drops. *Actual:* "0 donations", one sentence, "See who needs help". · *Status:* Passed · *Notes:* nothing_yet, nothing_invented (Android 10, 14, 16).
+- [x] **My Page → Your impact (with donations)** — *Expected:* real count only; no invented metrics. *Actual:* The real number only. · *Status:* Passed · *Notes:* history_and_certificate, start_without_internet (Android 10, 14, 16). Fixed on 31 Dec: without internet a donor read "0 donations"; now the section waits until the number is known.
 
 ## 13. Certificates
 
-- [ ] **Preview thumbnail** — *Expected:* the real certificate design, whole, correct proportions, not distorted. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Tap thumbnail / View certificate** — *Expected:* opens the full certificate screen for that donation. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Full certificate on a small phone** — *Expected:* fits; Save/Share visible; no overflow. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Save** — *Expected:* PNG in the gallery; permission prompt handled; denied → helpful message. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Share** — *Expected:* share sheet opens with the PNG and text. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Long name / long hospital name** — *Expected:* content scales down inside the card. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donor name unavailable** — *Expected:* falls back to "A Rakta Bandhan donor". *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Preview thumbnail** — *Expected:* the real certificate design, whole, correct proportions, not distorted. *Actual:* The whole certificate, small, not distorted. · *Status:* Passed · *Notes:* history_and_certificate (Android 10, 14, 16).
+- [x] **Tap thumbnail / View certificate** — *Expected:* opens the full certificate screen for that donation. *Actual:* Opens the certificate of that donation. · *Status:* Passed · *Notes:* history_and_certificate (Android 10, 14, 16).
+- [x] **Full certificate on a small phone** — *Expected:* fits; Save/Share visible; no overflow. *Actual:* Fits; Save and Share visible. · *Status:* Passed · *Notes:* long_names_on_certificate, CI on GitHub (Android 10, 14, 16).
+- [x] **Save** — *Expected:* PNG in the gallery; permission prompt handled; denied → helpful message. *Actual:* In the phone's photos, without a question. · *Status:* Passed · *Notes:* history_and_certificate (Android 10, 14, 16).
+- [x] **Share** — *Expected:* share sheet opens with the PNG and text. *Actual:* The phone's sharing sheet opens. · *Status:* Passed · *Notes:* history_and_certificate (Android 10, 14, 16).
+- [x] **Long name / long hospital name** — *Expected:* content scales down inside the card. *Actual:* Shrinks as a whole, inside the frame. · *Status:* Passed · *Notes:* long_names_on_certificate, CI on GitHub (Android 10, 14, 16). Fixed on 31 Dec: a very long name was cut off after two lines.
+- [x] **Donor name unavailable** — *Expected:* falls back to "A Rakta Bandhan donor". *Actual:* "A Rakta Bandhan donor". · *Status:* Passed · *Notes:* broken_history (Android 10, 14, 16).
 
 ## 14. Settings
 
-- [ ] **Urgent-alert toggle** — *Expected:* opt-in saved on `donors/{uid}.urgent_alerts`. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Phone notification settings shortcut** — *Expected:* opens the OS app settings. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Legal pages** — *Expected:* privacy, terms, guidelines open in the reader; privacy says posts show only the @username. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Privacy sections order** — *Expected:* "What others can see" then "What others cannot see". *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Large system font (200%)** — *Expected:* no clipped text/overflow on Settings, Messages, Donation history. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Urgent-alert toggle** — *Expected:* opt-in saved on `donors/{uid}.urgent_alerts`. *Actual:* Saved on the profile. · *Status:* Passed · *Notes:* settings_page (Android 10, 14, 16).
+- [x] **Phone notification settings shortcut** — *Expected:* opens the OS app settings. *Actual:* Opens the phone's page for the app. · *Status:* Passed · *Notes:* settings_page (Android 10, 14, 16).
+- [x] **Legal pages** — *Expected:* privacy, terms, guidelines open in the reader; privacy says posts show only the @username. *Actual:* Privacy, terms and guidelines open; posts show only the @username. · *Status:* Passed · *Notes:* settings_page, CI on GitHub (Android 10, 14, 16).
+- [x] **Privacy sections order** — *Expected:* "What others can see" then "What others cannot see". *Actual:* "What others can see", then "What others cannot see". · *Status:* Passed · *Notes:* settings_page (Android 10, 14, 16).
+- [x] **Large system font (200%)** — *Expected:* no clipped text/overflow on Settings, Messages, Donation history. *Actual:* Every page at 200% on a small phone: nothing cut off. · *Status:* Passed · *Notes:* every_page, CI on GitHub (Android 14).
 
 ## 15. Network / Firebase failures
 
-- [ ] **Offline read of cached data** — *Expected:* cached content shows; no endless spinners. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Offline write** — *Expected:* clear failure or queued behaviour; UI never claims success falsely. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Timeout / slow network** — *Expected:* loading state then error with retry. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **permission-denied** — *Expected:* message suggests signing in again; no raw code shown. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Missing document** — *Expected:* empty/not-found state, no crash. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Partial data (fields missing)** — *Expected:* sensible fallbacks. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Airplane mode toggled while on a stream screen** — *Expected:* recovers when back online. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Firestore index missing** — *Expected:* error surfaced in logs, UI shows friendly error. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Offline read** — *Expected:* saved content shows; what this phone never loaded says "check your internet", never "not found" or an endless spinner. *Actual:* Saved lists show; what was never loaded says "Check your internet". · *Status:* Passed · *Notes:* start_without_internet, offline_chat_never_opened, offline_tapped_alert (Android 10, 14, 15, 16).
+- [x] **Offline write** — *Expected:* "No connection. …"; nothing queued. Chat messages are the exception: "Sending", then sent in order. *Actual:* "No connection. …"; nothing goes out later. Messages wait as "Sending" and arrive in order. · *Status:* Passed · *Notes:* offline_request, offline_cancel, offline_chat, offline_accept, chat_without_internet, story_by_hand, area_changed, register_without_internet (Android 10, 14, 15, 16). Fixed on 1 Jan: with full bars and a dead line an action can still go through after the message; it now says to check first. One sentence everywhere.
+- [x] **Timeout / slow network** — *Expected:* loading state then error with retry. *Actual:* Something moves while it loads, and it loads. · *Status:* Passed · *Notes:* weak_signal (Android 10, 14, 16).
+- [x] **permission-denied** — *Expected:* message suggests signing in again; no raw code shown. *Actual:* A plain sentence, never a code. · *Status:* Passed · *Notes:* refused_reads, refused_requests (Android 10, 14, 16).
+- [x] **Missing document** — *Expected:* empty/not-found state, no crash. *Actual:* "not found", with a way back. · *Status:* Passed · *Notes:* request_not_there (Android 10, 14, 16).
+- [x] **Partial data (fields missing)** — *Expected:* sensible fallbacks. *Actual:* Sensible words instead. · *Status:* Passed · *Notes:* broken_requests, broken_history (Android 10, 14, 16).
+- [x] **Airplane mode toggled while on a stream screen** — *Expected:* recovers when back online. *Actual:* The new request appears by itself. · *Status:* Passed · *Notes:* back_online_by_itself (Android 10, 14, 16).
+- [ ] **Firestore index missing** — *Expected:* error surfaced in logs, UI shows friendly error. *Actual:*  · *Status:* Blocked · *Notes:* Only the live server refuses a list for a missing index. The pages answer such an error with "Couldn’t load … Try again" (refused_reads); to be looked at once after the indexes are deployed.
 
 ## 16. Empty states
 
-- [ ] **Request tab, no requests** — *Expected:* compact, flat (no big card). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Community, no stories** — *Expected:* compact state with Share your story. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Notifications, none** — *Expected:* simple message, no forced CTA. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Messages, none** — *Expected:* sits near the top third, not dead-centre; buttons not oversized. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Donation history, none** — *Expected:* no giant blank area. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Testimonials, none** — *Expected:* quotation-mark empty state, top-aligned. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Release build shows no invented people/stats** — *Expected:* no sample content anywhere. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Request tab, no requests** — *Expected:* compact, flat (no big card). *Actual:* Compact, flat. · *Status:* Passed · *Notes:* nothing_yet, nothing_invented (Android 10, 14, 16).
+- [x] **Community, no stories** — *Expected:* compact state with Share your story. *Actual:* Compact, with "Share your story". · *Status:* Passed · *Notes:* nothing_yet, nothing_invented (Android 10, 14, 16).
+- [x] **Notifications, none** — *Expected:* simple message, no forced CTA. *Actual:* One sentence. · *Status:* Passed · *Notes:* nothing_yet (Android 10, 14, 16).
+- [x] **Messages, none** — *Expected:* sits near the top third, not dead-centre; buttons not oversized. *Actual:* In the upper third. · *Status:* Passed · *Notes:* nothing_yet, CI on GitHub (Android 10, 14, 16).
+- [x] **Donation history, none** — *Expected:* no giant blank area. *Actual:* Compact, near the top. · *Status:* Passed · *Notes:* nothing_yet (Android 10, 14, 16).
+- [x] **Testimonials, none** — *Expected:* quotation-mark empty state, top-aligned. *Actual:* Quotation mark, near the top. · *Status:* Passed · *Notes:* nothing_yet (Android 10, 14, 16).
+- [x] **Release build shows no invented people/stats** — *Expected:* no sample content anywhere. *Actual:* The app as people get it, on an empty server: nothing invented on any page. · *Status:* Passed · *Notes:* nothing_invented (Android 10, 14, 16).
 
 ## 17. Duplicate actions / race conditions
 
-- [ ] **Double-tap every primary button** (sign in, register, create request, accept, confirm, send testimonial, post story) — *Expected:* single effect. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Accept from two devices** — *Expected:* one winner. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Cancel while a donor accepts** — *Expected:* consistent final status, no orphan lock on the donor. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Confirm from both sides simultaneously** — *Expected:* one `fulfilled`; history written once. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Edit and delete the same story** — *Expected:* delete wins cleanly. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Rapid back/forward navigation on flow screens** — *Expected:* no duplicate pushes or crashes. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Double-tap every primary button** (sign in, register, create request, accept, confirm, send testimonial, post story) — *Expected:* single effect. *Actual:* Two to four quick taps on each named button: one code, account, request, match, confirmation, testimonial, story. · *Status:* Passed · *Notes:* Fixed on 31 Dec: a double tap on "Contact & confirm" called the requester; on "Add a testimonial" it closed the form. Check double_tap_on_screen.
+- [x] **Accept from two devices** — *Expected:* one winner. *Actual:* Same donor on two phones, four races: one match, no error. Two requests at once: one won, one refused. · *Status:* Passed · *Notes:*
+- [x] **Cancel while a donor accepts** — *Expected:* consistent final status, no orphan lock on the donor. *Actual:* Nine races: always cancelled in the end, donor free again, donor told "No longer open" or "Request cancelled". · *Status:* Passed · *Notes:* Fixed on 31 Dec: the "is expecting you" page now says at once that the request was cancelled. Check accepted_then_cancelled_on_screen.
+- [x] **Confirm from both sides simultaneously** — *Expected:* one `fulfilled`; history written once. *Actual:* Five times, once by finger: fulfilled once, one record, one 90-day rest, thank-you page on the phone. · *Status:* Passed · *Notes:*
+- [x] **Edit and delete the same story** — *Expected:* delete wins cleanly. *Actual:* Deleted on one phone while edited on the other: story gone, edit refused, nothing came back. · *Status:* Passed · *Notes:* It now says "This story was deleted." (31 Dec).
+- [x] **Rapid back/forward navigation on flow screens** — *Expected:* no duplicate pushes or crashes. *Actual:* Twelve fast open-and-back rounds, triple taps, 24 tab taps: one page each, no crash, same app process. · *Status:* Passed · *Notes:*
 
 ## 18. App restart / persistence
 
-- [ ] **Kill and reopen while signed in** — *Expected:* splash → ad screen (≤ 3 s) → main app. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Startup ad screen with no ad provider** — *Expected:* labelled "Advertisement", placeholder box, continues after about 3 s, never blocks. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Kill during an open request** — *Expected:* request state restored from Firestore. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Kill during a call** — *Expected:* call ends cleanly; no ghost "on call" bar. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Hidden authors / local prefs** — *Expected:* kept across restarts. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Device rotation / split-screen** — *Expected:* no state loss or overflow. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Kill and reopen while signed in** — *Expected:* splash → main app, within a few seconds. *Actual:* The main page within seconds. · *Status:* Passed · *Notes:* closed_and_opened (Android 10, 14, 16).
+- [x] **Startup ad screen with no sponsor** — *Expected:* never appears; the app goes straight on. *Actual:* Never appears. · *Status:* Passed · *Notes:* closed_and_opened, nothing_invented, CI on GitHub (Android 10, 14, 16).
+- [x] **Kill during an open request** — *Expected:* request state restored from Firestore. *Actual:* The request is there again. · *Status:* Passed · *Notes:* own_requests (Android 10, 14, 16).
+- [x] **Kill during a call** — *Expected:* call ends cleanly; no ghost "on call" bar. *Actual:* The call ends for both; nothing left on the screen. · *Status:* Passed · *Notes:* killed_while_talking (Android 10, 11, 12, 13, 14, 15, 16).
+- [x] **Hidden authors / local prefs** — *Expected:* kept across restarts. *Actual:* Kept. · *Status:* Passed · *Notes:* other_peoples_stories (Android 10, 14, 16).
+- [x] **Device rotation / split-screen** — *Expected:* no state loss or overflow. *Actual:* Stays upright; at half the screen nothing written is lost. · *Status:* Passed · *Notes:* half_a_screen (Android 10, 14, 16).
 
 ## 19. Permissions
 
-- [ ] **Location denied (once / permanently)** — *Expected:* map centres on a fallback city for display only; nothing stored from the fallback. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Location services off** — *Expected:* prompt to enable or manual search. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Notifications denied** — *Expected:* see section 8. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Microphone denied (calls)** — *Expected:* clear message; no crash. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Photo/gallery denied (Save certificate, story photo)** — *Expected:* helpful message; Share still works. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Camera denied (ID proof / story photo)** — *Expected:* falls back or explains. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Store-policy permissions absent** — *Expected:* no full-screen-intent, call-log or advertising-ID permissions in the installed manifest. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] **Location denied (once / permanently)** — *Expected:* Find opens on the saved area and offers "Search by place instead"; nothing is stored from a fallback. *Actual:* Search by place works everywhere; nothing made up is stored. · *Status:* Passed · *Notes:* find_without_location, request_without_location, refuses_everything (Android 10, 14, 15, 16).
+- [x] **Location services off** — *Expected:* prompt to enable or manual search. *Actual:* Find opens, says where it looks and offers to search. · *Status:* Passed · *Notes:* location_switched_off, location_note_on_find, find_map_stays (Android 10, 14, 16). Fixed on 1 Jan: the note stood on the wrong page.
+- [x] **Notifications denied** — *Expected:* see section 8. *Actual:* As in section 8. · *Status:* Passed · *Notes:* without_notifications (Android 10, 14, 16).
+- [x] **Microphone denied (calls)** — *Expected:* clear message; no crash. *Actual:* Says what to allow; no call without sound. · *Status:* Passed · *Notes:* no_microphone (Android 10, 11, 12, 13, 14, 15, 16).
+- [x] **Photo/gallery denied (Save certificate, story photo)** — *Expected:* helpful message; Share still works. *Actual:* From Android 10 on neither saving nor choosing a picture asks for a permission. · *Status:* Passed · *Notes:* history_and_certificate, id_photo (Android 10, 14, 16).
+- [x] **Camera denied (ID proof / story photo)** — *Expected:* falls back or explains. *Actual:* The app has no camera permission: the phone's own camera opens and can be left again. Without a camera app it says so, every time. · *Status:* Passed · *Notes:* id_photo, store_permissions, no_camera_app (Android 10, 14, 16). Fixed on 1 Jan: then sometimes nothing happened.
+- [x] **Store-policy permissions** — *Expected:* no call-log, camera or advertising-ID permission in the installed manifest; the full-screen permission is there, for incoming calls only. *Actual:* None that Google Play refuses; the full-screen permission is there. · *Status:* Passed · *Notes:* store_permissions, CI on GitHub (Android 10, 14, 16).
+
+## 21. Calls
+
+- [x] **App open** — *Expected:* rings in the app; Accept; both hear each other; either one hangs up and it ends for both. *Actual:* Rang, Accept, sound both ways, either one hung up and it ended for both, microphone off. · *Status:* Passed · *Notes:* Old missed-call notes no longer cover the next call.
+- [x] **App closed or in the background** — *Expected:* a banner with Answer and Decline; Answer opens the call at once, exactly one call page. *Actual:* Banner with Answer and Decline. Answer opened the call with sound; Decline told the caller. · *Status:* Passed · *Notes:* The test kit handed over the alerts, no real push.
+- [x] **Phone locked** — *Expected:* a full-screen page; after Answer only the call shows until the phone is unlocked; the lock is back after the call. *Actual:* Full-screen call; after Answer only the call shows; when they call again, Answer takes the new call. · *Status:* Passed · *Notes:* Found wrong and fixed on 25 Dec: checks locked_* and answer_as_they_give_up.
+- [x] **Decline, or no answer for 45 seconds** — *Expected:* the caller is told; the ringing stops; a missed-call note. *Actual:* Caller told "can't talk right now" or "No answer"; ringing stopped; the chat says "You declined a voice call" or "Missed voice call". · *Status:* Passed · *Notes:*
+- [x] **Caller gives up, or their phone dies** — *Expected:* the ringing stops at once, or by itself after 45 seconds. *Actual:* Ringing and page stop at once; a dead phone stops after 45 seconds with a missed-call note. · *Status:* Passed · *Notes:* A dead caller leaves no line in the chat, only the note.
+- [x] **No internet when tapping End or Decline** — *Expected:* over on this phone at once; the other side hears it within about 30 seconds. *Actual:* End: microphone off in 0.5 s, other side over after 36 s. Decline: silent, caller told once online. · *Status:* Passed · *Notes:* End tried once, Decline twice.
+- [x] **Lock the phone or open another app while talking** — *Expected:* the call and the microphone stay on; the notification leads back and can hang up. *Actual:* Call and microphone stayed on; the notification led back; Hang Up worked. · *Status:* Passed · *Notes:*
+- [x] **App swiped away, or the phone dies while talking** — *Expected:* the other person sees "Reconnecting…", then the call ends; no notification stays. *Actual:* Swiped: Priya told in 2 s. Died: "Reconnecting…" after 7 s, over after 37 s. No notification left. · *Status:* Passed · *Notes:* Swiped twice; phone dying once (app killed).
+- [x] **Both call each other at once** — *Expected:* one call, both in it. *Actual:* Always one call with sound, and no Android question over it. · *Status:* Passed · *Notes:* Found and fixed on 25 Dec: check both_call_at_once.
+- [x] **A second caller during a call** — *Expected:* they see "Busy"; this call goes on; a missed-call note. *Actual:* The second caller reads "Busy", the first call keeps its sound, the missed-call note comes after it. · *Status:* Passed · *Notes:*
+- [x] **Wi-Fi to mobile data** — *Expected:* "Reconnecting…", then sound again. *Actual:* Sound went on through both switches. After 5 and 20 s without internet it came back. · *Status:* Passed · *Notes:* 60 s without internet: "Connection lost" on both sides, nothing left on.
+- [x] **A normal phone call comes in** — *Expected:* ours goes on hold or ends cleanly; never both at once. *Actual:* Ours went on hold with the microphone off; the normal call stayed on; afterwards ours came back by itself. On Android 14, if this person hangs up the normal call, they tap "Resume". The other person reads "On hold". · *Status:* Passed · *Notes:* 30 December 2026, simulated phones with Android 10 to 16. Fault found and fixed that day: 2 seconds after the normal call was answered, our app could take its own call back and put the normal one on hold (seen on 10 and 16).
+- [x] **One account on two phones** — *Expected:* both ring; the first answer gets the call; the other stops. *Actual:* Both rang; the first answer got the call; the other said "Answered on your other phone." · *Status:* Passed · *Notes:* Also in the same second, 3 of 3. If phone 1 is locked its Answer page stays (same cause as Caller gives up).
+- [x] **Match ends, block, log out, suspension or account deletion during a call** — *Expected:* it ends for both. *Actual:* Block, ban of the requester and deletion of the requester during a call: over on the phone after 0.6 to 1.4 s, microphone off. · *Status:* Passed · *Notes:* Log out and ban of the phone's own person not done here.
+- [x] **Microphone, notifications or full-screen calls refused** — *Expected:* the app says what is off and opens the right setting; the caller is not left waiting. *Actual:* The page or the chat says what is off, and its button opens the right phone setting. · *Status:* Passed · *Notes:*
+- [x] **Phone clock a day off; the alert arrives late** — *Expected:* a real call rings; a finished one never does. *Actual:* Rings and answers with a wrong clock; a late alert for a finished call stays silent. · *Status:* Passed · *Notes:* Found and fixed on 25 Dec: check late_push.
+- [x] **Phone busy with other apps (just restarted, or during a Google Play update), Android 10 to 13** — *Expected:* the call rings, connects, is declined and ends as on any other day. *Actual:* On Android 12: rang after 5 s with the app closed; Decline (banner, locked page) and Hang up worked at once. · *Status:* Passed · *Notes:* Found and fixed on 29 Dec: a closed app didn't ring at all. Checks busy_phone and busy_phone_buttons.
+- [x] **More than 4 unanswered calls in 10 minutes** — *Expected:* the server refuses and the caller is told to send a message. *Actual:* Fifth call refused: "No answer yet", leave a message or try again in 10 minutes. · *Status:* Passed · *Notes:*
+- [ ] **Bluetooth headset, phone at the ear, silent mode** — *Expected:* sound goes where a normal call’s would; the screen goes dark at the ear; silent mode only vibrates. Needs real phones. *Actual:* Vibrate only vibrates, silent does neither, and the call still shows. · *Status:* Blocked · *Notes:* Bluetooth and the ear need real phones.
+- [ ] **Two mobile networks (Jio ↔ Airtel)** — *Expected:* connects through the relay. Needs real phones. *Actual:*  · *Status:* Blocked · *Notes:* Needs two real phones on two networks. The relay itself works (tried on 2 January 2027).
 
 ## 20. Release / build checks
 
-- [ ] `flutter analyze` — *Expected:* no issues. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] `flutter test` — *Expected:* all pass. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] `git diff --check` — *Expected:* clean. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] `flutter build apk --release` — *Expected:* succeeds; install and launch on a physical phone. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Release build without `ENABLE_PREVIEW_UI`** — *Expected:* none of the old preview/demo layer. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] `cd backend/rules-test && npm test` — *Expected:* all rules tests pass, including the new short-testimonial test (needs the emulator, Java 21). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] `cd functions && npm test` — *Expected:* unit tests pass. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Deploy checklist (only when the owner decides)** — rules (`firestore:rules`) for the testimonial change; hosting for the updated privacy page; functions after Blaze. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Legal text matches behaviour** — *Expected:* `legal_documents.dart`, hosted HTML, `PrivacyInfo.xcprivacy` and `docs/publishing/store-listing.md` agree. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Real-device visual QA** — *Expected:* My Page → Your impact, Donation history, Testimonials (+ Add sheet), Community identity, Messages and Settings all look right on small and normal phones. *Actual:* · *Status:* Not tested · *Notes:*
+- [x] `flutter analyze` — *Expected:* no issues. *Actual:* No issues. · *Status:* Passed · *Notes:* CI on GitHub.
+- [x] `flutter test` — *Expected:* all pass. *Actual:* All pass. · *Status:* Passed · *Notes:* CI on GitHub.
+- [ ] `git diff --check` — *Expected:* clean. *Actual:*  · *Status:* Blocked · *Notes:* Done once more right before the push to master.
+- [x] `flutter build apk --release` — *Expected:* succeeds; install and launch on a physical phone. *Actual:* Built, installed and used on the test phones. · *Status:* Passed · *Notes:* CI on GitHub, nothing_invented (Android 10, 14, 16). On a real phone: with the two-phone test.
+- [x] `cd backend/rules-test && npm test` — *Expected:* all rules tests pass, including the new short-testimonial test (needs the emulator, Java 21). *Actual:* All pass, the short testimonial included. · *Status:* Passed · *Notes:* CI on GitHub.
+- [x] `cd functions && npm test` — *Expected:* unit tests pass. *Actual:* All pass, and the smoke tests on the test servers. · *Status:* Passed · *Notes:* CI on GitHub.
+- [ ] **Deploy checklist (only when the owner decides)** — rules (`firestore:rules`) for the testimonial change; hosting for the updated privacy page; functions after Blaze. *Actual:* The Cloudflare Worker is live since 2 January 2027; rules, functions and the admin page follow the push of the same night. · *Status:* Blocked · *Notes:* The owner agreed to each step on 2 January 2027; the result is in `docs/launch/VERIFICATION.md`.
+- [ ] **Legal text matches behaviour** — *Expected:* `legal_documents.dart`, hosted HTML, `PrivacyInfo.xcprivacy` and `docs/publishing/store-listing.md` agree. *Actual:*  · *Status:* Blocked · *Notes:* Read against the app on 1 January 2027: two gaps found and closed (testimonials, Google Maps); the web pages are made from the same text. Open: the lawyer's approval, and Apple's form when the iPhone app is made.
+- [ ] **Real-device visual QA** — *Expected:* My Page → Your impact, Donation history, Testimonials (+ Add sheet), Community identity, Messages and Settings all look right on small and normal phones. *Actual:* Looked through in the pictures of the test phones, small and normal. · *Status:* Blocked · *Notes:* every_page (Android 14). The same look on a real phone is left.

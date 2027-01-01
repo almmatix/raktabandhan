@@ -2,6 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'backend.dart';
+import 'live_merge.dart';
+
 /// A private inbox for admins plus a safe copy for its author. Internal notes
 /// never enter support_submissions or support_replies.
 class SupportService {
@@ -24,14 +27,13 @@ class SupportService {
     final ref = _db.collection(source).doc();
     final ownerField = source == 'partnership_inquiries' ? 'requester_uid' : 'reporter_uid';
     final data = {...fields, ownerField: _uid, 'created_at': FieldValue.serverTimestamp()};
-    final batch = _db.batch();
-    batch.set(ref, data);
-    batch.set(_db.collection('support_submissions').doc(ref.id), _summary(source, ref.id, data, _uid));
-    await batch.commit();
+    await Backend.instance.act((tx) async => tx
+      ..set(ref, data)
+      ..set(_db.collection('support_submissions').doc(ref.id), _summary(source, ref.id, data, _uid)));
   }
 
   static Stream<QuerySnapshot<Map<String, dynamic>>> mySubmissions() => _db.collection('support_submissions')
-      .where('reporter_uid', isEqualTo: _uid).orderBy('created_at', descending: true).limit(50).snapshots();
+      .where('reporter_uid', isEqualTo: _uid).orderBy('created_at', descending: true).limit(50).answers();
   static Stream<QuerySnapshot<Map<String, dynamic>>> myReplies() => _db.collection('support_replies')
       .where('to_uid', isEqualTo: _uid).orderBy('created_at', descending: true).limit(100).snapshots();
 

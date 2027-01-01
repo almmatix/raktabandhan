@@ -2,14 +2,19 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/backend.dart';
+import '../services/chat_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/every_minute.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/place_link.dart';
 import '../widgets/rb_ui.dart';
+import '../widgets/call_ready_notice.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/identity_disc.dart';
 import '../widgets/meeting_safely_sheet.dart';
+import '../widgets/replace_screen.dart';
+import '../widgets/say_while.dart';
 import '../widgets/step_tracker.dart';
 import 'call_screen.dart';
 import 'cancel_confirm_screen.dart';
@@ -18,6 +23,53 @@ import 'create_experience_screen.dart';
 import 'testimonials_screen.dart';
 import 'create_request_screen.dart';
 import '../widgets/rb_icon.dart';
+
+/// The four steps on the tracking page: what has happened, in the words that
+/// fit how the request ended.
+List<TrackerStep> requestSteps(Map<String, dynamic> request) {
+  final status = request['status'] as String? ?? 'open';
+  final donor = request['matched_donor_name'] as String?;
+  final fulfilled = status == 'fulfilled';
+  final matched = status == 'matched' || fulfilled;
+  final over = status == 'cancelled' || status == 'expired';
+  return [
+    TrackerStep(label: 'Submitted', sub: request['cancel_reason'] == 'limit' ? 'Not sent to donors' : 'Request created', status: StepStatus.done, icon: RbGlyph.send),
+    TrackerStep(
+      label: 'Searching',
+      sub: switch (status) {
+        'expired' => 'Closed after $requestExpiryHours hours',
+        'cancelled' => 'Cancelled',
+        _ => matched ? 'Compatible donors nearby were alerted' : 'Alerting compatible donors nearby',
+      },
+      status: over ? StepStatus.pending : (matched ? StepStatus.done : StepStatus.current),
+      icon: RbGlyph.radar,
+    ),
+    TrackerStep(
+      label: 'Donor accepted',
+      sub: matched
+          ? '${donor ?? 'A donor'} accepted${fulfilled ? '' : ' · message or call in the app'}'
+          : over
+              ? (donor == null ? 'No donor accepted' : '$donor had accepted')
+              : 'Waiting for a donor to accept',
+      status: over || !matched ? StepStatus.pending : (fulfilled ? StepStatus.done : StepStatus.current),
+      icon: RbGlyph.connect,
+    ),
+    TrackerStep(
+      label: 'Donation completed',
+      sub: fulfilled
+          ? 'Donation completed — thank you'
+          : over
+              ? 'Not completed'
+              : request['requester_confirmed_at'] != null
+                  ? 'You confirmed · waiting for ${donor ?? 'the donor'}'
+                  : request['donor_confirmed_at'] != null
+                      ? '${donor ?? 'The donor'} says they donated · please confirm'
+                      : 'Completed once you and the donor both confirm',
+      status: fulfilled ? StepStatus.done : StepStatus.pending,
+      icon: RbGlyph.checkCircle,
+    ),
+  ];
+}
 
 /// Real request-status timeline. Watches the actual Firestore request
 /// document created by CreateRequestScreen directly (same pattern already
@@ -36,7 +88,7 @@ class TrackingScreen extends StatefulWidget {
   State<TrackingScreen> createState() => _TrackingScreenState();
 }
 
-class _TrackingScreenState extends State<TrackingScreen> {
+class _TrackingScreenState extends State<TrackingScreen> with EveryMinute {
   bool _cancelling = false;
   bool _confirming = false;
   bool _safetyShown = false;
@@ -63,7 +115,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
     } catch (e) {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_confirmError(e))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Your confirmation wasn’t saved. Please try again.'))));
     } finally {
       if (mounted) setState(() => _confirming = false);
     }
@@ -81,26 +133,30 @@ class _TrackingScreenState extends State<TrackingScreen> {
     setState(() => _cancelling = true);
     try {
       await Backend.instance.cancelRequest(widget.requestId);
-      if (!mounted) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => CancelConfirmScreen(requestId: widget.requestId)));
+      if (mounted) replaceScreen(context, const CancelConfirmScreen());
     } catch (e) {
       if (!mounted) return;
       setState(() => _cancelling = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not cancel this request. Please try again.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not cancel this request. Please try again.'))));
     }
   }
 
-  Future<void> _call(Map<String, dynamic> request) async {
-    final me = (await Backend.instance.myDonorDoc()).data();
-    if (!mounted) return;
-    await startCallFlow(
+  /// A donor who doesn't come or answer must not keep the request to
+  /// themselves; asking anew would use up the day's requests.
+  Future<void> _findAnother(String donor) async {
+    final confirmed = await ConfirmSheet.show(
       context,
-      requestId: widget.requestId,
-      peerUid: request['matched_donor_id'] as String? ?? '',
-      peerName: request['matched_donor_name'] as String? ?? 'Your donor',
-      myName: me?['name'] as String? ?? 'Rakta Bandhan user',
+      title: 'Find another donor?',
+      message: '$donor won’t be your donor any more and can’t accept your requests again. Your chat with them ends, and your request goes back to other donors. This can’t be undone.',
+      confirmLabel: 'Ask other donors',
+      cancelLabel: 'Not now',
     );
+    if (!confirmed || !mounted) return;
+    await sayWhile(context, 'Opening your request again…', () => ChatService.instance.block(widget.requestId), failed: 'Could not open your request again. Please try again.');
   }
+
+  Future<void> _call(Map<String, dynamic> request) =>
+      startCallFlow(context, requestId: widget.requestId, peerName: request['matched_donor_name'] as String? ?? 'Your donor');
 
   @override
   Widget build(BuildContext context) {
@@ -122,7 +178,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
         child: StreamBuilder<Map<String, dynamic>?>(
           stream: _doc,
           builder: (context, snapshot) {
-            if (snapshot.hasError) {
+            final gone = snapshot.error is FirebaseException && (snapshot.error as FirebaseException).code == 'permission-denied'; // how the rules answer for one that isn't there
+            if (snapshot.hasError && !gone) {
               return ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
@@ -139,7 +196,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
             if (data == null) {
               return ListView(
                 padding: const EdgeInsets.all(20),
-                children: const [RbStatePanel(icon: RbGlyph.search, title: 'Request not found', message: 'It may have been removed. Your other requests are on the Requests tab.')],
+                children: const [RbStatePanel(icon: RbGlyph.search, title: 'Request not found', message: 'It may have been removed. Your other requests are on the Request tab.')],
               );
             }
             Backend.instance.expireIfStale(widget.requestId, data);
@@ -156,7 +213,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
             final isMatched = status == 'matched' || status == 'fulfilled';
             final isFulfilled = status == 'fulfilled';
             final isTerminalBad = status == 'cancelled' || status == 'expired';
-            final canCancel = status == 'open' || status == 'matched';
+            final canCancel = (status == 'open' || status == 'matched') && !Backend.donationConfirmed(data);
             final note = requestOutcomeNote(data, forRequester: true);
             if (status == 'matched' && !_safetyShown) {
               _safetyShown = true;
@@ -165,33 +222,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
               });
             }
 
-            final steps = [
-              const TrackerStep(label: 'Submitted', sub: 'Request created', status: StepStatus.done, icon: RbGlyph.send),
-              TrackerStep(
-                label: 'Searching',
-                sub: isTerminalBad ? (status == 'cancelled' ? 'Cancelled before a donor accepted' : 'No donor accepted in time') : (isMatched ? 'Compatible donors nearby were alerted' : 'Alerting compatible donors nearby'),
-                status: isTerminalBad ? StepStatus.pending : (isMatched ? StepStatus.done : StepStatus.current),
-                icon: RbGlyph.radar,
-              ),
-              TrackerStep(
-                label: 'Donor accepted',
-                sub: isMatched ? '${donorName ?? 'A donor'} accepted · message or call in the app' : 'Waiting for a donor to accept',
-                status: isTerminalBad ? StepStatus.pending : (isFulfilled ? StepStatus.done : (isMatched ? StepStatus.current : StepStatus.pending)),
-                icon: RbGlyph.connect,
-              ),
-              TrackerStep(
-                label: 'Donation completed',
-                sub: isFulfilled
-                    ? 'Donation completed — thank you'
-                    : iConfirmed
-                        ? 'You confirmed · waiting for ${donorName ?? 'the donor'}'
-                        : donorConfirmed
-                            ? '${donorName ?? 'The donor'} says they donated · please confirm'
-                            : 'Completed once you and the donor both confirm',
-                status: isFulfilled ? StepStatus.done : StepStatus.pending,
-                icon: RbGlyph.checkCircle,
-              ),
-            ];
+            final steps = requestSteps(data);
 
             return SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
@@ -254,13 +285,14 @@ class _TrackingScreenState extends State<TrackingScreen> {
                             ],
                           ),
                           const SizedBox(height: 14),
+                          if (status == 'matched') CallReadyNotice(name: firstWordOf(donorName)),
                           Row(
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
                                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(requestId: widget.requestId))),
                                   icon: const RbIcon(RbGlyph.message, size: 16),
-                                  label: const Text('Message'),
+                                  label: Text(isFulfilled ? 'See messages' : 'Message'),
                                 ),
                               ),
                               if (status == 'matched') ...[
@@ -310,7 +342,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
                           Text('Donation received', style: AppTextStyles.display(fontSize: 21, color: AppColors.ink)),
                           const SizedBox(height: 4),
                           Text(
-                            'You and ${donorName ?? 'your donor'} both confirmed it. If you’d like, tell others what this meant to you.',
+                            '${note == null ? 'You and ${donorName ?? 'your donor'} both confirmed it. ' : ''}If you’d like, tell others what this meant to you.',
                             style: const TextStyle(fontSize: 13.5, color: AppColors.ink2, height: 1.45),
                           ),
                           const SizedBox(height: 14),
@@ -361,13 +393,20 @@ class _TrackingScreenState extends State<TrackingScreen> {
                     ),
                     const SizedBox(height: 14),
                     ElevatedButton(
-                      onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const CreateRequestScreen())),
-                      child: const Text('Create a new request'),
+                      onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => CreateRequestScreen(like: data))),
+                      child: const Text('Ask again'),
                     ),
                   ] else if (canCancel) ...[
                     const RbSectionLabel('If something changes'),
                     RbListGroup(
                       children: [
+                        if (status == 'matched' && donorName != null)
+                          RbRow(
+                            icon: RbGlyph.find,
+                            title: 'Find another donor',
+                            subtitle: 'If ${firstWordOf(donorName)} can’t come or doesn’t answer',
+                            onTap: () => _findAnother(firstWordOf(donorName)),
+                          ),
                         RbRow(
                           icon: RbGlyph.closeCircle,
                           destructive: true,
@@ -412,8 +451,3 @@ class _TrackingScreenState extends State<TrackingScreen> {
     return '${diff.inDays}d ago';
   }
 }
-
-/// Honest failure text for a confirmation that didn't save.
-String _confirmError(Object e) => e is StateError
-    ? e.message
-    : Backend.actionError(e, 'Your confirmation wasn’t saved. Check your connection and try again.');

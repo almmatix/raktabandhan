@@ -21,6 +21,8 @@ For the club members who run the admin site. The app is only as safe as the peop
 | **Legal notice / police request** | Do not reply with data | Forward to the Grievance Officer and the lawyer the same day; record date, sender and request | Grievance Officer |
 | **Data access / deletion request** | Confirm it comes from the account's email | Point to Settings → Download my data / Delete my account; anything else goes to the Grievance Officer within 7 days | Grievance Officer |
 
+A chat is deleted when its match ends, so that the next donor can’t read it. If somebody had reported it, the last 100 messages are copied into the report first: read them there. Blocking someone, or “Find another donor”, keeps that donor from accepting that person’s requests for good; only a ban keeps them away from everybody.
+
 Never share a member's phone number, ID photo or chat with anyone outside the admin team, except on the lawyer's advice. Every ban, verification and deletion is written to the Audit log automatically.
 
 **Broadcasts:** at most 2 a week, only for donation drives, events or emergencies, wording checked by a second admin before sending.

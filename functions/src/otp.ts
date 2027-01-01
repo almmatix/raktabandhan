@@ -24,7 +24,10 @@ export type Channel = 'email' | 'sms' | 'whatsapp';
 export function normalizeEmail(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const email = raw.trim().toLowerCase();
-  if (email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) return null;
+  // No dot first, last or twice in a row: no mail server takes those (LoginScreen.emailPattern says the same).
+  if (/^\.|\.\.|\.@|@\.|\.$/.test(email)) return null;
+  // No list or comment characters: "a1;me@x.com" is a new address to our limits but the same mailbox to a mail server.
+  if (email.length > 254 || !/^[^@\s,;:<>()[\]"\\]+@[^@\s,;:<>()[\]"\\]+\.[^@\s,;:<>()[\]"\\]{2,}$/.test(email)) return null;
   return email;
 }
 

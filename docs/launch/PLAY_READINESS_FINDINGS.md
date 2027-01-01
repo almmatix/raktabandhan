@@ -27,7 +27,7 @@ Already done by you (per `docs/launch/BUILD_STATUS.md`): the old Firebase Auth t
 - **Target API 36**, min 24 (Flutter 3.x defaults). Meets Play's current target requirement.
 - **Application ID** `com.raktabandhan.app`, version `1.0.0+1`. Good for a first upload; raise `+N` for every later upload.
 - **Release shrinking**: an R8 `mapping` folder exists in `build/app/outputs`, so code shrinking is on in release.
-- **Restricted permissions**: no SMS, call log, background location, `QUERY_ALL_PACKAGES`, all-files access or accessibility. `USE_FULL_SCREEN_INTENT`, camera foreground-service type and Advertising ID permissions are removed and absent from the merged manifest.
+- **Restricted permissions**: no SMS, call log, background location, `QUERY_ALL_PACKAGES`, all-files access or accessibility. The camera foreground-service type and Advertising ID permissions are removed and absent from the merged manifest. `USE_FULL_SCREEN_INTENT` was removed at the time of this check and is back since December 2026: Android 14+ drops the call notification without it (`store-listing.md` has the Play answer).
 - **Account deletion**: in the app (Settings › Delete my account) and on `https://rakta-bandhan2026.web.app/legal/delete-account.html`. Both return HTTP 200.
 - **Privacy policy**: linked in the app (login, consent, settings, about) and live at the URL above.
 - **User-generated content**: report, block and hide exist for chat and community posts; admins review reports.
@@ -41,7 +41,7 @@ Already done by you (per `docs/launch/BUILD_STATUS.md`): the old Firebase Auth t
 
 ## D. Remaining risks to know about
 
-- **Permissions merged from plugins** you will be asked about in Play Console: `FOREGROUND_SERVICE_PHONE_CALL`, `FOREGROUND_SERVICE_MICROPHONE` (declared as the calling feature), `MANAGE_OWN_CALLS`, `DISABLE_KEYGUARD`, `TURN_SCREEN_ON`, `ACCESS_NOTIFICATION_POLICY` (all from `flutter_callkit_incoming`), `RECORD_AUDIO`, `BLUETOOTH_CONNECT`. Without `USE_FULL_SCREEN_INTENT` the incoming call shows as a heads-up notification, not a full-screen takeover. This is intentional (store policy) but is a behaviour difference from iOS-style calling.
+- **Permissions merged from plugins** you will be asked about in Play Console: `FOREGROUND_SERVICE_PHONE_CALL`, `FOREGROUND_SERVICE_MICROPHONE` (declared as the calling feature), `MANAGE_OWN_CALLS`, `DISABLE_KEYGUARD`, `TURN_SCREEN_ON`, `ACCESS_NOTIFICATION_POLICY` (all from `flutter_callkit_incoming`), `RECORD_AUDIO`, `BLUETOOTH_CONNECT`. With `USE_FULL_SCREEN_INTENT` (back since December 2026) an incoming call fills a locked screen; where the person or Google withholds it, the call rings as a heads-up notification.
 - **Health apps declaration** is required (category: blood and organ donation). Answers are in `store-listing.md`.
 - **Simulated email and phone checks** in the free-plan build. The review text says so. Do not describe the phone check as "verified" anywhere in the listing.
 - **Chennai Capital Trust as a legal entity** in `legal_config.dart`: leave as is unless counsel says otherwise.

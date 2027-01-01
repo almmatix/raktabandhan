@@ -4,7 +4,7 @@
 import { DocumentData, DocumentReference, FieldValue, QueryDocumentSnapshot, Timestamp, Transaction } from 'firebase-admin/firestore';
 
 import { db } from './app';
-import { dueForReactivation, REQUEST_HOURS, stuckMatchAction } from './lifecycle';
+import { dueForReactivation, expiryDue, REQUEST_HOURS, stuckMatchAction } from './lifecycle';
 
 const HOUR = 3600 * 1000;
 
@@ -58,11 +58,32 @@ export async function reactivateDueDonors(nowMs: number, notify: (targets: PushT
 }
 
 /**
+ * Closes open requests nobody accepted in 6 hours; returns how many. Each only
+ * if it hasn't changed since it was read: a donor who accepts in the same
+ * second keeps the match. Whatever fails is due again on the next run.
+ */
+export async function expireDueRequests(nowMs: number): Promise<number> {
+  const snap = await db
+    .collection('requests')
+    .where('status', '==', 'open')
+    .where('expires_at', '<', Timestamp.fromMillis(nowMs))
+    .limit(400)
+    .get();
+  const closed = await Promise.allSettled(
+    snap.docs
+      .filter((doc) => expiryDue(doc.data(), nowMs))
+      .map((doc) => doc.ref.update({ status: 'expired', expired_at: FieldValue.serverTimestamp() }, { lastUpdateTime: doc.updateTime })),
+  );
+  return closed.filter((r) => r.status === 'fulfilled').length;
+}
+
+/**
  * Inside [tx]: a matched request goes back to other donors (as
  * Backend.releaseMatch does), or is cancelled with [cancelReason], and the
  * donor's one-match lock is freed if it still points here. It reads, so call
  * it before any other write in the transaction. onRequestUpdated then resets
- * the window and the last match's state (startFreshMatch).
+ * the window and the last match's state (startFreshMatch). [by] 'team' when
+ * the donor was suspended or removed: the app then doesn't say that they stayed silent.
  */
 export async function freeMatch(
   tx: Transaction,
@@ -70,6 +91,7 @@ export async function freeMatch(
   donorId: string | undefined,
   nowMs: number,
   cancelReason?: string,
+  by?: 'team',
 ): Promise<void> {
   const donorRef = donorId ? db.collection('donors').doc(donorId) : null;
   const donor = donorRef ? await tx.get(donorRef) : null;
@@ -83,7 +105,7 @@ export async function freeMatch(
         matched_at: null,
         released_at: FieldValue.serverTimestamp(),
         expires_at: Timestamp.fromMillis(nowMs + REQUEST_HOURS * HOUR),
-        auto_released_at: FieldValue.serverTimestamp(),
+        ...(by ? { released_by: by } : { released_by: FieldValue.delete(), auto_released_at: FieldValue.serverTimestamp() }),
       });
   if (donorRef && donor?.get('active_request_id') === ref.id) tx.update(donorRef, { active_request_id: null });
 }

@@ -1,4 +1,5 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,19 +10,22 @@ import '../widgets/blood_group_droplet.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/rb_icon.dart';
 import '../widgets/rb_ui.dart';
+import '../widgets/replace_screen.dart';
 import '../widgets/ring_field.dart';
 import 'about_screen.dart';
 import 'cancel_confirm_screen.dart';
+import 'create_request_screen.dart';
+import 'donor_found_screen.dart';
 
 /// Terminal-failure composition per Visual Richness Proposal #12: dashed
 /// rings say the search reached its edge, empty avatar dots are the real
 /// people it found, cream (not red) because this is a wait, not an
-/// emergency. Blood group shown at centre comes from the real request doc.
+/// emergency. Shown while a request is open without a donor nearby, and when
+/// its time ran out; it follows the real request and says which one it is.
 class NoDonorFoundScreen extends StatefulWidget {
   final String requestId;
-  final bool wasEscalated;
 
-  const NoDonorFoundScreen({super.key, required this.requestId, this.wasEscalated = false});
+  const NoDonorFoundScreen({super.key, required this.requestId});
 
   @override
   State<NoDonorFoundScreen> createState() => _NoDonorFoundScreenState();
@@ -29,6 +33,39 @@ class NoDonorFoundScreen extends StatefulWidget {
 
 class _NoDonorFoundScreenState extends State<NoDonorFoundScreen> {
   bool _cancelling = false;
+  bool _leaving = false;
+  Map<String, dynamic> _request = const {};
+  late final StreamSubscription<Map<String, dynamic>?> _requestSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _requestSub = Backend.instance.requestStream(widget.requestId).listen((request) {
+      if (!mounted || request == null) return;
+      setState(() => _request = request);
+      _follow();
+    }, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _requestSub.cancel();
+    super.dispose();
+  }
+
+  /// A donor accepted after all, or it was cancelled elsewhere.
+  void _follow() {
+    if (_cancelling) return;
+    Backend.instance.expireIfStale(widget.requestId, _request);
+    if (_request['status'] == 'matched') _goTo(DonorFoundScreen(requestId: widget.requestId));
+    if (_request['status'] == 'cancelled') _goTo(CancelConfirmScreen(note: requestOutcomeNote(_request, forRequester: true)));
+  }
+
+  void _goTo(Widget next) {
+    if (_leaving) return;
+    _leaving = true;
+    replaceScreen(context, next);
+  }
 
   void _goHome() {
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -67,25 +104,24 @@ class _NoDonorFoundScreenState extends State<NoDonorFoundScreen> {
     setState(() => _cancelling = true);
     try {
       await Backend.instance.cancelRequest(widget.requestId);
-    } catch (_) {
-      // Already terminal (e.g. expired) server-side — fine either way.
+      if (mounted) _goTo(const CancelConfirmScreen());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _cancelling = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not cancel this request. Please try again.'))));
+      _follow();
     }
-    if (!mounted) return;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => CancelConfirmScreen(requestId: widget.requestId)));
   }
 
   @override
   Widget build(BuildContext context) {
+    final request = _request;
+    final bloodGroup = request['blood_group'] as String? ?? '';
+    final over = request['status'] == 'expired';
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       body: SafeArea(
-        child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          future: FirebaseFirestore.instance.collection('requests').doc(widget.requestId).get(),
-          builder: (context, snapshot) {
-            final request = snapshot.data?.data() ?? const <String, dynamic>{};
-            final bloodGroup = request['blood_group'] as String? ?? '';
-
-            return Column(
+        child: Column(
               children: [
                 Expanded(
                   child: SingleChildScrollView(
@@ -118,26 +154,30 @@ class _NoDonorFoundScreenState extends State<NoDonorFoundScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Still searching', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.warmAmberText)),
+                      Text(over ? 'Time ran out' : 'Still searching', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.warmAmberText)),
                       const SizedBox(height: 10),
                       Text(
-                        'No donor within ${alertRadiusKm(request['urgency'] as String?).round()} km yet',
+                        over ? 'No donor accepted in time' : 'No donor within ${alertRadiusKm(request['urgency'] as String?).round()} km yet',
                         style: AppTextStyles.display(fontSize: 26, color: AppColors.textPrimaryWarm, height: 1.18),
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        widget.wasEscalated
-                            ? "We've alerted every compatible donor in range. This critical request is now with our admin team for a manual broadcast."
-                            : "We've alerted every compatible donor in range. Keep the request open and we'll notify you the moment one becomes available.",
+                        over
+                            ? 'Your request closed after $requestExpiryHours hours, so donors no longer see it. If you still need blood, ask again.'
+                            : request['notified_count'] == 0
+                                ? 'We couldn’t alert a matching donor in range yet. Donors who open the app can still see your request.'
+                                : 'We’ve alerted the compatible donors in range, and we’ll tell you the moment one accepts.',
                         style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.55),
                       ),
-                      const SizedBox(height: 20),
-                      Container(height: 1, color: AppColors.dividerWarm),
-                      const SizedBox(height: 16),
-                      const Text(
-                        "The request stays open for $requestExpiryHours hours. You'll be notified the moment someone accepts — you don't need to keep this screen open.",
-                        style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.5),
-                      ),
+                      if (!over) ...[
+                        const SizedBox(height: 20),
+                        Container(height: 1, color: AppColors.dividerWarm),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'The request stays open for $requestExpiryHours hours. You don’t need to keep this screen open.',
+                          style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.5),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -167,18 +207,22 @@ class _NoDonorFoundScreenState extends State<NoDonorFoundScreen> {
                   padding: const EdgeInsets.fromLTRB(28, 22, 28, 20),
                   child: Column(
                     children: [
-                      SizedBox(width: double.infinity, child: ElevatedButton(onPressed: _goHome, child: const Text('Keep waiting'))),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: over ? () => _goTo(CreateRequestScreen(like: request)) : _goHome,
+                          child: Text(over ? 'Ask again' : 'Keep waiting'),
+                        ),
+                      ),
                       const SizedBox(height: 4),
                       TextButton(
-                        onPressed: _cancelling ? null : _cancel,
-                        child: Text(_cancelling ? 'Cancelling…' : 'Cancel this request', style: const TextStyle(color: AppColors.textSecondary)),
+                        onPressed: over ? _goHome : (_cancelling ? null : _cancel),
+                        child: Text(over ? 'Go home' : (_cancelling ? 'Cancelling…' : 'Cancel this request'), style: const TextStyle(color: AppColors.textSecondary)),
                       ),
                     ],
                   ),
                 ),
               ],
-            );
-          },
         ),
       ),
     );

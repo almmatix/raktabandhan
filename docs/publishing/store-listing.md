@@ -75,7 +75,7 @@ Deploy Hosting first; see the README. The pages come from the in-app text.
 | Health info: blood group (Health and fitness) | Yes | No | App functionality | Required |
 | Photos: ID proof, profile photo, community post photos (Photos and videos) | Yes | No | App functionality | Optional |
 | Other in-app messages (Messages) | Yes | No | App functionality | Optional |
-| Other user-generated content: community posts, safety/support/partnership submissions and replies (App activity) | Yes | No | App functionality | Optional |
+| Other user-generated content: community posts, the people you blocked, safety/support/partnership submissions and replies (App activity) | Yes | No | App functionality | Optional |
 | App interactions (App activity) | Yes | No | Analytics | Required |
 | Crash logs (App info and performance) — Firebase Crashlytics | Yes | No | Analytics (stability) | Required |
 | Diagnostics (App info and performance) — Crashlytics device/OS/app version | Yes | No | Analytics (stability) | Required |
@@ -91,8 +91,8 @@ Deploy Hosting first; see the README. The pages come from the in-app text.
 - **Audio from calls:** never recorded or stored. WebRTC audio travels directly between phones or through an encrypted Cloudflare TURN relay when needed.
 - **Health apps declaration:** required. Category: *Blood and organ donation*. The app doesn't use Health Connect.
 - **Advertising ID:** not collected. The AD_ID permission is removed from the manifest and Analytics ad-ID collection is off — answer "No" to "Does your app use advertising ID?".
-- **Foreground service declaration (Play Console › App content):** type **Phone call** (`FOREGROUND_SERVICE_PHONE_CALL` + `MICROPHONE`), used only while an in-app voice call is ringing or live between a matched donor and requester. Attach a short screen recording of an incoming call.
-- **Full-screen intent:** not requested (removed from the manifest) — incoming calls ring as a heads-up notification instead.
+- **Foreground service declaration (Play Console › App content):** type **Phone call** (`FOREGROUND_SERVICE_PHONE_CALL` + `MICROPHONE`), used only while an in-app voice call is ringing or live between a matched donor and requester. If the system delays it, the person misses the call; if the system stops it, the microphone is cut mid-call. Attach a short screen recording of one phone starting the call and the other answering it.
+- **Full-screen intent (Play Console › App content):** yes, `USE_FULL_SCREEN_INTENT`, only to show an incoming in-app voice call (Answer / Decline) on a locked phone. Answer that the app uses it for **receiving calls**. Calling isn't the main purpose of the app, so Google may not switch it on by default; that is fine. The app asks the person once ("Calls on a locked phone"), and if they refuse, the call rings as a banner with the same two buttons. ([Google's rule](https://support.google.com/googleplay/android-developer/answer/13392821?hl=en))
 - **No** SMS, call-log, Do Not Disturb or background-location permissions. Storage write is requested only on Android 10 and older, to save the certificate.
 - **Target audience:** 18+. Not designed for children.
 - **Ads:** None.
@@ -128,7 +128,7 @@ Tracking: **No** (no IDFA, no data brokers, no cross-app tracking).
 | Health (blood group) | Yes | No | App Functionality |
 | Precise Location | Yes | No | App Functionality |
 | Photos or Videos (ID proof, profile photo, community posts — optional) | Yes | No | App Functionality |
-| Other User Content (messages, community posts, support submissions and replies) | Yes | No | App Functionality |
+| Other User Content (messages, community posts, the people you blocked, support submissions and replies) | Yes | No | App Functionality |
 | Product Interaction | No | No | Analytics |
 | Crash Data (Crashlytics) | No | No | App Functionality |
 | Device ID | No | No | Analytics, App Functionality |

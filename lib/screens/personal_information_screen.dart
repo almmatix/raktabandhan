@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/backend.dart';
+import '../services/donation_history_service.dart';
+import '../services/indian_mobile.dart';
 import '../services/phone_privacy.dart';
 import 'location_picker_screen.dart';
 import 'phone_code_screen.dart';
@@ -10,6 +12,9 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/pick_photo.dart';
+import '../widgets/rb_ui.dart';
+import '../widgets/say_while.dart';
 
 /// The donor's own record: identity, verification, location and the two
 /// fields they can edit (name, mobile number). The phone number is only
@@ -23,7 +28,7 @@ class PersonalInformationScreen extends StatefulWidget {
 }
 
 class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
-  late final Future<String?> _publicArea = Backend.instance.myPublicArea();
+  late Future<String?> _publicArea = Backend.instance.myPublicArea();
   late final Future<bool> _whatsApp = Backend.instance.phoneCheck().then((c) => c.available, onError: (Object _) => false);
   bool _confirming = false;
 
@@ -33,14 +38,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
     if (mounted) setState(() => _confirming = false);
   }
 
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-
   bool _uploading = false;
-
-  String _formatDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
 
   String _initials(String name) {
     final trimmed = name.trim();
@@ -51,10 +49,9 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
   Future<void> _openEditSheet({required String name, required String phone}) async {
     final nameController = TextEditingController(text: name);
     final phoneController = TextEditingController();
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => _EditProfileSheet(
+    final saved = await showRbSheet<bool>(
+      context,
+      (sheetContext) => _EditProfileSheet(
         nameController: nameController,
         phoneController: phoneController,
         currentPhone: phone,
@@ -70,32 +67,26 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
   }
 
   Future<void> _uploadIdProof() async {
-    final picked = await showModalBottomSheet<XFile?>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const RbIcon(RbGlyph.camera),
-              title: const Text('Take a photo'),
-              onTap: () async {
-                final file = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 1280, imageQuality: 70);
-                if (context.mounted) Navigator.pop(context, file);
-              },
-            ),
-            ListTile(
-              leading: const RbIcon(RbGlyph.photo),
-              title: const Text('Choose from gallery'),
-              onTap: () async {
-                final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1280, imageQuality: 70);
-                if (context.mounted) Navigator.pop(context, file);
-              },
-            ),
-          ],
-        ),
+    final source = await showRbSheet<ImageSource>(
+      context,
+      (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const RbIcon(RbGlyph.camera),
+            title: const Text('Take a photo'),
+            onTap: () => Navigator.pop(context, ImageSource.camera),
+          ),
+          ListTile(
+            leading: const RbIcon(RbGlyph.photo),
+            title: const Text('Choose from gallery'),
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
+          ),
+        ],
       ),
     );
+    if (source == null || !mounted) return;
+    final picked = await pickPhoto(context, source, maxWidth: 1280, imageQuality: 70);
     if (picked == null || !mounted) return;
     setState(() => _uploading = true);
     try {
@@ -131,9 +122,12 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                       onPressed: () => Navigator.pop(context),
                     ),
                   ),
-                  const Text(
-                    'Personal information',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 48),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Personal information', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                    ),
                   ),
                 ],
               ),
@@ -238,7 +232,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                           _row(
                             RbGlyph.calendar,
                             'Member since',
-                            createdAt == null ? '—' : _formatDate(createdAt.toDate()),
+                            createdAt == null ? '—' : shortDate(createdAt.toDate()),
                             isLast: true,
                           ),
                         ]),
@@ -248,7 +242,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                           _row(
                             isVerified ? RbGlyph.verified : RbGlyph.clock,
                             'Status',
-                            isVerified ? 'ID checked' : 'Pending review',
+                            isVerified ? 'ID checked' : (hasIdProof ? 'Pending review' : 'No ID added'),
                             valueColor: isVerified ? AppColors.warmGreenText : AppColors.warmAmberText,
                             iconBg: isVerified ? AppColors.warmGreenBg : AppColors.warmAmberBg,
                             iconColor: isVerified ? AppColors.warmGreenText : AppColors.warmAmberText,
@@ -260,7 +254,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                               child: Row(
                                 children: [
                                   const Expanded(
-                                    child: Text('No ID proof uploaded — speeds up review', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                                    child: Text('No ID proof yet. Adding one speeds up the review.', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                                   ),
                                   TextButton(
                                     onPressed: _uploading ? null : _uploadIdProof,
@@ -330,7 +324,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                             borderRadius: BorderRadius.circular(14),
                           ),
                           child: const Text(
-                            'Blood group and verification status are set by an administrator and cannot be changed here.',
+                            'Donors and requests are matched by blood group, so it can’t be changed here. If yours is wrong, write to us in Help & support. Our team sets “ID checked” after looking at your ID.',
                             style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.5),
                           ),
                         ),
@@ -374,13 +368,14 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
       initialLng: lng,
     );
     if (picked == null || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await Backend.instance.updateMyLocation(lat: picked.lat, lng: picked.lng, label: picked.label);
-      messenger.showSnackBar(const SnackBar(content: Text('Your area is updated. Nearby requests will now match your new area.')));
-    } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('Couldn’t update your area. Please try again.')));
-    }
+    final saved = await sayWhile(
+      context,
+      'Saving your area…',
+      () => Backend.instance.updateMyLocation(lat: picked.lat, lng: picked.lng, label: picked.label),
+      done: 'Your area is updated. Nearby requests will now match your new area.',
+      failed: 'Couldn’t update your area. Please try again.',
+    );
+    if (saved && mounted) setState(() => _publicArea = Backend.instance.myPublicArea());
   }
 
   Widget _row(
@@ -466,8 +461,8 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     final name = widget.nameController.text.trim();
     final phone = widget.phoneController.text.trim();
     setState(() {
-      _nameError = name.isEmpty ? 'Name is required' : null;
-      _phoneError = phone.isNotEmpty && phone.length != 10 ? 'Enter a valid 10-digit number' : null;
+      _nameError = validateName(name);
+      _phoneError = phone.isNotEmpty && !RegExp(r'^[6-9]\d{9}$').hasMatch(phone) ? 'Enter a valid 10-digit mobile number' : null;
     });
     if (_nameError != null || _phoneError != null) return;
 
@@ -486,35 +481,34 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom + MediaQuery.of(context).padding.bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 16, 20, bottomInset + 20),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text('Edit your details', style: AppTextStyles.display(fontSize: 19, color: AppColors.textPrimaryWarm)),
           const SizedBox(height: 18),
-          const Text('Full name', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
-          const SizedBox(height: 6),
-          TextField(
-            controller: widget.nameController,
-            decoration: InputDecoration(hintText: 'Your name', errorText: _nameError),
+          RbField(
+            'Full name',
+            TextField(
+              controller: widget.nameController,
+              inputFormatters: [LengthLimitingTextInputFormatter(kMaxNameLength)],
+              decoration: InputDecoration(hintText: 'Your name', errorText: _nameError),
+            ),
           ),
           const SizedBox(height: 14),
-          const Text('Mobile number', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
-          const SizedBox(height: 6),
-          TextField(
-            controller: widget.phoneController,
-            keyboardType: TextInputType.phone,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(10),
-            ],
-            decoration: InputDecoration(
-              hintText: 'New 10-digit number',
-              helperText: 'Leave empty to keep ${maskPhone(widget.currentPhone)}',
-              errorText: _phoneError,
+          RbField(
+            'Mobile number',
+            TextField(
+              controller: widget.phoneController,
+              keyboardType: TextInputType.phone,
+              inputFormatters: const [IndianMobileFormatter()],
+              decoration: InputDecoration(
+                hintText: 'New 10-digit number',
+                helperText: 'Leave empty to keep ${maskPhone(widget.currentPhone)}',
+                errorText: _phoneError,
+              ),
             ),
           ),
           const SizedBox(height: 20),

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../services/backend.dart';
 import '../services/donor_match_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
@@ -8,6 +11,7 @@ import '../widgets/contact_actions.dart';
 import '../widgets/match_pair.dart';
 import '../widgets/meeting_safely_sheet.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/replace_screen.dart';
 import 'donor_details_screen.dart';
 import 'tracking_screen.dart';
 
@@ -27,10 +31,23 @@ class DonorFoundScreen extends StatefulWidget {
 class _DonorFoundScreenState extends State<DonorFoundScreen> {
   String get requestId => widget.requestId;
   late final Future<DonorMatch> _match = FirestoreDonorMatchService().fetchMatch(requestId);
+  late final StreamSubscription<Map<String, dynamic>?> _requestSub;
+
+  @override
+  void dispose() {
+    _requestSub.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
+    // They backed out, or the request ended: the tracker says what happened.
+    _requestSub = Backend.instance.requestStream(requestId).listen((request) {
+      if (!mounted || request == null || request['status'] == 'matched') return;
+      _requestSub.cancel();
+      replaceScreen(context, TrackingScreen(requestId: requestId));
+    }, onError: (_) {});
     // The requester's first matched request: how to meet safely, once.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) MeetingSafelySheet.showOnce(context);
@@ -59,7 +76,7 @@ class _DonorFoundScreenState extends State<DonorFoundScreen> {
               future: _match,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
-                  return _note(context, 'Couldn’t load your donor’s details. Your request is still matched — open it from the Requests tab.');
+                  return _note(context, 'Couldn’t load your donor’s details. Your request is still matched — open it from the Request tab.');
                 }
                 if (!snapshot.hasData) {
                   return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onEmberAccent));

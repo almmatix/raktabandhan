@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../screens/login_screen.dart';
 import '../services/backend.dart';
+import '../services/call_service.dart';
 import '../services/push_service.dart';
 import '../theme/app_colors.dart';
 
@@ -36,9 +37,9 @@ Future<void> confirmAndLogOut(
 
   setLoading(true);
   try {
-    // Stop this phone receiving that account's pushes first — clearing the
-    // saved token needs the session that's about to end.
-    await Backend.instance.clearPushToken().catchError((_) {});
+    // Everything that needs the session that's about to end. Without
+    // internet none of it can finish, and logging out must not wait for it.
+    await CallService.instance.endForSignOut();
     await PushService.instance.unregisterDevice();
     await Backend.instance.signOut();
     if (!context.mounted) return;

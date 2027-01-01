@@ -5,6 +5,7 @@ import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
 
 /// The exception text, only in test builds (`--dart-define=SHOW_ERRORS=true`).
 String _detail(Object? error) => const bool.fromEnvironment('SHOW_ERRORS') ? '\n$error' : '';
@@ -34,7 +35,7 @@ class TestimonialsScreen extends StatelessWidget {
                     IconButton(
                       tooltip: 'Back',icon: const RbIcon(RbGlyph.back, color: AppColors.textPrimaryWarm), onPressed: () => Navigator.pop(context)),
                     const SizedBox(width: 4),
-                    const Text('Testimonials', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                    const Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text('Testimonials', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)))),
                   ],
                 ),
               ),
@@ -182,7 +183,10 @@ class _ShareTestimonialButton extends StatelessWidget {
 
 @visibleForTesting
 class TestimonialSheet extends StatefulWidget {
-  const TestimonialSheet({super.key});
+  /// Only tests give their own; else it goes to the review queue.
+  final Future<void> Function(String quote, String role)? send;
+
+  const TestimonialSheet({super.key, this.send});
 
   @override
   State<TestimonialSheet> createState() => _TestimonialSheetState();
@@ -193,6 +197,7 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
   final _role = TextEditingController();
   bool _consent = false;
   bool _sending = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -204,14 +209,23 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
   Future<void> _send() async {
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _sending = true);
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
     try {
-      await Backend.instance.submitTestimonial(quote: _quote.text, role: _role.text);
+      final send = widget.send ?? (quote, role) => Backend.instance.submitTestimonial(quote: quote, role: role);
+      await send(_quote.text, _role.text);
       navigator.pop();
       messenger.showSnackBar(const SnackBar(content: Text('Thank you! Our team will review it before it appears here.')));
     } catch (e) {
-      if (mounted) setState(() => _sending = false);
-      messenger.showSnackBar(SnackBar(content: Text('Could not send it. Please try again.${_detail(e)}')));
+      // In the sheet itself: a message on the page behind it can't be seen.
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _error = 'Could not send it. Please try again.${_detail(e)}';
+        });
+      }
     }
   }
 
@@ -219,10 +233,6 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
   Widget build(BuildContext context) {
     final length = _quote.text.trim().length;
     final ready = length >= 1 && length <= 600 && _consent && !_sending;
-    Widget fieldLabel(String text) => Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Text(text, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
-        );
     // Scrolls as one piece, lifts above the keyboard, and keeps the button
     // clear of Android's navigation bar.
     return SafeArea(
@@ -240,23 +250,27 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
               style: TextStyle(fontSize: 13.5, color: AppColors.ink2, height: 1.45),
             ),
             const SizedBox(height: 20),
-            fieldLabel('Your experience'),
-            TextField(
-              controller: _quote,
-              minLines: 3,
-              maxLines: 6,
-              maxLength: 600,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(hintText: 'For example: Rakta Bandhan helped me find a donor.'),
+            RbField(
+              'Your experience',
+              TextField(
+                controller: _quote,
+                minLines: 3,
+                maxLines: 4, // on a small phone with the keyboard open, more would leave nothing beside it to scroll by
+                maxLength: 600,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(hintText: 'For example: Rakta Bandhan helped me find a donor.'),
+              ),
             ),
             const SizedBox(height: 12),
-            fieldLabel('About you'),
-            TextField(
-              controller: _role,
-              maxLength: 60,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(hintText: 'e.g. “Donor, Adyar” or “Patient’s son”'),
+            RbField(
+              'About you',
+              TextField(
+                controller: _role,
+                maxLength: 60,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(hintText: 'e.g. “Donor, Adyar” or “Patient’s son”'),
+              ),
             ),
             const SizedBox(height: 12),
             // Testimonials are text-only today: there is no photo storage for
@@ -279,8 +293,7 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
               ),
             ),
             const SizedBox(height: 14),
-            Semantics(
-              checked: _consent,
+            MergeSemantics(
               child: InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () => setState(() => _consent = !_consent),
@@ -312,6 +325,10 @@ class _TestimonialSheetState extends State<TestimonialSheet> {
                 ),
               ),
             ),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Text(_error!, style: const TextStyle(fontSize: 13, color: AppColors.brandRed)),
+            ],
             const SizedBox(height: 18),
             SizedBox(
               height: 48,

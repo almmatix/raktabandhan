@@ -9,9 +9,11 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/confirm_sheet.dart';
 import '../widgets/radar_search.dart';
+import '../widgets/replace_screen.dart';
 import 'cancel_confirm_screen.dart';
 import 'donor_found_screen.dart';
 import 'no_donor_found_screen.dart';
+import 'tracking_screen.dart';
 import '../widgets/rb_icon.dart';
 
 /// Matching / searching — the final artifact's ember-field emotional-peak
@@ -20,9 +22,8 @@ import '../widgets/rb_icon.dart';
 /// forward on its own), the count of currently-available compatible donors,
 /// elapsed real time since the request was raised, and — once the push
 /// function writes it — `notified_count`, how many donors it alerted. There
-/// are no ladder/escalation stages, so none are shown. A request with
-/// no response by its real `expires_at` is treated as unmatched — the same
-/// honest signal request_detail/tracking screens already read.
+/// are no ladder/escalation stages, so none are shown. The screen moves on
+/// only when the request's own status does, never by this phone's clock.
 class MatchingScreen extends StatefulWidget {
   final String requestId;
   final String bloodGroup;
@@ -40,8 +41,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
   bool _countStarted = false;
   Timer? _tick;
 
-  DateTime? _createdAt;
-  DateTime? _expiresAt;
+  Map<String, dynamic>? _request;
   int? _compatibleAvailableCount;
   /// Set by the nearby-donor push function once it has alerted donors.
   int? _notifiedCount;
@@ -56,13 +56,13 @@ class _MatchingScreenState extends State<MatchingScreen> {
     _searchPhaseTimer = Timer(const Duration(seconds: 15), () {
       if (mounted) setState(() => _searchPhaseOver = true);
     });
-    _requestSub = Backend.instance.requestStream(widget.requestId).listen(_onRequestUpdate);
+    _requestSub = Backend.instance.requestStream(widget.requestId).listen(_onRequestUpdate, onError: (_) {});
 
     // Real elapsed-time display and a real expiry check — no fixed-delay
     // simulation of an outcome.
     _tick = Timer.periodic(const Duration(seconds: 20), (_) {
       if (mounted) setState(() {});
-      _checkExpiry();
+      _follow();
     });
   }
 
@@ -70,8 +70,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
     if (!mounted) return;
     if (data == null) return;
     setState(() {
-      _createdAt = (data['created_at'] as Timestamp?)?.toDate();
-      _expiresAt = (data['expires_at'] as Timestamp?)?.toDate();
+      _request = data;
       _notifiedCount = (data['notified_count'] as num?)?.toInt();
     });
     // Count compatible donors around the request's own location — bounded
@@ -83,7 +82,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
       final compatibleGroups = bloodCompatibility[widget.bloodGroup] ?? const <String>[];
       Future<void> refresh() async {
         try {
-          final n = await NearbyDonors.countCompatible(lat, lng, compatibleGroups);
+          final n = await NearbyDonors.countCompatible(lat, lng, compatibleGroups, except: Backend.instance.currentUser?.uid);
           if (mounted) setState(() => _compatibleAvailableCount = n);
         } catch (_) {}
       }
@@ -93,37 +92,32 @@ class _MatchingScreenState extends State<MatchingScreen> {
       // every donor document that changes.
       _countTimer = Timer.periodic(const Duration(minutes: 1), (_) => refresh());
     }
-    final status = data['status'] as String? ?? 'open';
-    if (status == 'matched') {
-      _goTo(() => DonorFoundScreen(requestId: widget.requestId));
-    } else if (status == 'cancelled') {
-      // Cancellation from this screen already navigates on its own; one
-      // from elsewhere (another device, or the server refusing/closing it)
-      // leaves this screen, saying why when the server did it.
-      if (!_navigated) {
-        _navigated = true;
-        final note = requestOutcomeNote(data, forRequester: true);
-        final messenger = ScaffoldMessenger.of(context);
-        Navigator.of(context).popUntil((route) => route.isFirst);
-        if (note != null) messenger.showSnackBar(SnackBar(content: Text(note), duration: const Duration(seconds: 8)));
-      }
-    } else {
-      _checkExpiry();
+    _follow();
+  }
+
+  /// Leaves this screen when the request moves on. Not while this phone's own
+  /// cancel is on its way: a donor may have been faster.
+  void _follow() {
+    final request = _request;
+    if (request == null || _cancelling || !mounted) return;
+    switch (request['status']) {
+      case 'matched':
+        _goTo(DonorFoundScreen(requestId: widget.requestId));
+      case 'fulfilled':
+        _goTo(TrackingScreen(requestId: widget.requestId));
+      case 'expired':
+        _goTo(NoDonorFoundScreen(requestId: widget.requestId));
+      case 'cancelled': // on another phone, or by the server, which says why
+        _goTo(CancelConfirmScreen(note: requestOutcomeNote(request, forRequester: true)));
+      default:
+        Backend.instance.expireIfStale(widget.requestId, request);
     }
   }
 
-  void _checkExpiry() {
-    final expiresAt = _expiresAt;
-    if (expiresAt == null || _navigated) return;
-    if (DateTime.now().isAfter(expiresAt)) {
-      _goTo(() => NoDonorFoundScreen(requestId: widget.requestId));
-    }
-  }
-
-  void _goTo(Widget Function() builder) {
+  void _goTo(Widget next) {
     if (_navigated) return;
     _navigated = true;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => builder()));
+    replaceScreen(context, next);
   }
 
   /// The request stays open and visible to donors — the requester just
@@ -133,7 +127,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
     _navigated = true;
     Navigator.of(context).popUntil((route) => route.isFirst);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Still searching. Track it anytime from My requests.')),
+      const SnackBar(content: Text('Still searching. Follow it in the Request tab, under Yours.')),
     );
   }
 
@@ -147,16 +141,15 @@ class _MatchingScreenState extends State<MatchingScreen> {
     );
     if (!confirmed || !mounted) return;
     setState(() => _cancelling = true);
-    _navigated = true;
-    await _requestSub?.cancel();
     try {
       await Backend.instance.cancelRequest(widget.requestId);
-    } catch (_) {
-      // Already terminal server-side (matched/expired) — fine to proceed to
-      // the cancel-confirmation screen either way from the requester's view.
+      if (mounted) _goTo(const CancelConfirmScreen());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _cancelling = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not cancel this request. Please try again.'))));
+      _follow();
     }
-    if (!mounted) return;
-    Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => CancelConfirmScreen(requestId: widget.requestId)));
   }
 
   @override
@@ -169,7 +162,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
   }
 
   String get _waitingLabel {
-    final createdAt = _createdAt;
+    final createdAt = (_request?['created_at'] as Timestamp?)?.toDate();
     if (createdAt == null) return 'Just now';
     final mins = DateTime.now().difference(createdAt).inMinutes;
     if (mins < 1) return 'Just now';
@@ -183,16 +176,16 @@ class _MatchingScreenState extends State<MatchingScreen> {
       value: AppTheme.systemBarsOnDark,
       child: Scaffold(
         backgroundColor: AppColors.gradientMatchingStart,
-        body: SafeArea(
-          child: Container(
-            width: double.infinity,
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment(-0.3, -1),
-                end: Alignment(0.3, 1),
-                colors: [AppColors.gradientMatchingStart, AppColors.gradientMatchingEnd],
-              ),
+        body: Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment(-0.3, -1),
+              end: Alignment(0.3, 1),
+              colors: [AppColors.gradientMatchingStart, AppColors.gradientMatchingEnd],
             ),
+          ),
+          child: SafeArea(
             child: Column(
               children: [
                 Expanded(
@@ -227,7 +220,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
                           ),
                           if (_notifiedCount == 0)
                             TextButton(
-                              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => NoDonorFoundScreen(requestId: widget.requestId))),
+                              onPressed: () => _goTo(NoDonorFoundScreen(requestId: widget.requestId)),
                               child: const Text('See other ways to find blood', style: TextStyle(fontSize: 13, color: AppColors.onEmberAccent, decoration: TextDecoration.underline, decorationColor: AppColors.onEmberAccent)),
                             ),
                         ],
@@ -303,7 +296,7 @@ class _MatchingScreenState extends State<MatchingScreen> {
           else
             const RbIcon(RbGlyph.clock, size: 18, color: AppColors.onEmberAccent),
           const SizedBox(width: 10),
-          Text(label, style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.85))),
+          Expanded(child: Text(label, style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.85)))),
         ],
       ),
     );

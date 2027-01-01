@@ -12,7 +12,7 @@ Legend: **Built** = done in the code in this pass · **You** = owner/club action
 | A3 | Upload keystore. Gradle already reads `android/key.properties`; commands are in the step list. Play App Signing on | You |
 | A4 | Move the trial to a paid account well before 25 Jan 2027 (alarm 10 Jan) | You |
 | A5 | Google Cloud budget Rs 3,000/month, alerts at 50/90/100% to 2 emails; Cloudflare usage notification | You |
-| A6 | Rotate the TURN key just before launch | You |
+| A6 | Rotate the TURN key just before launch. Done on 2 January 2027; the old key is deleted | You |
 | A7 | Stay on the Workers free plan at 5,000 monthly users (≈ 25–30k of 100k requests a day); move to Workers Paid ($5) only if daily requests pass ≈ 70k | You |
 | A8 | `raktabandhan.com` on GoDaddy (owner, buying 2026-10-29). DNS on Cloudflare (free) for the Resend records | You |
 | A9 | support@, privacy@, grievance@ forwarded to 2 club members (Cloudflare Email Routing) | You |
@@ -84,10 +84,11 @@ Legend: **Built** = done in the code in this pass · **You** = owner/club action
 ## F. Voice calls
 | ID | Decision | Status |
 |---|---|---|
-| F1, F2, F7, F8, F9 | Real-network and audio-route tests | Test |
+| F1, F7, F8, F9 | Real-network and audio-route tests | Test, on two real phones |
+| F2 | Locked phone: a full page with Answer and Decline. The full-screen permission is requested again (2026-12-25), for incoming calls only | Built and tested on the test phone; two real phones left |
 | F3 | Respect DND; hint in the urgent sheet | Built |
-| F4 | Call glare: answer the incoming ring instead of placing a second call | Built |
-| F5 | ICE restart on network switch | Later (if tests show it) |
+| F4 | Both call each other at once: one call, both in it | Built |
+| F5 | Wi-Fi to mobile data during a call: "Reconnecting…", then sound again | Built |
 | F6 | **Option A:** "Share my number with {name}" in chat | Built |
 | F10 | No call-hour limit in v1; block + report | Built |
 
@@ -144,7 +145,7 @@ Legend: **Built** = done in the code in this pass · **You** = owner/club action
 | J7 | Every suite before every release | Built (see the test results in this pass) |
 | J8 | `npm audit` / `flutter pub outdated` monthly | Later |
 | J9 | Admin site behind strong login + 2-step | You |
-| J10 | Per-user upload cap in the Worker | Later |
+| J10 | Per-user upload cap in the Worker | Built: at most 50 community photos per person; You deploy the Worker |
 
 ## K. Network and devices
 | ID | Decision | Status |
@@ -166,11 +167,12 @@ Legend: **Built** = done in the code in this pass · **You** = owner/club action
 |---|---|---|
 | M1 | **Option B:** keep the sponsor slot, skip the screen when there's no image | Built |
 | M2 | Posts no longer store the real name; rules reject it; one-time script strips old posts | Built; You run the script |
-| M3 | Emergency contact stays, labelled "saved only on this phone" | Built (earlier) |
+| M3 | Emergency contact stays, labelled "saved only on this phone", with a Call button that opens the phone's dialler (1 January 2027) | Built |
 | M4 | Corporate partnerships stays as a plain contact form | Built (no change) |
 | M5 | **Option A:** Chennai first; 200+ Rotary donors registered before promoting | You |
 | M6 | Club posts 5–8 announcements/stories before launch | You |
 | M7 | Old screens and docs clean-up | Later |
+| M8 | A donor who is helping somebody is not shown as available: back when it falls through or after 24 quiet hours, 90 days of rest after a donation (1 January 2027) | Built in the functions; works once they are deployed |
 
 ## N. People and daily running
 | ID | Decision | Status |

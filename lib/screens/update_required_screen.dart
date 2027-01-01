@@ -45,29 +45,30 @@ class UpdateRequiredScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 26),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const BrandGlyph(icon: RbGlyph.download),
-              const SizedBox(height: 18),
-              Text('Please update Rakta Bandhan', textAlign: TextAlign.center, style: AppTextStyles.display(fontSize: 22, color: AppColors.textPrimaryWarm)),
-              const SizedBox(height: 8),
-              const Text(
-                'This version is no longer supported. Update to keep receiving requests and messages.',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.5),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => launchUrl(Uri.parse(storeUrl), mode: LaunchMode.externalApplication),
-                  child: const Text('Update'),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 26),
+            child: Column(
+              children: [
+                const BrandGlyph(icon: RbGlyph.download),
+                const SizedBox(height: 18),
+                Text('Please update Rakta Bandhan', textAlign: TextAlign.center, style: AppTextStyles.display(fontSize: 22, color: AppColors.textPrimaryWarm)),
+                const SizedBox(height: 8),
+                const Text(
+                  'This version is no longer supported. Update to keep receiving requests and messages.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.5),
                 ),
-              ),
-            ],
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () => launchUrl(Uri.parse(storeUrl), mode: LaunchMode.externalApplication),
+                    child: const Text('Update'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

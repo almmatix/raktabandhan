@@ -5,6 +5,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/loading_button.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
 import 'legal_reader_screen.dart';
 import 'login_code_screen.dart';
 
@@ -36,6 +37,9 @@ String friendlyAuthError(Object e) {
 /// Sign in. There is no password: enter your email and we send a 6-digit code
 /// (LoginCodeScreen). A new account then completes registration.
 class LoginScreen extends StatefulWidget {
+  /// No dot first, last or twice in a row: no mail server takes those.
+  static final emailPattern = RegExp(r'^(?!\.)(?!.*\.\.)(?!.*\.@)(?!.*@\.)(?!.*\.$)[^@\s,;:<>()\[\]"\\]+@[^@\s,;:<>()\[\]"\\]+\.[^@\s,;:<>()\[\]"\\]{2,}$');
+
   const LoginScreen({super.key});
 
   @override
@@ -48,7 +52,6 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _emailError;
   String? _error;
 
-  static final emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
 
   @override
   void dispose() {
@@ -58,7 +61,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submit() async {
     final email = _emailController.text.trim();
-    if (!emailPattern.hasMatch(email)) {
+    if (!LoginScreen.emailPattern.hasMatch(email)) {
       setState(() => _emailError = 'Enter a valid email address.');
       return;
     }
@@ -108,26 +111,27 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: TextStyle(fontSize: 14.5, color: AppColors.ink2, height: 1.4),
                   ),
                   const SizedBox(height: 32),
-                  const Text('Email', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.ink)),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.send,
-                    autocorrect: false,
-                    autofillHints: const [AutofillHints.email],
-                    style: const TextStyle(fontSize: 15.5, color: AppColors.ink),
-                    onSubmitted: (_) => _busy ? null : _submit(),
-                    onChanged: (_) => _emailError == null && _error == null ? null : setState(() {
-                      _emailError = null;
-                      _error = null;
-                    }),
-                    decoration: InputDecoration(
-                      hintText: 'you@example.com',
-                      contentPadding: const EdgeInsets.symmetric(vertical: 15, horizontal: 14),
-                      prefixIcon: const RbIcon(RbGlyph.mail, size: 19, color: AppColors.ink2),
-                      errorText: _emailError,
-                      errorMaxLines: 3,
+                  RbField(
+                    'Email',
+                    TextField(
+                      controller: _emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.send,
+                      autocorrect: false,
+                      autofillHints: const [AutofillHints.email],
+                      style: const TextStyle(fontSize: 15.5, color: AppColors.ink),
+                      onSubmitted: (_) => _busy ? null : _submit(),
+                      onChanged: (_) => _emailError == null && _error == null ? null : setState(() {
+                        _emailError = null;
+                        _error = null;
+                      }),
+                      decoration: InputDecoration(
+                        hintText: 'you@example.com',
+                        contentPadding: const EdgeInsets.symmetric(vertical: 15, horizontal: 14),
+                        prefixIcon: const RbIcon(RbGlyph.mail, size: 19, color: AppColors.ink2),
+                        errorText: _emailError,
+                        errorMaxLines: 3,
+                      ),
                     ),
                   ),
                   if (_error != null) ...[
@@ -155,7 +159,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 12),
                   Wrap(
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -177,8 +181,6 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _link(String label, Widget page) => GestureDetector(
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page)),
-        child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.brandRed, fontWeight: FontWeight.w600)),
-      );
+  Widget _link(String label, Widget page) =>
+      RbLink(label, onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => page)));
 }

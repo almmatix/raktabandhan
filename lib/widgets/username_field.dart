@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../services/backend.dart';
 import '../services/usernames.dart';
+import 'rb_ui.dart';
 
 class UsernameField extends StatefulWidget {
   final TextEditingController controller;
@@ -34,23 +35,26 @@ class _UsernameFieldState extends State<UsernameField> {
       _error = invalid != null;
     });
     if (invalid != null) return;
-    _timer = Timer(const Duration(milliseconds: 400), () async {
-      try {
-        final available = value == widget.currentUsername || await Backend.instance.usernameAvailable(value);
-        if (!mounted || widget.controller.text.trim() != value) return;
+    _timer = Timer(const Duration(milliseconds: 400), () => _check(value));
+  }
+
+  Future<void> _check(String value) async {
+    try {
+      final available = value == widget.currentUsername || await Backend.instance.usernameAvailable(value);
+      if (!mounted || widget.controller.text.trim() != value) return;
+      setState(() {
+        _status = available ? 'Available' : 'Already taken. Choose another.';
+        _error = !available;
+      });
+    } catch (_) {
+      if (mounted && widget.controller.text.trim() == value) {
         setState(() {
-          _status = available ? 'Available' : 'Already taken. Choose another.';
-          _error = !available;
+          _status = 'Couldn’t check this name. Trying again…';
+          _error = true;
         });
-      } catch (_) {
-        if (mounted && widget.controller.text.trim() == value) {
-          setState(() {
-            _status = 'Could not check availability. Try again when connected.';
-            _error = true;
-          });
-        }
+        _timer = Timer(const Duration(seconds: 4), () => _check(value)); // by itself, once the phone is online
       }
-    });
+    }
   }
 
   @override
@@ -61,18 +65,21 @@ class _UsernameFieldState extends State<UsernameField> {
   }
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: widget.controller,
-    autocorrect: false,
-    textCapitalization: TextCapitalization.none,
-    maxLength: 20,
-    decoration: InputDecoration(
-      labelText: 'Username',
-      prefixText: '@',
-      helperText: _error ? null : _status ?? '3–20 lowercase letters, numbers or _. Start with a letter.',
-      helperMaxLines: 2,
-      errorText: _error ? _status : null,
-      errorMaxLines: 2,
+  Widget build(BuildContext context) => RbField(
+    'Username',
+    TextField(
+      controller: widget.controller,
+      autocorrect: false,
+      textCapitalization: TextCapitalization.none,
+      maxLength: 20,
+      decoration: InputDecoration(
+        hintText: 'Choose a username',
+        prefixText: '@',
+        helperText: _error ? null : _status ?? '3–20 lowercase letters, numbers or _. Start with a letter.',
+        helperMaxLines: 2,
+        errorText: _error ? _status : null,
+        errorMaxLines: 2,
+      ),
     ),
   );
 }

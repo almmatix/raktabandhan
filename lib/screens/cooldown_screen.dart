@@ -35,7 +35,13 @@ class CooldownScreen extends StatelessWidget {
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
                   ),
-                  const Text('Donation recovery', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 48),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Donation recovery', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.textPrimaryWarm)),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -58,8 +64,7 @@ class CooldownScreen extends StatelessWidget {
                     return _eligibleState();
                   }
 
-                  final remaining = reactivateAt.difference(DateTime.now());
-                  final remainingDays = remaining.inDays < 0 ? 0 : remaining.inDays + 1;
+                  final remainingDays = restDaysLeft(reactivateAt);
                   final totalDays = donorCooldownDays;
                   final elapsedDays = lastDonation == null ? 0 : DateTime.now().difference(lastDonation).inDays;
                   final progress = (elapsedDays / totalDays).clamp(0.0, 1.0);
@@ -116,13 +121,15 @@ class CooldownScreen extends StatelessWidget {
                                 children: [
                                   const RbIcon(RbGlyph.clock, size: 14, color: AppColors.goldDeep),
                                   const SizedBox(width: 8),
-                                  Text.rich(
-                                    TextSpan(
-                                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                                      children: [
-                                        const TextSpan(text: 'Eligible again on '),
-                                        TextSpan(text: eligibleOn, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimaryWarm)),
-                                      ],
+                                  Flexible(
+                                    child: Text.rich(
+                                      TextSpan(
+                                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                                        children: [
+                                          const TextSpan(text: 'Eligible again on '),
+                                          TextSpan(text: eligibleOn, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimaryWarm)),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],

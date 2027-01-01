@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/backend.dart';
@@ -24,25 +23,30 @@ class AcceptResultScreen extends StatelessWidget {
   final AcceptOutcome outcome;
   final String? activeRequestId;
 
-  const AcceptResultScreen({super.key, required this.outcome, this.activeRequestId});
+  /// The accepted request, followed live. Tests bring their own.
+  @visibleForTesting
+  final Stream<Map<String, dynamic>?>? request;
+
+  const AcceptResultScreen({super.key, required this.outcome, this.activeRequestId, this.request});
 
   void _goHome(BuildContext context) => Navigator.of(context).popUntil((route) => route.isFirst);
 
   @override
   Widget build(BuildContext context) {
-    if (outcome == AcceptOutcome.success) return _SuccessConnection(requestId: activeRequestId!);
+    if (outcome == AcceptOutcome.success) return _SuccessConnection(requestId: activeRequestId!, request: request);
 
     return Scaffold(
       backgroundColor: AppColors.warmPageBackground,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 30),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (outcome == AcceptOutcome.claimed) ..._claimed(context),
-              if (outcome == AcceptOutcome.blocked) ..._blocked(context),
-            ],
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 30),
+            child: Column(
+              children: [
+                if (outcome == AcceptOutcome.claimed) ..._claimed(context),
+                if (outcome == AcceptOutcome.blocked) ..._blocked(context),
+              ],
+            ),
           ),
         ),
       ),
@@ -58,10 +62,10 @@ class AcceptResultScreen extends StatelessWidget {
           child: const RbIcon(RbGlyph.closeCircle, size: 28, color: AppColors.primary),
         ),
         const SizedBox(height: 16),
-        const Text('Already accepted', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w500, color: AppColors.textPrimaryWarm)),
+        const Text('No longer open', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w500, color: AppColors.textPrimaryWarm)),
         const SizedBox(height: 8),
         const Text(
-          "Someone else got there first. Thank you for being ready to help — there'll be another request soon.",
+          'Another donor accepted it first, or it was cancelled. Thank you for being ready to help.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.5),
         ),
@@ -101,10 +105,18 @@ class AcceptResultScreen extends StatelessWidget {
       ];
 }
 
-class _SuccessConnection extends StatelessWidget {
+class _SuccessConnection extends StatefulWidget {
   final String requestId;
+  final Stream<Map<String, dynamic>?>? request;
 
-  const _SuccessConnection({required this.requestId});
+  const _SuccessConnection({required this.requestId, this.request});
+
+  @override
+  State<_SuccessConnection> createState() => _SuccessConnectionState();
+}
+
+class _SuccessConnectionState extends State<_SuccessConnection> {
+  late final Stream<Map<String, dynamic>?> _request = widget.request ?? Backend.instance.requestStream(widget.requestId);
 
   @override
   Widget build(BuildContext context) {
@@ -122,13 +134,16 @@ class _SuccessConnection extends StatelessWidget {
             ),
           ),
           child: SafeArea(
-            child: FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              future: FirebaseFirestore.instance.collection('requests').doc(requestId).get(),
+            child: StreamBuilder<Map<String, dynamic>?>(
+              stream: _request,
               builder: (context, requestSnap) {
-                if (!requestSnap.hasData) {
+                if (requestSnap.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white));
                 }
-                final request = requestSnap.data!.data() ?? {};
+                // Accepted either way; without a connection only the details are missing.
+                final request = requestSnap.data ?? {};
+                // The donor may be about to leave for the hospital: say so here, at once.
+                final cancelled = request['status'] == 'cancelled' || (requestSnap.data == null && !requestSnap.hasError);
                 final bloodGroup = request['blood_group'] as String? ?? '';
                 final units = request['units_needed'] ?? 1;
                 final location = Backend.shortPlace(request['location_label'] as String?, fallback: 'the requester');
@@ -141,43 +156,62 @@ class _SuccessConnection extends StatelessWidget {
                     ? '?'
                     : initialsOf(name.trim());
 
-                return Column(
-                  children: [
-                    const SizedBox(height: 48),
-                    Expanded(child: TwoPersonConnection(leftLabel: 'You', rightInitials: initials)),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                return CustomScrollView(
+                  slivers: [
+                    // The picture takes what is left; on a small phone with large text the page scrolls.
+                    SliverFillRemaining(
+                      hasScrollBody: false,
                       child: Column(
                         children: [
-                          const Text("You're connected", style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.onEmberEyebrow)),
-                          const SizedBox(height: 12),
-                          Text(
-                            '${name == 'the requester' ? 'The requester' : name} is\nexpecting you',
-                            textAlign: TextAlign.center,
-                            style: AppTextStyles.display(fontSize: 28, color: AppColors.onEmberStrong, height: 1.2),
+                          const SizedBox(height: 48),
+                          Expanded(
+                            child: Stack(
+                              children: [
+                                const SizedBox(width: double.infinity, height: 200),
+                                if (!cancelled) Positioned.fill(child: TwoPersonConnection(leftLabel: 'You', rightInitials: initials)),
+                              ],
+                            ),
                           ),
-                          const SizedBox(height: 12),
-                          Text(
-                            '$bloodGroup · $units unit${units == 1 ? '' : 's'} · $location',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 13.5, color: AppColors.onEmberMuted, height: 1.6),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 28),
+                            child: Column(
+                              children: [
+                                Text(cancelled ? 'Request cancelled' : "You're connected", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.1, color: AppColors.onEmberEyebrow)),
+                                const SizedBox(height: 12),
+                                Text(
+                                  '${name == 'the requester' ? 'The requester' : name} ${cancelled ? 'no longer needs this donation' : 'is\nexpecting you'}',
+                                  textAlign: TextAlign.center,
+                                  style: AppTextStyles.display(fontSize: 28, color: AppColors.onEmberStrong, height: 1.2),
+                                ),
+                                if (request.isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    cancelled ? 'Thank you for stepping up.' : '$bloodGroup · $units unit${units == 1 ? '' : 's'} · $location',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(fontSize: 13.5, color: AppColors.onEmberMuted, height: 1.6),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
+                            child: SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(backgroundColor: AppColors.warmPageBackground, foregroundColor: AppColors.gradientEmberMid),
+                                onPressed: () => cancelled
+                                    ? Navigator.of(context).popUntil((route) => route.isFirst)
+                                    : Navigator.pushReplacement(
+                                        context,
+                                        MaterialPageRoute(builder: (context) => MatchContactScreen(requestId: widget.requestId)),
+                                      ),
+                                child: Text(cancelled ? 'Back to home' : 'View contact details', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                              ),
+                            ),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(backgroundColor: AppColors.warmPageBackground, foregroundColor: AppColors.gradientEmberMid),
-                          onPressed: () => Navigator.pushReplacement(
-                            context,
-                            MaterialPageRoute(builder: (context) => MatchContactScreen(requestId: requestId)),
-                          ),
-                          child: const Text('View contact details', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                        ),
                       ),
                     ),
                   ],

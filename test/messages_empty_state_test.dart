@@ -54,6 +54,7 @@ void main() {
     final page = await tapAndGetDestination(t, (openIds: const ['r1', 'r2'], hasAny: true), 'View my requests');
     expect(page, isA<MainNavigationScreen>());
     expect((page as MainNavigationScreen).initialTab, 0);
+    expect(page.yourRequests, isTrue, reason: 'their own requests, not the ones nearby');
   });
 
   testWidgets('tap Request blood -> CreateRequestScreen', (t) async {
@@ -94,6 +95,18 @@ void main() {
     expect(find.text('View my requests'), findsOneWidget);
     expect(find.text('View my request'), findsNothing);
     expect(find.text('Request blood'), findsNothing);
+  });
+
+  testWidgets('messages could not be loaded: "Retry" asks again', (t) async {
+    var asked = 0;
+    final convs = Stream<List<Conversation>>.multi((c) => asked++ == 0 ? c.addError(Exception('offline')) : c.add(const []));
+    await pump(t, convs: convs, state: Stream.value((openIds: const <String>[], hasAny: false)));
+    expect(find.text('Couldn’t load your messages'), findsOneWidget);
+    await t.tap(find.text('Retry'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('Couldn’t load your messages'), findsNothing);
+    expect(asked, 2);
   });
 
   testWidgets('query failure: safe generic state, no error text', (t) async {

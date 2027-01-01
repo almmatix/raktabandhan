@@ -1,32 +1,34 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/every_minute.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/health_declaration_sheet.dart';
 import '../widgets/meeting_safely_sheet.dart';
 import '../widgets/place_link.dart';
 import '../widgets/loading_button.dart';
 import 'accept_result_screen.dart';
+import 'match_contact_screen.dart';
 import 'phone_code_screen.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/rb_ui.dart';
+import '../widgets/say_while.dart';
 
 String _timeAgo(DateTime time) {
   final diff = DateTime.now().difference(time);
   if (diff.inMinutes < 1) return 'just now';
   if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-  if (diff.inHours < 24) return '${diff.inHours} hour(s) ago';
-  return '${diff.inDays} day(s) ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  return '${diff.inDays}d ago';
 }
 
-/// Request details + Accept. The "single active match" rule the prototype
-/// enforces (blocked/claimed outcomes) isn't implemented in backend.dart —
-/// it's checked here with a plain read query against the existing
-/// `requests` collection, not a new backend capability.
+/// Request details + Accept. `Backend.acceptRequest` decides who gets it;
+/// this screen asks beforehand only to say early that the donor already has
+/// a match, or is resting after a donation.
 class RequestDetailScreen extends StatefulWidget {
   final String requestId;
 
@@ -36,40 +38,50 @@ class RequestDetailScreen extends StatefulWidget {
   State<RequestDetailScreen> createState() => _RequestDetailScreenState();
 }
 
-class _RequestDetailScreenState extends State<RequestDetailScreen> {
-  Position? _position;
+class _RequestDetailScreenState extends State<RequestDetailScreen> with EveryMinute {
+  ({double lat, double lng})? _me;
   bool _isAccepting = false;
-  Stream<Map<String, dynamic>?> get _doc => Backend.instance.requestStream(widget.requestId);
+  late final Stream<Map<String, dynamic>?> _doc = Backend.instance.requestStream(widget.requestId);
+  late final Future<String?> _cannotAccept = _whyNot();
 
   @override
   void initState() {
     super.initState();
-    // Distance only when we truly know where the donor is.
-    Backend.instance.preciseLocation().then((p) {
-      if (mounted) setState(() => _position = p);
-    });
+    _findMe();
     _loadReported();
   }
 
-  Future<String?> _findExistingActiveMatch() async {
+  /// For the distance: the phone's position, else the area they registered
+  /// with, which is what the list goes by.
+  Future<void> _findMe() async {
+    final here = await Backend.instance.preciseLocation();
+    Map<String, dynamic>? me;
+    try {
+      if (here == null) me = (await Backend.instance.myDonorDoc()).data();
+    } catch (_) {}
+    final lat = here?.latitude ?? (me?['lat'] as num?)?.toDouble();
+    final lng = here?.longitude ?? (me?['lng'] as num?)?.toDouble();
+    if (mounted && lat != null && lng != null) setState(() => _me = (lat: lat, lng: lng));
+  }
+
+  Future<String?> _whyNot() async {
     final myUid = Backend.instance.currentUser?.uid;
     final snap = await FirebaseFirestore.instance
         .collection('requests')
         .where('matched_donor_id', isEqualTo: myUid)
         .where('status', isEqualTo: 'matched')
         .get();
-    final other = snap.docs.where((d) => d.id != widget.requestId);
-    return other.isEmpty ? null : other.first.id;
+    final me = await Backend.instance.myDonorDoc();
+    return Backend.cannotAccept(hasMatch: snap.docs.any((d) => d.id != widget.requestId), donor: me.data());
   }
 
   static const _reportReasons = ['Fake request', 'Asks for money', 'Duplicate', 'Wrong blood group', 'Something else'];
-  static const _reportedKey = 'reported_requests';
   bool _reported = false;
 
   Future<void> _loadReported() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final reported = prefs.getStringList(_reportedKey) ?? const [];
+      final reported = prefs.getStringList(kReportedRequestsKey) ?? const [];
       if (mounted && reported.contains(widget.requestId)) setState(() => _reported = true);
     } catch (_) {}
   }
@@ -77,58 +89,44 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
   /// One report per person per request is enough; the button stays off
   /// afterwards on this phone.
   Future<void> _report() async {
-    final reason = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
-              child: Text('Why are you reporting this request?', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('Our team reviews every report. The requester isn’t told who reported it.', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
-            ),
-            for (final r in _reportReasons)
-              ListTile(title: Text(r, style: const TextStyle(fontSize: 14.5)), trailing: const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted), onTap: () => Navigator.pop(sheet, r)),
-            const SizedBox(height: 8),
-          ],
-        ),
+    final reason = await showRbSheet<String>(
+      context,
+      (sheet) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+            child: Text('Why are you reporting this request?', style: AppTextStyles.display(fontSize: 19, color: AppColors.ink)),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text('Our team reviews every report. The requester isn’t told who reported it.', style: TextStyle(fontSize: 13, color: AppColors.ink2)),
+          ),
+          for (final r in _reportReasons)
+            ListTile(title: Text(r, style: const TextStyle(fontSize: 14.5)), trailing: const RbIcon(RbGlyph.chevron, size: 16, color: AppColors.chevronMuted), onTap: () => Navigator.pop(sheet, r)),
+          const SizedBox(height: 8),
+        ],
       ),
     );
     if (reason == null || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final sent = await sayWhile(
+      context,
+      'Sending the report…',
+      () => Backend.instance.reportRequest(widget.requestId, reason: reason),
+      done: 'Thanks — our team will review this request.',
+      failed: 'Could not send the report. Please try again.',
+    );
+    if (!sent) return;
+    if (mounted) setState(() => _reported = true);
     try {
-      await Backend.instance.reportRequest(widget.requestId, reason: reason);
-      setState(() => _reported = true);
-      messenger.showSnackBar(const SnackBar(content: Text('Thanks — our team will review this request.')));
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(_reportedKey, [...?prefs.getStringList(_reportedKey), widget.requestId]);
-    } catch (_) {
-      if (!_reported) messenger.showSnackBar(const SnackBar(content: Text('Could not send the report. Please try again.')));
-    }
+      await prefs.setStringList(kReportedRequestsKey, [...?prefs.getStringList(kReportedRequestsKey), widget.requestId]);
+    } catch (_) {}
   }
 
   Future<void> _handleAccept(String place) async {
     setState(() => _isAccepting = true);
-    final activeMatchId = await _findExistingActiveMatch();
-    if (activeMatchId != null) {
-      if (!mounted) return;
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => AcceptResultScreen(outcome: AcceptOutcome.blocked, activeRequestId: activeMatchId),
-        ),
-      );
-      setState(() => _isAccepting = false);
-      return;
-    }
-    if (!mounted) return;
     if (!await ensurePhoneConfirmed(context)) {
       if (mounted) setState(() => _isAccepting = false);
       return;
@@ -165,7 +163,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
     } on DonorAlreadyMatchedException catch (e) {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      Navigator.push(context, MaterialPageRoute(builder: (context) => AcceptResultScreen(outcome: AcceptOutcome.blocked, activeRequestId: e.requestId)));
     } catch (e) {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
@@ -195,14 +193,18 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
           stream: _doc,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
-              return const Center(child: Text('Couldn’t load this request. Check your connection and try again.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)));
+              // Once it is no longer open, only its two people may read it.
+              final e = snapshot.error;
+              return _message(e is FirebaseException && e.code == 'permission-denied'
+                  ? 'This request is no longer open: another donor accepted it, or it was cancelled. Thank you for being ready to help.'
+                  : 'Couldn’t load this request. Check your connection and try again.');
             }
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator(strokeWidth: 2));
             }
             final data = snapshot.data;
             if (data == null) {
-              return const Center(child: Text('Request not found.', style: TextStyle(color: AppColors.textSecondary)));
+              return _message('Request not found.');
             }
             Backend.instance.expireIfStale(widget.requestId, data);
             final status = data['status'] as String? ?? 'open';
@@ -213,36 +215,37 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
             final createdAt = (data['created_at'] as Timestamp?)?.toDate();
             final lat = (data['lat'] as num?)?.toDouble();
             final lng = (data['lng'] as num?)?.toDouble();
-            final distance = (_position != null && lat != null && lng != null)
-                ? '${distanceKm(_position!.latitude, _position!.longitude, lat, lng).toStringAsFixed(1)} km away'
-                : '—';
+            final distance = (_me != null && lat != null && lng != null) ? '${kmText(distanceKm(_me!.lat, _me!.lng, lat, lng))} away' : null;
 
-            final isMine = data['requester_uid'] == Backend.instance.currentUser?.uid;
+            final myUid = Backend.instance.currentUser?.uid;
+            final isMine = data['requester_uid'] == myUid;
 
-            if (status != 'open') {
-              return Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Center(
-                  child: Text(
-                    requestOutcomeNote(data, forRequester: isMine) ?? switch (status) {
-                      'matched' => 'This request has already been matched with a donor.',
-                      'fulfilled' => 'This request has already been fulfilled. Thank you to everyone who helped.',
-                      'cancelled' => 'This request was cancelled by the requester.',
-                      'expired' => 'This request has expired.',
-                      _ => 'This request is no longer open.',
-                    },
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 14, color: AppColors.textSecondary),
-                  ),
+            if (status == 'matched' && data['matched_donor_id'] == myUid) {
+              if (_isAccepting) return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+              return _message(
+                'You accepted this request.',
+                button: ElevatedButton(
+                  onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => MatchContactScreen(requestId: widget.requestId))),
+                  child: const Text('Open your match'),
                 ),
               );
             }
+            if (status != 'open') {
+              return _message(requestOutcomeNote(data, forRequester: isMine) ??
+                  switch (status) {
+                    'matched' => 'This request has already been matched with a donor.',
+                    'fulfilled' => 'This request has already been fulfilled. Thank you to everyone who helped.',
+                    'cancelled' => 'This request was cancelled by the requester.',
+                    'expired' => 'This request has expired.',
+                    _ => 'This request is no longer open.',
+                  });
+            }
 
             return FutureBuilder<String?>(
-              future: _findExistingActiveMatch(),
-              builder: (context, matchSnap) {
-                final blocked = matchSnap.data != null;
-                return Padding(
+              future: _cannotAccept,
+              builder: (context, whyNotSnap) {
+                final whyNot = whyNotSnap.data;
+                return SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -264,14 +267,8 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                                 BloodGroupDroplet(label: bloodGroup, size: 44, filled: true, color: AppColors.primary, textColor: AppColors.onEmber, fontSize: 15, serif: true),
                                 const SizedBox(width: 10),
                                 if (urgency != 'normal')
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                                    decoration: BoxDecoration(color: AppColors.gradientHeroEnd, borderRadius: BorderRadius.circular(9)),
-                                    child: Text(
-                                      urgency == 'critical' ? 'Critical' : 'Urgent',
-                                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.whiteTextOnPrimary),
-                                    ),
-                                  ),
+                                  // The same colours as on the request list.
+                                  Flexible(child: urgency == 'critical' ? const RbChip('Critical', tone: RbTone.red) : const RbChip('Urgent', tone: RbTone.orange)),
                               ],
                             ),
                             const SizedBox(height: 16),
@@ -281,7 +278,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                               spacing: 14,
                               runSpacing: 6,
                               children: [
-                                _metaChip(RbGlyph.pin, distance),
+                                if (distance != null) _metaChip(RbGlyph.pin, distance),
                                 _metaChip(RbGlyph.hourglass, '$units ${units == 1 ? 'unit' : 'units'}'),
                                 _metaChip(RbGlyph.clock, createdAt == null ? '—' : _timeAgo(createdAt)),
                               ],
@@ -289,7 +286,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                           ],
                         ),
                       ),
-                      if (blocked) ...[
+                      if (whyNot != null) ...[
                         const SizedBox(height: 16),
                         Container(
                           padding: const EdgeInsets.all(13),
@@ -299,10 +296,10 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                             children: [
                               const RbIcon(RbGlyph.alert, size: 16, color: AppColors.warmAmberText),
                               const SizedBox(width: 9),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'You already have an active match — finish or cancel it before accepting another request.',
-                                  style: TextStyle(fontSize: 12.5, color: Color(0xFF7A4A08), height: 1.4),
+                                  whyNot,
+                                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF7A4A08), height: 1.4),
                                 ),
                               ),
                             ],
@@ -314,7 +311,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
                         LoadingButton(
                           label: 'Accept & help',
                           isLoading: _isAccepting,
-                          onPressed: blocked ? null : () => _handleAccept(Backend.shortPlace(data['location_label'] as String?, fallback: 'the hospital')),
+                          onPressed: whyNot != null ? null : () => _handleAccept(Backend.shortPlace(data['location_label'] as String?, fallback: 'the hospital')),
                         ),
                         const SizedBox(height: 6),
                         Center(
@@ -336,6 +333,19 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> {
       ),
     );
   }
+
+  Widget _message(String text, {Widget? button}) => Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.45)),
+              if (button != null) ...[const SizedBox(height: 16), SizedBox(width: double.infinity, child: button)],
+            ],
+          ),
+        ),
+      );
 
   Widget _metaChip(RbGlyph icon, String text) {
     return Row(

@@ -1,9 +1,8 @@
-import 'dart:async';
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'backend.dart';
+import 'live_merge.dart';
 
 enum NotificationKind { request, match, cancellation, expiration, donationConfirmed }
 
@@ -16,7 +15,6 @@ class AppNotification {
   final String time;
 
   /// The request this notification is about, so "View request" can open it.
-  /// Null for the mock fixtures, which have no real document behind them.
   final String? requestId;
 
   const AppNotification({
@@ -72,8 +70,7 @@ abstract class NotificationsService {
 }
 
 /// Real feed, derived — not stored. There's no `notifications` collection
-/// (that would need Cloud Functions to fan out writes to strangers'
-/// subcollections, which Spark can't run); instead this merges the two
+/// (a write per person and event to pay for); instead this merges the two
 /// request streams the signed-in user already has read access to under
 /// firestore.rules (their own requests as requester, and the requests
 /// they're the matched donor on) and synthesizes entries from each doc's
@@ -86,8 +83,8 @@ class FirestoreNotificationsService implements NotificationsService {
     final diff = DateTime.now().difference(time);
     if (diff.inMinutes < 1) return 'just now';
     if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
-    if (diff.inHours < 24) return '${diff.inHours} hour(s) ago';
-    return '${diff.inDays} day(s) ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
   }
 
   (AppNotification, DateTime)? _fromRequesterDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) => requesterEntry(doc.id, doc.data(), _timeAgo);
@@ -108,7 +105,7 @@ class FirestoreNotificationsService implements NotificationsService {
           return (
             AppNotification(
               id: '${docId}_donor_confirmed',
-              kind: NotificationKind.donationConfirmed,
+              kind: NotificationKind.request, // needs them: shown first, with a button
               title: 'Donation confirmed',
               body: 'A donor has confirmed the donation for your blood request.',
               time: timeAgo(donorDoneAt),
@@ -156,6 +153,19 @@ class FirestoreNotificationsService implements NotificationsService {
           ),
           at,
         );
+      case 'open' when data['released_at'] != null:
+        final at = (data['released_at'] as Timestamp).toDate();
+        return (
+          AppNotification(
+            id: '${docId}_released',
+            kind: NotificationKind.cancellation,
+            title: 'Searching for a donor again',
+            body: requestOutcomeNote(data, forRequester: true)!,
+            time: timeAgo(at),
+            requestId: docId,
+          ),
+          at,
+        );
       default:
         return null;
     }
@@ -165,12 +175,13 @@ class FirestoreNotificationsService implements NotificationsService {
     final data = doc.data();
     if (data['status'] != 'cancelled') return null;
     final at = (data['cancelled_at'] as Timestamp?)?.toDate() ?? DateTime.now();
+    final group = '${data['blood_group'] ?? ''}';
     return (
       AppNotification(
         id: '${doc.id}_cancelled',
         kind: NotificationKind.cancellation,
         title: 'Request cancelled',
-        body: '${data['requester_name'] ?? 'The requester'} cancelled a ${data['blood_group'] ?? ''} request you accepted.',
+        body: '${data['requester_name'] ?? 'The requester'} cancelled ${group.startsWith('B') ? 'a' : 'an'} $group request you accepted.',
         time: _timeAgo(at),
         requestId: doc.id,
       ),
@@ -179,35 +190,13 @@ class FirestoreNotificationsService implements NotificationsService {
   }
 
   @override
-  Stream<NotificationsFeed> watchNotifications() async* {
-    QuerySnapshot<Map<String, dynamic>>? asRequester;
-    QuerySnapshot<Map<String, dynamic>>? asDonor;
-
-    final controller = StreamController<NotificationsFeed>.broadcast();
-    void emit() {
-      if (asRequester == null || asDonor == null) return;
+  Stream<NotificationsFeed> watchNotifications() {
+    final uid = Backend.instance.currentUser?.uid;
+    return Backend.instance.myRequestsInBothRolesStream().map((docs) {
       final entries = [
-        for (final doc in asRequester!.docs) _fromRequesterDoc(doc),
-        for (final doc in asDonor!.docs) _fromDonorDoc(doc),
-      ].whereType<(AppNotification, DateTime)>().toList()
-        ..sort((a, b) => b.$2.compareTo(a.$2));
-      controller.add(NotificationsFeed(items: [for (final e in entries) e.$1], latestAt: entries.isEmpty ? null : entries.first.$2));
-    }
-
-    final subA = Backend.instance.myRequestsStream().listen((s) {
-      asRequester = s;
-      emit();
-    }, onError: controller.addError);
-    final subB = Backend.instance.myMatchedRequestsStream().listen((s) {
-      asDonor = s;
-      emit();
-    }, onError: controller.addError);
-
-    controller.onCancel = () {
-      subA.cancel();
-      subB.cancel();
-    };
-
-    yield* controller.stream;
+        for (final doc in docs) ?orNull(() => doc.data()['requester_uid'] == uid ? _fromRequesterDoc(doc) : _fromDonorDoc(doc)),
+      ]..sort((a, b) => b.$2.compareTo(a.$2));
+      return NotificationsFeed(items: [for (final e in entries) e.$1], latestAt: entries.isEmpty ? null : entries.first.$2);
+    });
   }
 }

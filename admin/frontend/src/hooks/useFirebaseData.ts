@@ -1,10 +1,8 @@
 /**
  * useFirebaseData — Firestore hooks + admin actions for the dashboard.
  *
- * Everything here talks to Firestore directly. This project runs on the
- * Firebase Spark (free) plan — no Cloud Functions are deployed — so there
- * is no adminGetDashboardStats/adminVerifyDonor/etc. to call. Stats are
- * computed client-side from live collection data, and admin actions are
+ * Everything here talks to Firestore directly; there are no admin Cloud
+ * Functions to call. Stats are computed client-side from live collection data, and admin actions are
  * plain Firestore writes gated by firestore.rules' isAdmin() check (see
  * backend/BACKEND_REFERENCE.md for the full architecture note).
  */
@@ -153,6 +151,8 @@ export interface AbuseReport extends DocumentData {
   details?: string;
   status?: InboxStatus;
   admin_note?: string;
+  /** The server's copy of a reported chat whose match has ended (functions: forgetLastMatch). */
+  chat?: DocumentData[];
   created_at?: { toDate: () => Date };
 }
 
@@ -251,7 +251,7 @@ export function useHospitals() {
  * Live "donation history" — derived from fulfilled requests rather than
  * the dormant /donation_history collection (that was written by the
  * completion flow). Donors self-report on the app, so
- * a fulfilled request *is* the donation record on Spark.
+ * a fulfilled request *is* the donation record.
  */
 export function useDonationHistory() {
   const { requests, ...page } = useRequests('fulfilled');
@@ -730,17 +730,23 @@ export function useAdminActions() {
     });
 
   /**
-   * Removes a donor's Firestore profile (`donors` + `donors_public`). The
-   * underlying Firebase Auth account is untouched — deleting or disabling
-   * another user's Auth account needs the Admin SDK, which is Blaze-only.
-   * `banUser` (is_banned) is the real access-lock on Spark; use this when
-   * the record itself, not just access, needs to go (spam, duplicates,
-   * a takedown request).
+   * Removes a donor entirely (spam, duplicates, a takedown request): their
+   * photos and posts here, then the profile. The `onDonorDeleted` function
+   * removes the sign-in account and what else is stored under it. Same steps
+   * as Backend.adminDeleteDonor in the app.
    */
   const deleteDonor = (donorId: string, name?: string) =>
     run(async () => {
       await deleteIdProof(donorId);
-      const username = (await getDoc(doc(db, 'donors', donorId))).data()?.username;
+      const { username, photo_path: photo } = (await getDoc(doc(db, 'donors', donorId))).data() ?? {};
+      // The owner writes this path: never follow it into someone else's folder.
+      if (typeof photo === 'string' && photo.startsWith(`avatars/${donorId}/`)) await deleteMedia(photo);
+      const posts = await getDocs(query(collection(db, 'community_stories'), where('author_uid', '==', donorId)));
+      for (const post of posts.docs) {
+        const path = post.data().image_path;
+        if (typeof path === 'string') await deleteMedia(path);
+        await deleteDoc(post.ref);
+      }
       const batch = writeBatch(db);
       if (typeof username === 'string' && (await getDoc(doc(db, 'usernames', username))).data()?.uid === donorId) batch.delete(doc(db, 'usernames', username));
       batch.delete(doc(db, 'donors', donorId, 'private', 'id_proof'));
@@ -761,10 +767,12 @@ export function useAdminActions() {
       await logAudit('CANCEL_REQUEST', { uid: requestId });
     });
 
-  /** Removes a request outright — spam, duplicate or test postings. */
-  const deleteRequest = (requestId: string) =>
+  /** Removes a request outright — spam, duplicate or test postings. A match is cancelled first: that tells and frees the donor. */
+  const deleteRequest = (requestId: string, matched: boolean) =>
     run(async () => {
-      await deleteDoc(doc(db, 'requests', requestId));
+      const ref = doc(db, 'requests', requestId);
+      if (matched) await updateDoc(ref, { status: 'cancelled', cancel_reason: 'admin', cancelled_at: serverTimestamp() });
+      await deleteDoc(ref);
       await logAudit('DELETE_REQUEST', { uid: requestId });
     });
 
@@ -999,7 +1007,7 @@ export function useAdminActions() {
             confirmed_by: 'admin',
             verified_by: adminUid,
             hospital: req.location_label ?? '',
-            blood_group: req.blood_group ?? '',
+            blood_group: donor.blood_group ?? '', // what they gave, not what the patient has
           });
         }
       });

@@ -13,6 +13,14 @@ export function banTransition(
   return null;
 }
 
+/**
+ * Whether others may see a donor as available: their own switch is on and they aren't helping somebody already.
+ * The switch itself (donors.is_available) stays as they left it, so a match that falls through shows them again.
+ */
+export function listedAvailable(d: { is_available?: unknown; is_banned?: unknown; active_request_id?: unknown } | undefined): boolean {
+  return d?.is_available === true && d.is_banned !== true && !d.active_request_id;
+}
+
 /** A resting donor whose rest period has ended and who can be made available again. */
 export function dueForReactivation(
   donor: { is_available?: unknown; is_banned?: unknown; reactivation_scheduled_at?: { toMillis?: () => number } | null },
@@ -54,6 +62,17 @@ const HOUR = 3600 * 1000;
 export const REQUEST_HOURS = 6;
 export const MAX_ACTIVE_REQUESTS = 2;
 export const MAX_REQUESTS_PER_DAY = 5;
+/** kStoriesPerDay in the app (a test compares them). */
+export const MAX_STORIES_PER_DAY = 5;
+
+/** Did the author of story [id] share that many others in the 24 hours before it? Equal times are settled by id, so the first five always stay. */
+export function overStoryLimit(id: string, createdMs: number, mine: Array<{ id: string; created_at?: unknown }>): boolean {
+  const earlier = mine.filter((s) => {
+    const at = millis(s.created_at);
+    return at !== null && at > createdMs - 24 * HOUR && (at < createdMs || (at === createdMs && s.id < id));
+  });
+  return earlier.length >= MAX_STORIES_PER_DAY;
+}
 
 /** 22:00–07:00 in India, when a routine request alert should not make a sound. */
 export function isQuietHourIST(ms: number): boolean {
@@ -101,6 +120,27 @@ export function requestLimit(id: string, createdMs: number, recent: RecentReques
   if (earlier.filter((r) => r.status === 'open' || r.status === 'matched').length >= MAX_ACTIVE_REQUESTS) return 'active';
   if (earlier.length >= MAX_REQUESTS_PER_DAY) return 'daily';
   return null;
+}
+
+/** Unanswered calls one person may make to the same person in [CALL_WINDOW_MS]. */
+export const MAX_UNANSWERED_CALLS = 4;
+export const CALL_WINDOW_MS = 10 * 60 * 1000;
+
+export interface RecentCall {
+  id: string;
+  caller_uid?: unknown;
+  answered_at?: unknown;
+  end_reason?: unknown;
+}
+
+/**
+ * True when this call is one too many: the same caller already rang
+ * [MAX_UNANSWERED_CALLS] times without an answer in the window that [recent]
+ * covers. Calls this limit refused don't count, so a retry doesn't extend the wait.
+ */
+export function callLimitReached(id: string, callerUid: unknown, recent: RecentCall[]): boolean {
+  return recent.filter((c) => c.id !== id && c.caller_uid === callerUid && !c.answered_at && c.end_reason !== 'limit').length
+    >= MAX_UNANSWERED_CALLS;
 }
 
 /**

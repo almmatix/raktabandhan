@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { alertRadiusKm, cellsCovering, distanceKm, encodeGeohash } from '../geo';
-import { eligibleDonor, expiryDue, isQuietHourIST, requestLimit, stuckMatchAction } from '../lifecycle';
+import { callLimitReached, eligibleDonor, expiryDue, isQuietHourIST, overStoryLimit, requestLimit, stuckMatchAction } from '../lifecycle';
 
 const H = 3600 * 1000;
 const at = (ms: number) => ({ toMillis: () => ms });
@@ -85,6 +85,19 @@ test('refused retries and later requests do not count against a new one', () => 
   assert.equal(requestLimit('a', NOW, [r('old', H), r('b', 0)]), null);
 });
 
+test('a person shares at most five stories in 24 hours, and of a flood the first five stay', () => {
+  const now = Date.UTC(2027, 0, 1, 12);
+  const at = (ms: number) => ({ toMillis: () => ms });
+  const day = 24 * 3600 * 1000;
+  const four = [1, 2, 3, 4].map((h) => ({ id: `s${h}`, created_at: at(now - h * 1000) }));
+  assert.equal(overStoryLimit('new', now, [...four, { id: 'new', created_at: at(now) }]), false);
+  assert.equal(overStoryLimit('new', now, [...four, { id: 's5', created_at: at(now - 5000) }]), true);
+  assert.equal(overStoryLimit('new', now, [...four, { id: 'old', created_at: at(now - day) }]), false, 'yesterday does not count');
+  assert.equal(overStoryLimit('new', now, [...four, { id: 'later', created_at: at(now + 1) }]), false, 'nor does a later one');
+  const flood = Array.from({ length: 9 }, (_, i) => ({ id: `f${i}`, created_at: at(now) }));
+  assert.deepEqual(flood.filter((s) => !overStoryLimit(s.id, now, flood)).map((s) => s.id), ['f0', 'f1', 'f2', 'f3', 'f4']);
+});
+
 test('a request expires only once 6 server hours have passed', () => {
   const open = (extra = {}) => ({ status: 'open', created_at: at(NOW - 7 * H), expires_at: at(NOW - H), ...extra });
   assert.equal(expiryDue(open(), NOW), true);
@@ -119,4 +132,13 @@ test('quiet matches: one side confirmed for 48 h completes, nobody in 24 h relea
   assert.deepEqual(stuckMatchAction(m(24), NOW), { kind: 'release' });
   assert.equal(stuckMatchAction(m(23.9), NOW), null);
   assert.deepEqual(stuckMatchAction(m(24, { requester_deleted: true }), NOW), { kind: 'cancel' });
+});
+
+test('the fifth unanswered call to the same person in 10 minutes is refused', () => {
+  const unanswered = (n: number, extra = {}) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, caller_uid: 'a', ...extra }));
+  assert.equal(callLimitReached('new', 'a', [...unanswered(3), { id: 'new', caller_uid: 'a' }]), false, 'the fourth still rings');
+  assert.equal(callLimitReached('new', 'a', unanswered(4)), true);
+  assert.equal(callLimitReached('new', 'b', unanswered(4)), false, 'the other person can always call back');
+  assert.equal(callLimitReached('new', 'a', unanswered(4, { answered_at: at(NOW) })), false, 'answered calls are not a nuisance');
+  assert.equal(callLimitReached('new', 'a', unanswered(4, { end_reason: 'limit' })), false, 'a refused retry does not extend the wait');
 });

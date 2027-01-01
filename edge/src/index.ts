@@ -1,5 +1,4 @@
-// Rakta Bandhan edge Worker. Cloudflare's free plan, so it works while Firebase
-// is still on Spark. See docs/launch/SPARK_NOW.md.
+// Rakta Bandhan edge Worker, on Cloudflare's free plan.
 //
 //   GET  /health                       liveness, no sign-in
 //   PUT|GET|DELETE /media/{kind}/{uid}/{name}   photos on R2 (media.ts)

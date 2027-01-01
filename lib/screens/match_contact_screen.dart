@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/backend.dart';
@@ -9,9 +10,16 @@ import '../widgets/confirm_sheet.dart';
 import '../widgets/contact_actions.dart';
 import '../widgets/place_link.dart';
 import '../widgets/match_pair.dart';
+import '../widgets/replace_screen.dart';
 import 'chat_screen.dart';
 import 'donation_confirm_screen.dart';
 import '../widgets/rb_icon.dart';
+
+/// Once the request has gone to another donor, only its two people may read
+/// it, and "try again" could never work.
+@visibleForTesting
+String matchActionError(Object e, String fallback) =>
+    e is FirebaseException && e.code == 'permission-denied' ? 'This match has ended.' : Backend.actionError(e, fallback);
 
 /// Shows who the donor is helping on a request they accepted, with in-app
 /// chat and calls. `createRequest()` puts `requester_name` (never a phone
@@ -33,7 +41,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
   /// confirmation (the second one) completes the donation while this screen
   /// is open.
   String? _lastStatus;
-  Stream<Map<String, dynamic>?> get _doc => Backend.instance.requestStream(widget.requestId);
+  late final Stream<Map<String, dynamic>?> _doc = Backend.instance.requestStream(widget.requestId);
   bool _releasing = false;
 
   /// Donor backs out. The request reopens for other donors instead of
@@ -57,7 +65,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
       setState(() => _releasing = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(Backend.actionError(e, 'Could not release this request. Please try again.'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(matchActionError(e, 'Could not release this request. Please try again.'))));
     }
   }
 
@@ -76,7 +84,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       if (completed) {
-        Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const DonationConfirmScreen()));
+        replaceScreen(context, const DonationConfirmScreen());
         return;
       }
       // Recorded; the request completes when the requester confirms too.
@@ -86,7 +94,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
       if (!mounted) return;
       HapticFeedback.heavyImpact();
       setState(() => _markingDonated = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_confirmError(e))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(matchActionError(e, 'Your confirmation wasn’t saved. Please try again.'))));
     }
   }
 
@@ -110,7 +118,10 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
               stream: _doc,
               builder: (context, requestSnap) {
                 if (requestSnap.hasError) {
-                  return _centerNote('Couldn’t load this request. Check your connection and go back to try again.');
+                  final e = requestSnap.error;
+                  return _centerNote(e is FirebaseException && e.code == 'permission-denied'
+                      ? 'This match has ended. Thank you for stepping up.'
+                      : 'Couldn’t load this request. Check your connection and go back to try again.');
                 }
                 if (requestSnap.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onEmberAccent));
@@ -123,18 +134,18 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
                 final requesterUid = request['requester_uid'] as String? ?? '';
                 final status = request['status'] as String? ?? 'matched';
                 final myUid = Backend.instance.currentUser?.uid;
-                final isLive = status == 'matched' && request['matched_donor_id'] == myUid;
+                final isMine = request['matched_donor_id'] == myUid;
+                final isLive = status == 'matched' && isMine;
                 final iConfirmed = request['donor_confirmed_at'] != null;
                 final theyConfirmed = request['requester_confirmed_at'] != null;
                 final busy = _markingDonated || _releasing;
-                if (_lastStatus == 'matched' && status == 'fulfilled' && iConfirmed && !_markingDonated && request['matched_donor_id'] == myUid) {
+                if (_lastStatus == 'matched' && status == 'fulfilled' && iConfirmed && !_markingDonated && isMine) {
                   // The requester just completed it: apply this donor's side
                   // (the rest period and the donation record) now rather than
                   // at their next visit to My Page, then say thank you.
-                  final navigator = Navigator.of(context);
                   WidgetsBinding.instance.addPostFrameCallback((_) async {
-                    await Backend.instance.completeMyDonationIfConfirmed().catchError((_) => false);
-                    if (mounted) navigator.pushReplacement(MaterialPageRoute(builder: (_) => const DonationConfirmScreen()));
+                    await Backend.instance.completeMyDonationIfConfirmed().timeout(kActionTimeout).catchError((_) => false);
+                    if (context.mounted) replaceScreen(context, const DonationConfirmScreen());
                   });
                 }
                 _lastStatus = status;
@@ -155,6 +166,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
                     const SizedBox(height: 8),
                     Text(
                       switch (status) {
+                        _ when !isMine => 'Match ended',
                         'cancelled' => 'Request cancelled',
                         'fulfilled' => 'Donation recorded',
                         _ => 'You’re connected',
@@ -164,7 +176,7 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      status == 'matched' ? '$name needs your help' : name,
+                      isLive ? '$name needs your help' : name,
                       textAlign: TextAlign.center,
                       style: AppTextStyles.display(fontSize: 26, color: AppColors.onEmberStrong, height: 1.2),
                     ),
@@ -189,26 +201,31 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
                               : const RbIcon(RbGlyph.verified, size: 16),
                           label: Text(theyConfirmed ? 'Confirm my donation' : 'I’ve donated — confirm'),
                         ),
-                      if (!iConfirmed)
+                      if (!iConfirmed && !theyConfirmed)
                         TextButton(
                           onPressed: busy ? null : _release,
                           child: Text(_releasing ? 'Releasing…' : 'I can’t make it', style: const TextStyle(fontSize: 13.5, color: AppColors.onEmberFaint)),
                         ),
                     ] else ...[
                       Text(
-                        requestOutcomeNote(request, forRequester: false) ??
-                            (status == 'cancelled'
-                                ? '$first no longer needs this donation. Thank you for stepping up.'
-                                : 'This match is finished. Your conversation is kept as a record.'),
+                        !isMine
+                            ? 'You’re no longer matched on this request.'
+                            : requestOutcomeNote(request, forRequester: false) ??
+                                (status == 'cancelled'
+                                    ? '$first no longer needs this donation. Thank you for stepping up.'
+                                    : 'This match is finished. Your conversation is kept as a record.'),
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 13.5, color: AppColors.onEmberMuted, height: 1.5),
                       ),
                       const SizedBox(height: 14),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(foregroundColor: AppColors.onEmber, side: const BorderSide(color: AppColors.onEmberOutline)),
-                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(requestId: widget.requestId))),
-                        icon: const RbIcon(RbGlyph.message, size: 15),
-                        label: const Text('View conversation'),
+                        // The next donor's conversation is not this one's to read.
+                        onPressed: isMine
+                            ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(requestId: widget.requestId)))
+                            : () => Navigator.of(context).popUntil((route) => route.isFirst),
+                        icon: RbIcon(isMine ? RbGlyph.message : RbGlyph.droplet, size: 15),
+                        label: Text(isMine ? 'View conversation' : 'See other requests'),
                       ),
                     ],
                   ],
@@ -224,7 +241,18 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
   Widget _centerNote(String text) => Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
-          child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.onEmberMuted, height: 1.5)),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.onEmberMuted, height: 1.5)),
+              const SizedBox(height: 14),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(foregroundColor: AppColors.onEmber, side: const BorderSide(color: AppColors.onEmberOutline), padding: const EdgeInsets.symmetric(horizontal: 22)),
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Go back'),
+              ),
+            ],
+          ),
         ),
       );
 
@@ -305,8 +333,3 @@ class _MatchContactScreenState extends State<MatchContactScreen> {
     );
   }
 }
-
-/// Honest failure text for a confirmation that didn't save.
-String _confirmError(Object e) => e is StateError
-    ? e.message
-    : Backend.actionError(e, 'Your confirmation wasn’t saved. Check your connection and try again.');
