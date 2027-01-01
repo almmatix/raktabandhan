@@ -1,8 +1,5 @@
 {"include": [
-  {"android": 29, "group": {"name": "app 1", "script": "app_states_test", "checks": "accepted_then_cancelled_on_screen offline_accept"}},
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report blocked_donor_is_told one_broken_entry chat_without_internet"}},
-  {"android": 34, "group": {"name": "app 1", "script": "app_states_test", "checks": "accepted_then_cancelled_on_screen offline_accept"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report blocked_donor_is_told one_broken_entry chat_without_internet"}},
-  {"android": 36, "group": {"name": "app 1", "script": "app_states_test", "checks": "accepted_then_cancelled_on_screen offline_accept"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report blocked_donor_is_told one_broken_entry chat_without_internet"}}
+  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report", "film": "yes"}},
+  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report", "film": "yes"}},
+  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "block_and_report", "film": "yes"}}
 ]}

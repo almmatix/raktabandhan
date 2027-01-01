@@ -61,7 +61,9 @@ def flashes(text, seconds=7):
     if not shutil.which('tesseract'): return says(text, seconds)
     end = time.time() + seconds; n = 0
     while time.time() < end: shot(f'flash_{n}'); n += 1
-    assert any(in_picture(text, f'flash_{i}') for i in range(n)), f'"{text}" is on none of {n} pictures (flash_0 to flash_{n - 1})'
+    if any(in_picture(text, f'flash_{i}') for i in range(n)): return
+    for i in range(n): os.replace(f'{SHOTS}/flash_{i}.png', f'{SHOTS}/FAIL_flash_{i:02}.png')  # the second try would write over them
+    raise AssertionError(f'"{text}" is on none of {n} pictures (FAIL_flash_00 to {n - 1:02})')
 
 def agree():
     """The six health statements before the first "Yes, I will go"."""
