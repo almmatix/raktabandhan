@@ -137,6 +137,15 @@ def refuses_everything():
     tap('Find'); s = says('in your area', 20) if any('in your area' in t for t in screen()) else says('Search'); never('near you', where=[t for t in s if 'donor' in t.lower()])
 
 @check
+def one_location_question():
+    """"Not now" on the app's page about location, and no place given: Android asks once, on the map, not twice in a row."""
+    fresh(); sign_in('onequestion@example.com'); agree(); says('Allow location access', 20); tap('Not now'); write('Kavitha Raman'); write('kavitha_one', box=1); write('9123456780', box=2); press('A+'); touch(button('Complete registration'))
+    def no(): return next((p for t, p in screen().items() if t in ('Don’t allow', "Don't allow", 'Deny')), None)
+    x = until(no, 15, 'the question of Android'); sh(f'input tap {x[0]} {x[1]}'); end = time.time() + 6
+    while time.time() < end: assert not no(), 'Android asks again'; time.sleep(.5)
+    says('Where do you usually live or work?'); shot('asked_once')
+
+@check
 def register_once():
     """A double tap on the last button: one profile, the public one with the first name only. Nowhere is the number called verified."""
     mail = 'once@example.com'; fresh(ALL); sign_in(mail); agree(); fill('Kavitha Raman', 'kavitha_once', '9123456780', 'B+'); shot('registration'); n = button('Complete registration'); sh(f'input tap {n["x"]} {n["y"]}; input tap {n["x"]} {n["y"]}'); s = says('Turn on alerts', 30); d, p = papers(uid_of(mail))

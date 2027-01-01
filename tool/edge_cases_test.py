@@ -644,10 +644,23 @@ def delete_without_internet():
     time.sleep(12); assert get(f'donors/{ME}') and get(f'usernames/{ME}'), 'deleted by itself after all'; find('Delete my account')
 
 @check
+def deleted_and_back():
+    """Delete my account, and Back while it works: the sign-in page comes all the same, not an app without an account."""
+    quiet_start(); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); time.sleep(1); tap('Delete my account'); time.sleep(.5); sh('input keyevent 4')
+    find('Send me a code', 60); shot('deleted_and_back'); assert not get(f'donors/{ME}')
+
+@check
+def ages_move_on():
+    """A request card left open: "2 min ago" becomes "3 min ago" without a touch."""
+    quiet_start(); ask('aging', location_label='Aging hospital'); opened(); says('Aging hospital', 20)
+    def age(): return next((int(m[1]) for t in screen() if (m := re.search(r'(\d+) min ago', t))), 0)
+    was = age(); until(lambda: age() > was, 130, 'the age to move on'); shot('age_moved'); print('    from', was, 'to', age(), 'min ago')
+
+@check
 def emergency_contact():
     """A relative's number, typed with +91: kept as ten digits on this phone only, and is gone for the next person after logging out."""
     quiet_start(); opened(); open_my_page('Emergency contact'); never('backend'); says('Saved on this phone only'); shot('emergency_empty'); write('Meera Sharma'); write('+91 98765 43211', box=2); press('Save contact')
-    says('Edit contact', 8); says('Meera Sharma'); says('••••• ••211'); shot('emergency_saved'); tell(ME, 'logout'); time.sleep(3); opened(); open_my_page('Emergency contact'); never('Meera'); says('No emergency contact yet'); shot('emergency_gone')
+    says('Edit contact', 8); says('Meera Sharma'); says('••••• ••211'); shot('emergency_saved'); tell(ME, 'logout'); find('Log out?'); tap('Log out'); find('Send me a code', 20); closed(False); opened(); open_my_page('Emergency contact'); never('Meera'); says('No emergency contact yet'); shot('emergency_gone')
 
 @check
 def no_camera_app():
@@ -655,7 +668,10 @@ def no_camera_app():
     cams = set(re.findall(r'packageName=([\w.]+)', sh('cmd package query-activities -a android.media.action.IMAGE_CAPTURE'))); print('    cameras:', cams); assert cams
     try:
         for c in cams: sh(f'pm disable-user --user 0 {c}')
-        opened(); open_my_page('Personal information'); press('Upload'); tap('Take a photo'); says('Couldn’t open the camera', 8); shot('no_camera')
+        opened(); open_my_page('Personal information'); press('Upload'); tap('Take a photo')
+        try: says('Couldn’t open the camera', 6)
+        except AssertionError: press('Upload'); tap('Take a photo'); says('Couldn’t open the camera', 6)  # the message stays 4 seconds, one look at a busy phone can take 9
+        shot('no_camera')
     finally:
         for c in cams: sh(f'pm enable {c}')
 

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/every_minute.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/health_declaration_sheet.dart';
 import '../widgets/meeting_safely_sheet.dart';
@@ -36,7 +37,7 @@ class RequestDetailScreen extends StatefulWidget {
   State<RequestDetailScreen> createState() => _RequestDetailScreenState();
 }
 
-class _RequestDetailScreenState extends State<RequestDetailScreen> {
+class _RequestDetailScreenState extends State<RequestDetailScreen> with EveryMinute {
   ({double lat, double lng})? _me;
   bool _isAccepting = false;
   late final Stream<Map<String, dynamic>?> _doc = Backend.instance.requestStream(widget.requestId);

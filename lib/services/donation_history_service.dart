@@ -19,6 +19,9 @@ const _months = [
   '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
+/// "1 Jan 2027", the one way the app writes a date with its year.
+String shortDate(DateTime d) => '${d.day} ${_months[d.month]} ${d.year}';
+
 /// Real `donation_history` query. The records carry the place and the donor's
 /// own blood group; very old ones lack the place, which their request has.
 class FirestoreDonationHistoryService implements DonationHistoryService {
@@ -52,7 +55,7 @@ class FirestoreDonationHistoryService implements DonationHistoryService {
       }
       records.add(DonationRecord(
         hospital: Backend.shortPlace(hospital, fallback: 'Blood donation'),
-        date: date == null ? '' : '${date.day} ${_months[date.month]} ${date.year}',
+        date: date == null ? '' : shortDate(date),
         bloodGroup: bloodGroup,
       ));
     }

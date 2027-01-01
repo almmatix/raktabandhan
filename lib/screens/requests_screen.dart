@@ -20,6 +20,7 @@ import 'match_contact_screen.dart';
 import 'notifications_screen.dart';
 import 'request_detail_screen.dart';
 import 'tracking_screen.dart';
+import '../widgets/every_minute.dart';
 import '../widgets/rb_icon.dart';
 
 /// Request tab. "Near you": compatible open requests around the donor's
@@ -42,7 +43,7 @@ enum _Tab { nearby, yours }
 /// A request id and its fields from Firestore.
 typedef _Doc = ({String id, Map<String, dynamic> data});
 
-class _RequestsScreenState extends State<RequestsScreen> {
+class _RequestsScreenState extends State<RequestsScreen> with EveryMinute {
   /// Null until they choose one: whoever needs blood or waits for a donor
   /// lands on their own request, everyone else on "Near you".
   late _Tab? _tab = widget.yours ? _Tab.yours : null;

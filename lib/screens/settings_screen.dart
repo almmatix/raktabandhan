@@ -111,16 +111,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       cancelLabel: 'Keep my account',
     );
     if (!confirmed || !mounted) return;
+    // It takes a few seconds: by then they may have gone back from this page.
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     setState(() => _deleting = true);
     try {
       await AccountService.instance.deleteMyAccount();
-      if (!mounted) return;
-      Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const LoginScreen()), (route) => false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your account has been deleted.')));
+      navigator.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const LoginScreen()), (route) => false);
+      messenger.showSnackBar(const SnackBar(content: Text('Your account has been deleted.')));
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _deleting = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      if (mounted) setState(() => _deleting = false);
+      messenger.showSnackBar(const SnackBar(
         content: Text('Could not finish deleting your account. Check your connection and try again — nothing is lost by retrying.'),
       ));
     }

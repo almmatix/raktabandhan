@@ -168,6 +168,8 @@ class _HeaderIconButton extends StatelessWidget {
 void showMoreSheet(BuildContext context) {
   showModalBottomSheet(
     context: context,
+    isScrollControlled: true, // as tall as it needs: the last lines were cut off
+    useSafeArea: true,
     backgroundColor: AppColors.warmGround,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (sheetContext) {

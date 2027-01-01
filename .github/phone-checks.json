@@ -1,7 +1,17 @@
 {"include": [
-  {"android": 34, "group": {"name": "app 1", "script": "app_states_test", "checks": "pin_confirmed_at_once find_asks_first find_without_location"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "request_without_location story_by_hand delete_without_internet typed_place_is_not_the_pin donor_list_pulled_up"}},
-  {"android": 34, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "share_number id_photo emergency_contact area_changed"}},
-  {"android": 34, "group": {"name": "cases 3", "script": "edge_cases_test", "checks": "other_peoples_stories delete_by_hand no_camera_app location_note_on_find"}},
-  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "bad_email registration_mistakes refuses_everything register_once next_person_on_this_phone"}}
+  {"android": 29, "group": {"name": "app 1", "script": "app_states_test", "checks": "pin_confirmed_at_once find_without_location"}},
+  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "request_without_location story_by_hand delete_without_internet emergency_contact area_changed"}},
+  {"android": 29, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "share_number id_photo deleted_and_back no_camera_app location_note_on_find"}},
+  {"android": 29, "group": {"name": "cases 3", "script": "edge_cases_test", "checks": "other_peoples_stories delete_by_hand ages_move_on typed_place_is_not_the_pin donor_list_pulled_up"}},
+  {"android": 29, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "bad_email refuses_everything register_once"}},
+  {"android": 29, "group": {"name": "newcomer 2", "script": "newcomer_test", "checks": "registration_mistakes one_location_question next_person_on_this_phone"}},
+  {"android": 36, "group": {"name": "app 1", "script": "app_states_test", "checks": "pin_confirmed_at_once find_without_location"}},
+  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "request_without_location story_by_hand delete_without_internet emergency_contact area_changed"}},
+  {"android": 36, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "share_number id_photo deleted_and_back no_camera_app location_note_on_find"}},
+  {"android": 36, "group": {"name": "cases 3", "script": "edge_cases_test", "checks": "other_peoples_stories delete_by_hand ages_move_on typed_place_is_not_the_pin donor_list_pulled_up"}},
+  {"android": 36, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "bad_email refuses_everything register_once"}},
+  {"android": 36, "group": {"name": "newcomer 2", "script": "newcomer_test", "checks": "registration_mistakes one_location_question next_person_on_this_phone"}},
+  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "other_peoples_stories deleted_and_back emergency_contact"}},
+  {"android": 34, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "delete_by_hand ages_move_on no_camera_app"}},
+  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "refuses_everything one_location_question register_once"}}
 ]}

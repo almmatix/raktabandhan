@@ -7,8 +7,22 @@ import 'package:image_picker/image_picker.dart';
 import 'package:rakta_bandhan/screens/login_screen.dart';
 import 'package:rakta_bandhan/services/backend.dart';
 import 'package:rakta_bandhan/services/indian_mobile.dart';
+import 'package:rakta_bandhan/widgets/every_minute.dart';
 import 'package:rakta_bandhan/widgets/pick_photo.dart';
+import 'package:rakta_bandhan/widgets/rb_ui.dart';
 import 'package:rakta_bandhan/widgets/tap_guard.dart';
+
+class _Age extends StatefulWidget {
+  const _Age();
+  @override
+  State<_Age> createState() => _AgeState();
+}
+
+class _AgeState extends State<_Age> with EveryMinute {
+  int built = 0;
+  @override
+  Widget build(BuildContext context) => Text('${built++}', textDirection: TextDirection.ltr);
+}
 
 void main() {
   /// One key after the other, as a keyboard does.
@@ -63,6 +77,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.testTextInput.isVisible, isFalse);
     await tester.pump(TapGuard.window);
+  });
+
+  testWidgets('"9 min ago" moves on, by itself and when the app comes back', (tester) async {
+    await tester.pumpWidget(const _Age());
+    await tester.pump(const Duration(seconds: 50));
+    expect(find.text('0'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(find.text('1'), findsOneWidget);
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(find.text('2'), findsOneWidget);
+  });
+
+  testWidgets('a screen reader finds a link under a story by itself', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Column(children: [const Text('A story'), RbLink('Show the posts you hid', onTap: () {})]))));
+    expect(find.bySemanticsLabel('Show the posts you hid'), findsOneWidget);
+    expect(find.bySemanticsLabel('A story'), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('a phone without a camera app says so', (tester) async {

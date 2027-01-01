@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../services/backend.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
+import '../widgets/every_minute.dart';
 import '../widgets/blood_group_droplet.dart';
 import '../widgets/place_link.dart';
 import '../widgets/rb_ui.dart';
@@ -85,7 +86,7 @@ class TrackingScreen extends StatefulWidget {
   State<TrackingScreen> createState() => _TrackingScreenState();
 }
 
-class _TrackingScreenState extends State<TrackingScreen> {
+class _TrackingScreenState extends State<TrackingScreen> with EveryMinute {
   bool _cancelling = false;
   bool _confirming = false;
   bool _safetyShown = false;

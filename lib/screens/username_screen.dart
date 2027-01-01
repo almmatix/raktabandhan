@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/backend.dart';
+import '../services/donation_history_service.dart';
 import '../services/usernames.dart';
 import '../widgets/username_field.dart';
 import 'main_navigation_screen.dart';
@@ -70,7 +71,7 @@ class _UsernameScreenState extends State<UsernameScreen> {
             const Text('Your @username is visible to signed-in members on posts and chats. You can change it once every 30 days.'),
             const SizedBox(height: 24),
             UsernameField(controller: _name, currentUsername: widget.currentUsername),
-            if (locked) Text('You can change it again on ${allowed.day}/${allowed.month}/${allowed.year}.'),
+            if (locked) Text('You can change it again on ${shortDate(allowed)}.'),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             const SizedBox(height: 16),
             FilledButton(onPressed: _saving || locked ? null : _save, child: Text(_saving ? 'Saving…' : 'Save username')),

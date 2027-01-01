@@ -245,7 +245,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     try {
       // Typed words are not a place yet: only the GPS, a search result or the
       // map says which requests are near this donor.
-      if (_selectedLat == null && _locationController.text.trim().isEmpty) await _useCurrentLocation(silent: true);
+      // Not allowed yet: the map asks, and two questions in a row are one too many.
+      if (_selectedLat == null && _locationController.text.trim().isEmpty) {
+        final permission = await Geolocator.checkPermission().catchError((_) => LocationPermission.denied);
+        if (permission != LocationPermission.denied && permission != LocationPermission.deniedForever) await _useCurrentLocation(silent: true);
+      }
       if (!mounted) return;
       if (_selectedLat == null || _selectedLng == null) {
         setState(() => _isSubmitting = false);

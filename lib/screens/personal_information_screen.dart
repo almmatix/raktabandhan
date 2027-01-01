@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/backend.dart';
+import '../services/donation_history_service.dart';
 import '../services/indian_mobile.dart';
 import '../services/phone_privacy.dart';
 import 'location_picker_screen.dart';
@@ -36,14 +37,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
     if (mounted) setState(() => _confirming = false);
   }
 
-  static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-
   bool _uploading = false;
-
-  String _formatDate(DateTime d) => '${d.day} ${_months[d.month - 1]} ${d.year}';
 
   String _initials(String name) {
     final trimmed = name.trim();
@@ -237,7 +231,7 @@ class _PersonalInformationScreenState extends State<PersonalInformationScreen> {
                           _row(
                             RbGlyph.calendar,
                             'Member since',
-                            createdAt == null ? '—' : _formatDate(createdAt.toDate()),
+                            createdAt == null ? '—' : shortDate(createdAt.toDate()),
                             isLast: true,
                           ),
                         ]),

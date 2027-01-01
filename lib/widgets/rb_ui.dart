@@ -141,16 +141,20 @@ class RbLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Pressable(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 17),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon case final icon?) ...[RbIcon(icon, size: 13, color: AppColors.primary), const SizedBox(width: 6)],
-            Flexible(child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary))),
-          ],
+    // On its own for a screen reader: next to plain text the two became one button.
+    return Semantics(
+      container: true,
+      child: Pressable(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 17),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon case final icon?) ...[RbIcon(icon, size: 13, color: AppColors.primary), const SizedBox(width: 6)],
+              Flexible(child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary))),
+            ],
+          ),
         ),
       ),
     );
