@@ -322,8 +322,12 @@ def opened(uid=ME):
     if uid == ME: sh(f'am start -n {PKG}/.MainActivity')
     until(lambda: state(uid), 40, f'{uid} to start')
     if uid == ME:
+        def page():
+            s = set(screen())
+            if {'No location access', 'Close'} <= s: tap('Close')  # Android 16's own question, over every app, once the phone's location is off
+            return {'My Page', 'Not now'} & s
         # "Turn on alerts" comes first, once, on a phone with notifications off.
-        if until(lambda: {'My Page', 'Not now'} & set(screen()), 30, 'the app to open') == {'Not now'}: tap('Not now'); find('My Page', 10)
+        if until(page, 30, 'the app to open') == {'Not now'}: tap('Not now'); find('My Page', 10)
     tell(uid, 'noop', 20)
 
 def closed(saved=True):

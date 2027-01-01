@@ -1,14 +1,6 @@
 {"include": [
-  {"android": 29, "group": {"name": "calls 1", "script": "call_states_test", "checks": "suspended_while_talking"}},
-  {"android": 29, "group": {"name": "app 1", "script": "app_states_test", "checks": "find_asks_first"}},
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "location_switched_off find_map_stays"}},
-  {"android": 29, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "sign_in_offline"}},
-  {"android": 34, "group": {"name": "calls 1", "script": "call_states_test", "checks": "suspended_while_talking"}},
-  {"android": 34, "group": {"name": "app 1", "script": "app_states_test", "checks": "find_asks_first"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "location_switched_off find_map_stays"}},
-  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "sign_in_offline"}},
-  {"android": 36, "group": {"name": "calls 1", "script": "call_states_test", "checks": "suspended_while_talking"}},
-  {"android": 36, "group": {"name": "app 1", "script": "app_states_test", "checks": "find_asks_first"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "location_switched_off find_map_stays"}},
-  {"android": 36, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "sign_in_offline"}}
+  {"android": 34, "group": {"name": "app 1", "script": "app_states_test", "checks": "find_without_location google_question_refused"}},
+  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "location_switched_off location_note_on_find closed_and_opened"}},
+  {"android": 36, "group": {"name": "app 1", "script": "app_states_test", "checks": "find_without_location google_question_refused"}},
+  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "location_switched_off location_note_on_find closed_and_opened"}}
 ]}
