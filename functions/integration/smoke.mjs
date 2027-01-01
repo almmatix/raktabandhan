@@ -138,10 +138,15 @@ await first.update({
 const oldMessage = first.collection('messages').doc('old');
 const oldCall = first.collection('calls').doc('old');
 await oldMessage.set({ kind: 'text', text: 'last donor', sender_uid: 'd9', sent_at: Timestamp.now() });
+const aboutChat = db.doc('reports/about-chat');
+const aboutPost = db.doc('reports/about-post');
+await aboutChat.set({ reporter_uid: 'limit-a', reported_uid: 'd9', request_id: first.id, reason: 'Abuse', status: 'open' });
+await aboutPost.set({ reporter_uid: 'x', request_id: first.id, kind: 'request', reason: 'Spam', status: 'open' });
+await db.doc('donors/d9').set({ active_request_id: first.id });
 await oldCall.set({ caller_uid: 'd9', callee_uid: 'r1', status: 'ended', created_at: Timestamp.now() });
 await oldCall.collection('caller_candidates').doc('c').set({ candidate: 'x' });
 await sleep(1500);
-await first.update({ status: 'open', matched_donor_id: null, matched_at: null, released_at: FieldValue.serverTimestamp(), expires_at: Timestamp.fromMillis(Date.now() + 30 * 3600e3) });
+await first.update({ status: 'open', matched_donor_id: null, matched_at: null, released_at: FieldValue.serverTimestamp(), released_by: 'requester', expires_at: Timestamp.fromMillis(Date.now() + 30 * 3600e3) });
 const reopened = await waitFor(async () => {
   const d = (await first.get()).data();
   return 'nudged_donor_at' in d ? null : d;
@@ -150,6 +155,9 @@ assert.ok(Math.abs(reopened.expires_at.toMillis() - (Date.now() + 6 * 3600e3)) <
 for (const field of ['donor_confirmed_at', 'chat_closed_by', 'last_message']) assert.equal(field in reopened, false, field);
 await waitFor(async () => ((await oldMessage.get()).exists || (await oldCall.get()).exists ? null : true), 'last match chat cleared');
 assert.equal((await oldCall.collection('caller_candidates').get()).size, 0, 'call candidates cleared');
+assert.deepEqual((await aboutChat.get()).get('chat').map((m) => [m.sender_uid, m.text]), [['d9', 'last donor']], 'the team can still read a reported chat');
+assert.equal((await aboutPost.get()).get('chat'), undefined, 'a report about the request itself gets nobody\'s chat');
+await waitFor(async () => ((await db.doc('donors/d9').get()).get('active_request_id') === null ? true : null), 'a blocked donor is free for others');
 console.log('✔ onRequestUpdated resets a reopened request for the next donor and clears the last chat');
 
 // 7. Calls: the fifth unanswered one in 10 minutes is refused, and a live one ends with the match or a block.
@@ -174,6 +182,19 @@ await talk.update({ status: 'cancelled' });
 await callIs('live', 'ended');
 await waitFor(async () => ((await db.doc('donors/d7').get()).get('active_request_id') === null ? true : null), 'the donor is freed');
 console.log('✔ too many calls are refused, and a call ends with a block or a cancelled match, which frees the donor');
+
+// 8. Stories: the first five of a day stay, also when all arrive in the same moment.
+const flood = db.batch();
+const at = Timestamp.now();
+for (let i = 0; i < 9; i++) flood.set(db.doc(`community_stories/flood-${i}`), { author_uid: 'loud', body: 'x', created_at: at });
+flood.set(db.doc('community_stories/other'), { author_uid: 'calm', body: 'x', created_at: at });
+await flood.commit();
+const left = () => db.collection('community_stories').where('author_uid', '==', 'loud').get();
+await waitFor(async () => ((await left()).size === 5 ? true : null), 'stories over the limit removed');
+await sleep(1500);
+assert.deepEqual((await left()).docs.map((d) => d.id).sort(), [0, 1, 2, 3, 4].map((i) => `flood-${i}`));
+assert.ok((await db.doc('community_stories/other').get()).exists, 'nobody else is touched');
+console.log('✔ onStoryCreated keeps five stories a day per person');
 
 console.log('\nAll function smoke checks passed.');
 process.exit(0);

@@ -77,7 +77,7 @@ function ChatContext({ report }: { report: AbuseReport }) {
     setOpen(!open);
     if (open || lines) return;
     try {
-      setLines(await fetchConversation(report.request_id));
+      setLines(report.chat?.map((m, i) => ({ ...m, id: String(i) })) ?? (await fetchConversation(report.request_id)));
     } catch {
       setError('Could not load the conversation.');
     }

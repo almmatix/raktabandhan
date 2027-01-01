@@ -170,6 +170,7 @@ describe('sign-up and verified accounts', () => {
     await assertFails(
       setDoc(doc(verified('u1'), 'donors_public/u1'), { name: 'A', blood_group: 'O+', is_available: true, is_verified: false, phone: '9' }),
     );
+    await seed((db) => setDoc(doc(db, 'donors/u1'), donorDoc()));
     await assertSucceeds(
       setDoc(doc(verified('u1'), 'donors_public/u1'), { name: 'A', blood_group: 'O+', is_available: true, is_verified: false, area: 'Adyar, Chennai' }),
     );
@@ -358,6 +359,14 @@ describe('request expiry and release', () => {
     await setDoc(doc(db, 'requests/r1'), openRequest({ status: 'matched', matched_donor_id: 'donor', matched_donor_name: 'D', matched_at: hoursAgo(1) }));
   });
 
+  test('backing out leaves nothing of the donor behind, and says who did it', async () => {
+    await seedMatch();
+    for (const bad of [{ matched_at: 'x' }, { matched_donor_username: 'x'.repeat(1000) }, { released_by: 'requester' }, { released_by: 'team' }]) {
+      await assertFails(release(bad), JSON.stringify(bad).slice(0, 40));
+    }
+    await assertSucceeds(release({ released_by: 'donor' }));
+  });
+
   test('the matched donor can back out with a server-stamped release', async () => {
     await seedMatch();
     await assertFails(release({ released_at: hoursAgo(2) }));
@@ -403,8 +412,31 @@ describe('fields the app adds for this release', () => {
   test('a public listing, which strangers load, stays small', async () => {
     await assertSucceeds(register(verified('u1'), 'u1', 'donor_one'));
     const mine = doc(verified('u1'), 'donors_public/u1');
-    await assertSucceeds(updateDoc(mine, { name: 'Asha', area: 'Adyar, Chennai', blood_group: 'AB+', geohash: 'tf2ezq' }));
-    for (const bad of [{ name: 'x'.repeat(201) }, { area: 'x'.repeat(201) }, { name: 5 }, { blood_group: 'any group' }]) await assertFails(updateDoc(mine, bad), JSON.stringify(bad).slice(0, 40));
+    await assertSucceeds(updateDoc(mine, { name: 'Asha', area: 'Adyar, Chennai', geohash: 'tf2ezq', lat: 13.01, lng: 80.25, updated_at: serverTimestamp() }));
+    for (const bad of [{ name: 'x'.repeat(201) }, { area: 'x'.repeat(201) }, { name: 5 }, { blood_group: 'any group' },
+      // One of these made Find go blank on every phone nearby.
+      { lat: 'abc' }, { lng: null }, { lat: 91 }, { lng: -181 }, { is_available: 'yes' }, { updated_at: 'x' }, { updated_at: future(1) },
+      { blood_group: 'O-' }, { note: 'x' }]) await assertFails(updateDoc(mine, bad), JSON.stringify(bad).slice(0, 40));
+  });
+
+  test('a listing from before these limits can still be edited', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'donors/u1'), donorDoc());
+      await setDoc(doc(db, 'donors_public/u1'), { name: 'A', old_field: 1, is_verified: false, is_available: true });
+    });
+    await assertSucceeds(updateDoc(doc(verified('u1'), 'donors_public/u1'), { is_available: false, updated_at: serverTimestamp() }));
+  });
+
+  test('a resting donor cannot be listed as available', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'donors/u1'), donorDoc({ is_available: false, reactivation_scheduled_at: future(30) }));
+      await setDoc(doc(db, 'donors_public/u1'), { name: 'A', is_verified: false, is_available: false });
+    });
+    const mine = doc(verified('u1'), 'donors_public/u1');
+    await assertFails(updateDoc(mine, { is_available: true }));
+    await assertSucceeds(updateDoc(mine, { name: 'Asha' }));
+    await seed((db) => updateDoc(doc(db, 'donors/u1'), { reactivation_scheduled_at: past(1) }));
+    await assertSucceeds(updateDoc(mine, { is_available: true }));
   });
 
   test('chat, call and candidate docs may carry purge_at', async () => {
@@ -808,6 +840,44 @@ describe('chat', () => {
     }
   });
 
+  test('a place is two numbers and a call a number of seconds: anything else would break the chat for both', async () => {
+    await seed((db) => setDoc(doc(db, 'requests/r1'), openRequest({ status: 'matched', matched_donor_id: 'donor' })));
+    const send = (extra) => addDoc(collection(verified('donor'), 'requests/r1/messages'), msg('donor', extra));
+    for (const bad of [{ lat: 'x' }, { lng: 'x' }, { kind: 'location', lat: 130, lng: 80 }, { kind: 'location', lat: 13 }, { kind: 'call', call_seconds: 'x' }, { call_seconds: 1.5 }]) {
+      await assertFails(send(bad), JSON.stringify(bad));
+    }
+    await assertSucceeds(send({ kind: 'call', text: 'ended', call_seconds: 42 }));
+  });
+
+  test('after a block, or once the match is over, nothing new reaches the other person\'s inbox', async () => {
+    const write = (fields) => updateDoc(doc(verified('donor'), 'requests/r1'), fields);
+    const preview = { last_message: { text: 'Hi', sender_uid: 'donor', sent_at: serverTimestamp() }, donor_read_at: serverTimestamp() };
+    for (const state of [{ chat_closed_by: 'requester' }, { status: 'fulfilled' }, { status: 'cancelled' }]) {
+      await seed((db) => setDoc(doc(db, 'requests/r1'), openRequest({ status: 'matched', matched_donor_id: 'donor', ...state })));
+      await assertFails(write(preview), JSON.stringify(state));
+      await assertSucceeds(write({ donor_read_at: serverTimestamp() }), 'reading what is there stays possible');
+    }
+  });
+
+  test('every time on a request is the server\'s: another phone reads it as a time', async () => {
+    const match = (extra) => seed((db) => setDoc(doc(db, 'requests/r1'), openRequest({ status: 'matched', matched_donor_id: 'donor', matched_donor_name: 'D', ...extra })));
+    const as = (uid, fields) => updateDoc(doc(verified(uid), 'requests/r1'), fields);
+    for (const bad of ['x', 5, future(1)]) {
+      await match();
+      await assertFails(as('requester', { requester_read_at: bad }));
+      await assertFails(as('donor', { donor_read_at: bad }));
+      await assertFails(as('requester', { status: 'cancelled', cancelled_at: bad }));
+      await assertFails(as('donor', { chat_closed_by: 'donor', chat_closed_at: bad }));
+      await match({ requester_confirmed_at: hoursAgo(1) });
+      await assertFails(as('donor', { donor_confirmed_at: serverTimestamp(), status: 'fulfilled', fulfilled_at: bad }));
+      await match({ donor_confirmed_at: hoursAgo(1) });
+      await assertFails(as('requester', { requester_confirmed_at: serverTimestamp(), status: 'fulfilled', fulfilled_at: bad }));
+      await match({ status: 'open', matched_donor_id: null, created_at: hoursAgo(7), expires_at: hoursAgo(1) });
+      await assertFails(as('stranger', { status: 'expired', expired_at: bad }));
+    }
+    await assertSucceeds(as('stranger', { status: 'expired', expired_at: serverTimestamp() }));
+  });
+
   test('the inbox preview is the sender\'s own, short and stamped by the server', async () => {
     await seed((db) => setDoc(doc(db, 'requests/r1'), openRequest({ status: 'matched', matched_donor_id: 'donor' })));
     const preview = (extra) => updateDoc(doc(verified('donor'), 'requests/r1'), {
@@ -918,6 +988,23 @@ describe('admin-only areas', () => {
     await assertFails(addDoc(collection(verified('u1'), 'testimonial_submissions'), t));
     await assertSucceeds(addDoc(collection(verified('u1'), 'testimonial_submissions'), { ...t, consent_to_publish: true }));
     await assertFails(addDoc(collection(verified('u1'), 'testimonials'), t));
+  });
+
+  test('nobody asks, accepts or writes a testimonial under another member\'s username', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'donors/u1'), donorDoc({ username: 'asha' }));
+      await setDoc(doc(db, 'donors/requester'), donorDoc({ username: 'priya' }));
+    });
+    const quote = (username) => addDoc(collection(verified('u1'), 'testimonial_submissions'),
+      { author_uid: 'u1', name: 'A', username, quote: 'Thank you!', role: '', consent_to_publish: true, created_at: serverTimestamp() });
+    await assertFails(quote('priya'));
+    await assertSucceeds(quote('asha'));
+    const ask = (requester_username) => addDoc(collection(verified('requester'), 'requests'), openRequest({ requester_username }));
+    await assertFails(ask('asha'));
+    await assertSucceeds(ask('priya'));
+    await assertSucceeds(ask(null));
+    // Without a profile there is no username to show.
+    await assertFails(addDoc(collection(verified('nobody'), 'requests'), openRequest({ requester_uid: 'nobody', requester_username: 'asha' })));
   });
 
   test('a short testimonial is accepted; empty and over-long ones are refused', async () => {
@@ -1213,7 +1300,7 @@ describe('voice calls', () => {
 describe('accepting, cancelling and backing out', () => {
   const app = readFileSync('../../lib/services/backend.dart', 'utf8');
   const table = Object.fromEntries([...app.matchAll(/^  '([ABO]+[+-])': \[(.*)\],$/gm)].map((m) => [m[1], m[2].match(/[ABO]+[+-]/g)]));
-  const seedDonor = (extra = {}) => seed((db) => setDoc(doc(db, 'donors/donor'), donorDoc(extra)));
+  const seedDonor = (extra = {}) => seed((db) => setDoc(doc(db, 'donors/donor'), donorDoc({ username: 'don_1', ...extra })));
   const seedRequest = (extra = {}, id = 'r1') => seed((db) => setDoc(doc(db, `requests/${id}`), openRequest(extra)));
 
   /** The write Backend.acceptRequest makes. */
@@ -1256,6 +1343,7 @@ describe('accepting, cancelling and backing out', () => {
     await assertFails(accept({ last_message: { text: 'x', sender_uid: 'requester' } }));
     await assertFails(accept({ units_needed: 2 }));
     await assertFails(accept({ location_label: 'Elsewhere' }));
+    await assertFails(accept({ matched_donor_username: 'priya' }), 'somebody else\'s username');
     await assertSucceeds(accept());
   });
 
@@ -1275,6 +1363,52 @@ describe('accepting, cancelling and backing out', () => {
     await seedDonor({ active_request_id: 'old', phone_verified_for: '9876543210', username: 'don_1', username_changed_at: past(40), reactivation_scheduled_at: past(1), blood_group: 'O-' });
     await seedRequest({ blood_group: 'AB+', released_at: hoursAgo(0.1), donor_confirmed_at: hoursAgo(1), last_message: { text: 'old', sender_uid: 'someone' } });
     await assertSucceeds(accept());
+  });
+
+  /** The write ChatService.block makes when the requester blocks the donor before anyone confirmed. */
+  function block({ uid = 'requester', other = 'donor', listed = true, ...extra } = {}) {
+    const db = verified(uid);
+    const batch = writeBatch(db);
+    if (listed) batch.set(doc(db, `donors/${uid}/blocked/${other}`), { created_at: serverTimestamp() });
+    batch.update(doc(db, 'requests/r1'), {
+      status: 'open', matched_donor_id: null, matched_donor_name: null, matched_donor_username: deleteField(),
+      requester_phone: deleteField(), matched_donor_phone: deleteField(), matched_at: null,
+      released_at: serverTimestamp(), released_by: uid, expires_at: future(0.25), ...extra,
+    });
+    return batch.commit();
+  }
+
+  test('a requester who blocks the donor gets the request back, and that donor can\'t take it again', async () => {
+    await seedDonor({ active_request_id: 'r1' });
+    await seed((db) => setDoc(doc(db, 'donors/donor2'), donorDoc({ username: 'don_1' })));
+    await seedRequest(confirmed);
+    await assertFails(block({ listed: false }), 'only together with the block');
+    await assertFails(block({ other: 'donor2' }), 'somebody else was blocked');
+    await assertFails(block({ matched_donor_id: 'donor2' }), 'the requester chooses nobody');
+    await assertFails(block({ uid: 'stranger' }));
+    await assertSucceeds(block());
+    await assertFails(accept(), 'blocked');
+    await seedRequest({}, 'r2');
+    await assertFails(accept({}, { id: 'r2' }), 'nor another request of the same person');
+    await assertSucceeds(accept({}, { uid: 'donor2' }), 'everybody else can');
+  });
+
+  test('once the donation is confirmed a block keeps the match', async () => {
+    await seedDonor({ active_request_id: 'r1' });
+    await seedRequest({ ...confirmed, donor_confirmed_at: hoursAgo(0.1) });
+    await assertFails(block());
+    await assertSucceeds(updateDoc(doc(verified('requester'), 'requests/r1'), { chat_closed_by: 'requester', chat_closed_at: serverTimestamp() }));
+  });
+
+  test('whom somebody blocked is theirs alone to see and change', async () => {
+    const entry = (uid, id) => doc(verified(uid), `donors/requester/blocked/${id}`);
+    await assertSucceeds(setDoc(entry('requester', 'donor'), { created_at: serverTimestamp() }));
+    await assertSucceeds(setDoc(entry('requester', 'donor'), { created_at: serverTimestamp() }), 'blocking twice');
+    await assertFails(setDoc(entry('requester', 'donor2'), { created_at: serverTimestamp(), note: 'x' }));
+    await assertFails(setDoc(entry('requester', 'donor2'), { created_at: 'x' }));
+    await assertFails(getDoc(entry('donor', 'donor')));
+    await assertFails(deleteDoc(entry('donor', 'donor')));
+    await assertSucceeds(getDoc(entry('requester', 'donor')));
   });
 
   test('two donors, one request: only the first accept counts', async () => {
@@ -1333,6 +1467,9 @@ describe('accepting, cancelling and backing out', () => {
     await assertFails(updateDoc(mine, { status: 'cancelled', cancelled_at: serverTimestamp(), matched_donor_id: null }));
     await assertFails(updateDoc(mine, { requester_name: 'Apollo Hospital' }));
     await assertFails(updateDoc(doc(verified('donor'), 'requests/r1'), { matched_donor_name: 'Dr Rao' }));
-    await assertSucceeds(updateDoc(mine, { requester_name: 'Deleted user', requester_username: deleteField(), requester_deleted: true, last_message: deleteField() }));
+    const leave = (extra) => updateDoc(mine, { requester_name: 'Deleted user', requester_username: deleteField(), requester_deleted: true, last_message: deleteField(), ...extra });
+    await assertFails(leave({ last_message: { text: 'x', sender_uid: 'donor' } }), 'words in the other person\'s name');
+    await assertFails(leave({ requester_username: 'priya' }));
+    await assertSucceeds(leave());
   });
 });

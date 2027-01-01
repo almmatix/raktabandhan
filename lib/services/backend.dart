@@ -100,6 +100,11 @@ const kMaxAlertRadiusKm = 40.0;
 const kHiddenAuthorsKey = 'rb_hidden_story_authors';
 const kReportedRequestsKey = 'reported_requests';
 
+/// Stories one person may share in 24 hours. The feed shows the newest 50, so
+/// without a limit one person could fill it. Kept by the server
+/// (`onStoryCreated`); a test compares the two.
+const kStoriesPerDay = 5;
+
 /// How long raising a request, accepting, releasing or confirming may take
 /// before the app says it's offline and gives the button back.
 const kActionTimeout = Duration(seconds: 10);
@@ -138,7 +143,8 @@ String firstWordOf(String name) => name.trim().split(RegExp(r'\s+')).first;
 
 /// One line explaining a request the Cloud Functions closed, completed or
 /// reopened on their own (`cancel_reason`, `auto_completed`,
-/// `auto_released_at`) or the donor gave back (`released_at`), or null when
+/// `auto_released_at`) or the donor gave back (`released_at`; `released_by`
+/// when it was neither of these), or null when
 /// there is nothing to explain.
 String? requestOutcomeNote(Map<String, dynamic> r, {required bool forRequester}) {
   final status = r['status'];
@@ -149,6 +155,8 @@ String? requestOutcomeNote(Map<String, dynamic> r, {required bool forRequester})
   if (status == 'cancelled' && (cancelReason == 'banned' || cancelReason == 'admin')) return 'This request was closed by the Rakta Bandhan team.';
   if (status == 'fulfilled' && r['auto_completed'] != null) return 'Completed automatically after 48 hours with one confirmation.';
   if (status == 'open' && r['released_at'] != null && forRequester) {
+    if (r['released_by'] == 'requester') return 'Your request is open to other donors again.'; // they blocked the donor
+    if (r['released_by'] == 'team') return 'Your donor can no longer help. Your request is open to nearby donors again.';
     // The server writes both times at once; a donor who backs out writes only released_at.
     return r['auto_released_at'] == r['released_at']
         ? 'Your donor didn’t confirm in 24 hours, so we reopened your request.'
@@ -1065,8 +1073,10 @@ class Backend {
     } on FirebaseException catch (e) {
       // Only its two people can read a request that is no longer open.
       final ref = _db.collection('requests').doc(requestId);
-      if (e.code == 'permission-denied' && !await _exists(ref)) throw const RequestAlreadyClaimedException();
-      rethrow;
+      if (e.code != 'permission-denied') rethrow;
+      if (!await _exists(ref)) throw const RequestAlreadyClaimedException();
+      // Still open, but not for this donor: its requester blocked them.
+      throw const InvalidRequestException('You can’t accept this request. Someone else near you may need your help.');
     }
     _logEvent('request_matched', {'request_id': requestId});
   }
@@ -1119,6 +1129,21 @@ class Backend {
       tx.update(donorRef, {'active_request_id': requestId});
     });
 
+  /// What gives a matched request back to other donors; [by] the 'donor', or
+  /// the 'requester' who blocked them (ChatService.block).
+  static Map<String, dynamic> backToOthers({required String by}) => {
+        'status': 'open',
+        'matched_donor_id': null,
+        'matched_donor_name': null,
+        'matched_donor_username': FieldValue.delete(),
+        'requester_phone': FieldValue.delete(),
+        'matched_donor_phone': FieldValue.delete(),
+        'matched_at': null,
+        'released_at': FieldValue.serverTimestamp(),
+        'released_by': by,
+        'expires_at': Timestamp.fromDate(DateTime.now().add(const Duration(hours: requestExpiryHours))),
+      };
+
   /// The matched donor backs out ("I can't make it"). The request goes
   /// back to `open` with a fresh expiry window so other donors can accept
   /// it, and the donor's lock is freed. Their name/phone come off the doc.
@@ -1136,19 +1161,7 @@ class Backend {
       if (donationConfirmed(data)) {
         throw const InvalidRequestException('This donation is already confirmed, so you can’t back out now.');
       }
-      tx.update(reqRef, {
-        'status': 'open',
-        'matched_donor_id': null,
-        'matched_donor_name': null,
-        'matched_donor_username': FieldValue.delete(),
-        'requester_phone': FieldValue.delete(),
-        'matched_donor_phone': FieldValue.delete(),
-        'matched_at': null,
-        'released_at': FieldValue.serverTimestamp(),
-        'expires_at': Timestamp.fromDate(
-          DateTime.now().add(const Duration(hours: requestExpiryHours)),
-        ),
-      });
+      tx.update(reqRef, backToOthers(by: 'donor'));
       tx.update(_db.collection('donors').doc(_uid), {
         'active_request_id': null,
       });
@@ -1729,6 +1742,11 @@ class Backend {
     XFile? photo,
   }) async {
     final donor = (await myDonorDoc()).data();
+    final dayAgo = DateTime.now().subtract(const Duration(days: 1));
+    final mine = await _db.collection('community_stories').where('author_uid', isEqualTo: _uid).fresh();
+    if (mine.docs.where((d) => (d.data()['created_at'] as Timestamp?)?.toDate().isAfter(dayAgo) ?? false).length >= kStoriesPerDay) {
+      throw FirebaseFunctionsException(code: 'resource-exhausted', message: 'You can share $kStoriesPerDay stories in 24 hours. Please try again later.');
+    }
     final ref = _db.collection('community_stories').doc();
     String? imageUrl;
     String? imagePath;

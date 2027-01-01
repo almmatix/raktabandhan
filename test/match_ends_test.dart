@@ -91,6 +91,11 @@ void main() {
     expect(requestOutcomeNote({...backedOut, 'auto_released_at': at}, forRequester: true), contains('24 hours'));
     expect(requestOutcomeNote({'status': 'open', 'auto_released_at': at, 'released_at': later}, forRequester: true), startsWith('Your donor can’t make it.'));
     expect(requestOutcomeNote({...backedOut, 'status': 'matched'}, forRequester: true), isNull, reason: 'the next donor accepted');
+    expect(requestOutcomeNote({...backedOut, 'released_by': 'donor'}, forRequester: true), startsWith('Your donor can’t make it.'));
+    expect(requestOutcomeNote({...backedOut, 'released_by': 'requester'}, forRequester: true), 'Your request is open to other donors again.', reason: 'they blocked the donor themselves');
+    final suspended = requestOutcomeNote({...backedOut, 'released_by': 'team'}, forRequester: true)!;
+    expect(suspended, startsWith('Your donor can no longer help.'));
+    expect(suspended, isNot(contains('24 hours')), reason: 'the match may be a minute old');
 
     final entry = FirestoreNotificationsService.requesterEntry('r', backedOut, (_) => 'now')!;
     expect(entry.$1.body, startsWith('Your donor can’t make it.'));

@@ -30,6 +30,16 @@ Stream<T> answered<T>(Stream<T> live, bool Function(T) unsure, {Duration patienc
   ));
 }
 
+/// What [read] makes of one entry, or nothing if that entry is broken. Other
+/// people write these, and one of them must not empty the whole list.
+R? orNull<R>(R? Function() read) {
+  try {
+    return read();
+  } catch (_) {
+    return null;
+  }
+}
+
 extension AnsweredQuery on Query<Map<String, dynamic>> {
   /// [snapshots] for a list on the screen, see [answered].
   Stream<QuerySnapshot<Map<String, dynamic>>> answers() =>

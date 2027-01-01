@@ -174,12 +174,13 @@ class FirestoreNotificationsService implements NotificationsService {
     final data = doc.data();
     if (data['status'] != 'cancelled') return null;
     final at = (data['cancelled_at'] as Timestamp?)?.toDate() ?? DateTime.now();
+    final group = '${data['blood_group'] ?? ''}';
     return (
       AppNotification(
         id: '${doc.id}_cancelled',
         kind: NotificationKind.cancellation,
         title: 'Request cancelled',
-        body: '${data['requester_name'] ?? 'The requester'} cancelled a ${data['blood_group'] ?? ''} request you accepted.',
+        body: '${data['requester_name'] ?? 'The requester'} cancelled ${group.startsWith('B') ? 'a' : 'an'} $group request you accepted.',
         time: _timeAgo(at),
         requestId: doc.id,
       ),
@@ -192,7 +193,7 @@ class FirestoreNotificationsService implements NotificationsService {
     final uid = Backend.instance.currentUser?.uid;
     return Backend.instance.myRequestsInBothRolesStream().map((docs) {
       final entries = [
-        for (final doc in docs) ?(doc.data()['requester_uid'] == uid ? _fromRequesterDoc(doc) : _fromDonorDoc(doc)),
+        for (final doc in docs) ?orNull(() => doc.data()['requester_uid'] == uid ? _fromRequesterDoc(doc) : _fromDonorDoc(doc)),
       ]..sort((a, b) => b.$2.compareTo(a.$2));
       return NotificationsFeed(items: [for (final e in entries) e.$1], latestAt: entries.isEmpty ? null : entries.first.$2);
     });

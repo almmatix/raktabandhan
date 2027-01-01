@@ -1,12 +1,12 @@
 // What happens to the sign-in account when an admin bans, unbans or removes a
 // donor. The consoles only write Firestore (is_banned, or deleting the donor
 // doc); these functions carry that through to Firebase Auth, which the app
-// can't touch for someone else, and take a banned member out of live
+// can't touch for someone else, and take a banned or removed member out of live
 // requests. Both are idempotent.
 
 import { onDocumentDeleted, onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import * as logger from 'firebase-functions/logger';
-import { FieldValue } from 'firebase-admin/firestore';
+import { DocumentData, FieldValue } from 'firebase-admin/firestore';
 
 import { auth, db } from './app';
 import { freeMatch } from './jobs';
@@ -33,31 +33,34 @@ export const onDonorUpdated = onDocumentUpdated('donors/{uid}', async (event) =>
     }
   };
   // Independent: a failure in one must not skip the other.
-  await Promise.all([signIn(), change === 'ban' ? withdrawBannedMember(uid, Date.now()) : null]);
+  await Promise.all([signIn(), change === 'ban' ? withdrawMember(uid, 'banned', event.data?.after.get('active_request_id')) : null]);
 });
 
 /**
- * A banned member stops taking part: their own open or matched requests are
- * cancelled (freeing any donor on them), they leave the public map, and a
- * request they had accepted goes back to other donors. Safe to run twice.
+ * A banned or removed member stops taking part: their own open or matched
+ * requests are cancelled (freeing any donor on them), they leave the public
+ * map, and the request they had [accepted] goes back to other donors. Safe to
+ * run twice. A removed member's match that someone confirmed stays:
+ * the donation happened, and settleQuietMatches completes it.
  */
-export async function withdrawBannedMember(uid: string, nowMs: number): Promise<void> {
+async function withdrawMember(uid: string, why: 'banned' | 'requester_gone', accepted: unknown): Promise<void> {
+  const nowMs = Date.now();
+  const stays = (req: DocumentData) => why === 'requester_gone' && (req.donor_confirmed_at || req.requester_confirmed_at);
   const own = await db.collection('requests').where('requester_uid', '==', uid).where('status', 'in', ['open', 'matched']).get();
   for (const doc of own.docs) {
     await db.runTransaction(async (tx) => {
       const req = (await tx.get(doc.ref)).data();
-      if (req?.status !== 'open' && req?.status !== 'matched') return;
-      await freeMatch(tx, doc.ref, req.status === 'matched' ? req.matched_donor_id : undefined, nowMs, 'banned');
+      if ((req?.status !== 'open' && req?.status !== 'matched') || stays(req)) return;
+      await freeMatch(tx, doc.ref, req.status === 'matched' ? req.matched_donor_id : undefined, nowMs, why);
     });
   }
   await db.doc(`donors_public/${uid}`).update({ is_available: false, updated_at: FieldValue.serverTimestamp() })
     .catch((e) => { if ((e as { code?: number }).code !== 5) throw e; }); // 5 = NOT_FOUND: no public listing to hide.
-  const accepted = (await db.doc(`donors/${uid}`).get()).get('active_request_id');
   if (typeof accepted !== 'string' || !accepted) return;
   const ref = db.doc(`requests/${accepted}`);
   await db.runTransaction(async (tx) => {
     const req = (await tx.get(ref)).data();
-    if (req?.status === 'matched' && req.matched_donor_id === uid) await freeMatch(tx, ref, uid, nowMs);
+    if (req?.status === 'matched' && req.matched_donor_id === uid && !stays(req)) await freeMatch(tx, ref, uid, nowMs, undefined, 'team');
   });
 }
 
@@ -77,6 +80,8 @@ export const onDonorDeleted = onDocumentDeleted('donors/{uid}', async (event) =>
       if ((await tx.get(claim)).get('uid') === uid) tx.delete(claim);
     });
   }
+  // The app ends their matches itself before it removes the profile (AccountService); an administrator's removal doesn't.
+  await withdrawMember(uid, 'requester_gone', event.data?.get('active_request_id'));
   await db.recursiveDelete(db.doc(`donors/${uid}`));
   await db.doc(`donors_public/${uid}`).delete();
   for (const [collection, field] of [

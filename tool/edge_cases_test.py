@@ -326,9 +326,49 @@ def conversation_row():
 
 @check
 def block_and_report():
-    """Report from the chat's menu reaches the team; "Block and close" asks first and then nobody can write."""
-    clear_chat(); wipe('reports'); opened(); show('chat'); find('(input)', 10); icon('More'); shot('chat_menu'); tap('Report'); says('Report Priya'); shot('report_reasons'); tap('Asked for or offered money'); says('Report sent'); r = until(lambda: ls('reports'), 6, 'the report'); assert OTHER in str(r) and ME in str(r), r
-    time.sleep(4); icon('More'); tap('Block and close chat'); says('Block Priya and close this chat?'); shot('block_asks'); tap('Not now'); time.sleep(1); find('(input)'); icon('More'); tap('Block and close chat'); tap('Block and close'); says('You closed this chat.', 8); never('(input)'); shot('blocked'); assert get(f'requests/{REQ}')['chat_closed_by'] == ME
+    """Report from the chat's menu reaches the team; "Block and close" asks first, then the match is over, the request goes to others, and the team can still read the chat."""
+    clear_chat(); wipe('reports'); message('Send-me-money'); opened(); show('chat'); find('(input)', 10); icon('More'); shot('chat_menu'); tap('Report'); says('Report Priya'); shot('report_reasons'); tap('Asked for or offered money'); says('Report sent'); r = until(lambda: ls('reports'), 6, 'the report'); assert OTHER in str(r) and ME in str(r), r
+    time.sleep(4); icon('More'); tap('Block and close chat'); says('Block Priya and close this chat?'); shot('block_asks'); tap('Not now'); time.sleep(1); find('(input)'); icon('More'); tap('Block and close chat'); tap('Block and close'); says('The request is open to other donors again', 8); never('(input)'); shot('blocked')
+    r = get(f'requests/{REQ}'); assert r['status'] == 'open' and not r.get('matched_donor_id') and active(ME) is None and OTHER in ls(f'donors/{ME}/blocked'), r
+    chat = until(lambda: next(iter(ls('reports').values())).get('chat'), 20, "the team's copy of the chat"); assert 'Send-me-money' in str(chat), chat
+    until(lambda: not ls(f'requests/{REQ}/messages'), 10, 'the messages to be gone for the next donor')
+
+@check
+def blocked_donor_stays_away():
+    """The requester blocks the donor: the request goes to others, that donor is free, and can't accept this request or the next one. Somebody else can."""
+    quiet_start(); rid = helped()
+    with browser(f'?as={THIRD}'):
+        free(THIRD); opened(); opened(THIRD); show('chat', rid); find('(input)', 10); icon('More'); tap('Block and close chat'); s = says('can’t accept your requests any more'); says('goes back to other donors'); shot('block_donor_asks')
+        tap('Block and close'); says('Your request is open to other donors again', 10); shot('block_donor_done'); r = get(f'requests/{rid}'); assert r['status'] == 'open' and not r.get('matched_donor_id'), r
+        until(lambda: active(OTHER) is None, 15, 'the blocked donor to be free'); assert race((OTHER, 'accept', rid)) == ['InvalidRequestException']
+        raised('second'); assert race((OTHER, 'accept', 'second')) == ['InvalidRequestException']
+        assert race((THIRD, 'accept', rid)) == ['ok']; assert get(f'requests/{rid}')['matched_donor_id'] == THIRD
+
+@check
+def blocked_donor_is_told():
+    """A donor who was blocked presses Accept on that person's next request: it says they can't, and they stay free."""
+    quiet_start(); put(f'donors/{OTHER}/blocked/{ME}', {'created_at': now(-600)}); rid = ask('not_for_me'); opened(); show('detail', rid); tap('Accept &amp; help', 12); agree(); says('can’t accept this request', 15); shot('blocked_accepts')
+    assert get(f'requests/{rid}')['status'] == 'open' and active(ME) is None
+
+@check
+def block_after_confirming():
+    """Blocked after one of the two confirmed the donation: the chat closes, the match stays, and the donation can still be completed."""
+    clear_chat(); update(f'requests/{REQ}', {'donor_confirmed_at': now()}); opened(); show('chat'); find('(input)', 10); icon('More'); tap('Block and close chat'); s = says('Block Priya and close this chat?'); never('other donors', where=s); tap('Block and close'); says('You closed this chat.', 8); never('(input)'); shot('block_confirmed')
+    r = get(f'requests/{REQ}'); assert r['status'] == 'matched' and r['matched_donor_id'] == ME and r['chat_closed_by'] == ME, r
+
+@check
+def one_broken_entry():
+    """Somebody's tampered app wrote nonsense: that one entry is missing, and the rest of Find, Notifications, Messages and the chat is there."""
+    clear_chat(); free(THIRD); person('broken_one', 'Brokenname', 'O+'); update('donors_public/broken_one', {'lat': 'abc'})
+    raised('bad_note', 'expired', expired_at='x'); raised('good_note', 'expired', expired_at=now(-60)); match('bad_talk', last_message={'text': 'Broken-line', 'sender_uid': OTHER, 'sent_at': now()}, requester_read_at='x', donor_read_at='x')
+    message('Before-it'); put(f'requests/{REQ}/messages/bad', {'sender_uid': OTHER, 'kind': 'location', 'text': 'Broken-place', 'lat': 'x', 'lng': 'x', 'sent_at': now(), 'purge_at': now(1e6)}); message('After-it')
+    try:
+        opened(); tap('Find'); tap('O+&#10;Meena', 25); s = screen(); never('Brokenname', where=s); shot('broken_find'); key('BACK'); time.sleep(1); tap('Community'); time.sleep(1)
+        icon('Notifications'); says('No donor'); shot('broken_notifications'); key('BACK'); time.sleep(1)
+        tap('Request'); icon('Messages'); s = says('Priya Sharma'); never('Broken-line', where=s); shot('broken_messages'); key('BACK'); time.sleep(1)
+        show('chat'); says('Before-it', 10); s = says('After-it'); never('Broken-place', where=s); find('(input)'); shot('broken_chat')
+    finally:
+        for p in ('donors/broken_one', 'donors_public/broken_one', 'usernames/broken_one', 'requests/bad_note', 'requests/good_note', 'requests/bad_talk'): delete(p)
 
 @check
 def share_number():
@@ -667,7 +707,7 @@ def delete_cut_halfway():
     # The circle on the button is over, or they are signed out. The words about it stay for 4 seconds only (delete_on_a_dead_line reads them).
     def over(): return [n['name'] for n in nodes() if n['name'].startswith(('Delete my account', 'Send me a code')) and n['clickable'] == 'true']
     for wait in (.2, .8, 1.6):
-        seed(); quiet_start(); ask('mine_open', requester=ME); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); time.sleep(1); tap('Delete my account'); time.sleep(wait)
+        closed(); seed(); quiet_start(); ask('mine_open', requester=ME); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); time.sleep(1); tap('Delete my account'); time.sleep(wait)
         with dead_line(): t = time.time(); time.sleep(3); r = until(over, 40, 'the deletion to end'); took = time.time() - t; shot(f'delete_cut_{wait}')
         time.sleep(12); there = bool(get(f'donors/{ME}')); print(f'    cut after {wait} s: {r[0][:17]!r} after {took:.0f} s, profile {"still there" if there else "gone"}')
         assert there == bool(get(f'usernames/{ME}')) == bool(get(f'donors_public/{ME}')), 'half deleted'
@@ -711,7 +751,7 @@ def chat_without_internet():
     with no_internet():
         icon('More'); tap('Report'); says('Report Priya'); tap('Something else'); says('Sending the report', 8); says('No connection', 15); shot('report_offline'); time.sleep(5)
         icon('More'); tap('Block and close chat'); time.sleep(.7); tap('Block and close'); s = says('Closing the chat', 8); never('You closed this chat', where=s); s = says('No connection', 15); never('You closed this chat', where=s); find('(input)'); shot('block_offline')
-    time.sleep(12); assert not ls('reports') and not get(f'requests/{REQ}').get('chat_closed_by'), 'it went out later by itself'; never('You closed this chat')
+    time.sleep(12); r = get(f'requests/{REQ}'); assert not ls('reports') and not ls(f'donors/{ME}/blocked') and r['status'] == 'matched' and not r.get('chat_closed_by'), 'it went out later by itself'; never('You closed this chat')
 
 @check
 def ages_move_on():

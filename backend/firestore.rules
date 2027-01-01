@@ -62,6 +62,19 @@ service cloud.firestore {
       return d.get(key, null) == null || (d[key] is string && d[key].size() <= max);
     }
 
+    // A time the app writes: left as it was, or the server's own now. Other
+    // people's phones read it as a time, so never anything else.
+    function stamped(key) {
+      let now = request.resource.data.get(key, null);
+      return now == request.time || (resource != null && now == resource.data.get(key, null));
+    }
+
+    // Nobody appears under another member's username: none, or their own.
+    function ownUsername(name) {
+      let profile = /databases/$(database)/documents/donors/$(request.auth.uid);
+      return name == null || (exists(profile) && get(profile).data.get('username', null) == name);
+    }
+
     // What a member sends the team ([owner] names the sender): known fields,
     // short texts, the server's time.
     function validReport(owner, keys) {
@@ -240,6 +253,15 @@ service cloud.firestore {
       match /private/{docId} {
         allow read, write: if isOwner(uid) || isAdmin();
       }
+
+      // The people this person blocked (ChatService.block). They can't accept
+      // this person's requests (notBlocked), and aren't told who did it.
+      match /blocked/{other} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create, update: if isOwner(uid) && other != uid
+          && request.resource.data.keys().hasOnly(['created_at']) && request.resource.data.created_at == request.time;
+        allow delete: if isOwner(uid) || isAdmin();
+      }
     }
 
     // donors_public/{uid} — map-safe mirror. No phone field, ever.
@@ -254,10 +276,22 @@ service cloud.firestore {
     // denying. Username coherence uses getAfter(), which sees both sibling
     // writes. Verification checks below still use this document's own fields.
     match /donors_public/{uid} {
-      function shortListing() {
+      // Every phone nearby loads this: known fields only, of the right kind,
+      // with the blood group and the rest period of the private profile.
+      function validListing() {
         let d = request.resource.data;
-        return d.keys().size() <= 20 && short(d, 'name', 200) && short(d, 'area', 200)
-          && short(d, 'blood_group', 3) && short(d, 'geohash', 12);
+        let changed = d.diff(resource == null ? {} : resource.data).affectedKeys();
+        let profile = getAfter(/databases/$(database)/documents/donors/$(uid)).data;
+        let rest = profile.get('reactivation_scheduled_at', null);
+        return changed.hasOnly(['name', 'username', 'blood_group', 'geohash', 'lat', 'lng', 'area',
+            'is_available', 'is_verified', 'updated_at'])
+          && short(d, 'name', 200) && short(d, 'area', 200) && short(d, 'geohash', 12)
+          && (!('blood_group' in changed) || d.blood_group == profile.blood_group)
+          && d.get('lat', 0) is number && d.get('lat', 0) >= -90 && d.get('lat', 0) <= 90
+          && d.get('lng', 0) is number && d.get('lng', 0) >= -180 && d.get('lng', 0) <= 180
+          && d.get('is_available', false) is bool
+          && (d.get('is_available', false) == false || rest == null || rest <= request.time)
+          && stamped('updated_at');
       }
 
       allow read: if isSignedIn();
@@ -266,7 +300,7 @@ service cloud.firestore {
       allow create: if ((isOwner(uid) && isVerifiedUser()) || isAdmin())
         && !('phone' in request.resource.data)
         && request.resource.data.is_verified == false
-        && (isAdmin() || (publicUsernameMatches(uid) && shortListing()));
+        && (isAdmin() || (publicUsernameMatches(uid) && validListing()));
 
       // is_verified can only change via an admin write — an owner's own
       // update must leave it exactly as it already was.
@@ -274,7 +308,7 @@ service cloud.firestore {
         && !('phone' in request.resource.data)
         && (isAdmin() || (!isBanned()
               && request.resource.data.is_verified == resource.data.is_verified
-              && publicUsernameMatches(uid) && shortListing()));
+              && publicUsernameMatches(uid) && validListing()));
 
       allow delete: if isOwner(uid) || isAdmin();
     }
@@ -337,7 +371,31 @@ service cloud.firestore {
             'matched_donor_username', 'matched_at', 'requester_phone', 'matched_donor_phone']))
           && !d.keys().hasAny(leftovers)
           && d.matched_at == request.time
-          && d.matched_donor_name is string && d.matched_donor_name.size() <= 200;
+          && d.matched_donor_name is string && d.matched_donor_name.size() <= 200
+          && ownUsername(d.get('matched_donor_username', null));
+      }
+
+      // The person who asks may have blocked this donor.
+      function notBlocked() {
+        return !exists(/databases/$(database)/documents/donors/$(resource.data.requester_uid)/blocked/$(request.auth.uid));
+      }
+
+      // Exactly what Backend.backToOthers writes: the match ends before anyone
+      // confirmed, and the request is open to other donors again.
+      function givenBack(by) {
+        let d = request.resource.data;
+        return resource.data.status == 'matched'
+          && d.status == 'open'
+          && nobodyConfirmed()
+          && onlyChanges(['status', 'matched_donor_id', 'matched_donor_name', 'matched_donor_username',
+              'requester_phone', 'matched_donor_phone', 'matched_at', 'released_at', 'released_by', 'expires_at'])
+          && d.matched_donor_id == null
+          && d.get('matched_donor_name', null) == null
+          && d.get('matched_donor_username', null) == null
+          && d.get('matched_at', null) == null
+          && d.released_at == request.time
+          && d.get('released_by', 'donor') == by
+          && d.expires_at is timestamp;
       }
 
       // Once either person said the donation happened, the match can only be
@@ -370,10 +428,13 @@ service cloud.firestore {
               || !(get(lockPath).data.status in ['matched', 'fulfilled']));
       }
 
+      // A new preview only comes with a message, so only while people can write:
+      // after a block it would still reach the other person's inbox.
       function previewUnchangedOrMine() {
         let mine = request.resource.data.get('last_message', null);
         return mine == resource.data.get('last_message', null)
-          || (mine.keys().hasOnly(['text', 'sender_uid', 'sent_at']) && mine.sender_uid == request.auth.uid
+          || (resource.data.status == 'matched' && resource.data.get('chat_closed_by', null) == null
+              && mine.keys().hasOnly(['text', 'sender_uid', 'sent_at']) && mine.sender_uid == request.auth.uid
               && mine.sent_at == request.time && short(mine, 'text', 4100));
       }
 
@@ -388,7 +449,7 @@ service cloud.firestore {
             'units_needed', 'urgency', 'location_label', 'geohash', 'lat', 'lng', 'status',
             'created_at', 'expires_at', 'purge_at'])
           && d.requester_name is string && d.requester_name.size() <= 200
-          && (username == null || (username is string && username.size() <= 20))
+          && ownUsername(username)
           && d.blood_group in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
           && d.units_needed is int && d.units_needed >= 1 && d.units_needed <= 10
           && d.urgency in ['normal', 'urgent', 'critical']
@@ -444,7 +505,7 @@ service cloud.firestore {
           (resource.data.requester_uid == request.auth.uid
             && resource.data.status in ['open', 'matched']
             && request.resource.data.status == 'cancelled'
-            && onlyChanges(['status', 'cancelled_at'])
+            && onlyChanges(['status', 'cancelled_at']) && stamped('cancelled_at')
             && (resource.data.status == 'open' || nobodyConfirmed()))
           ||
           // a donor accepts someone else's open request
@@ -456,7 +517,8 @@ service cloud.firestore {
             && isVerifiedUser()
             && !isBanned()
             && phoneAllowed()
-            && canTakeMatch())
+            && canTakeMatch()
+            && notBlocked())
           ||
           // two-sided completion: each side stamps only its own
           // confirmation; the request may become `fulfilled` only when the
@@ -466,7 +528,7 @@ service cloud.firestore {
             && resource.data.matched_donor_id == request.auth.uid
             && resource.data.get('donor_confirmed_at', null) == null
             && request.resource.data.donor_confirmed_at == request.time
-            && onlyChanges(['donor_confirmed_at', 'status', 'fulfilled_at'])
+            && onlyChanges(['donor_confirmed_at', 'status', 'fulfilled_at']) && stamped('fulfilled_at')
             && (request.resource.data.status == 'matched'
                 || (request.resource.data.status == 'fulfilled'
                     && resource.data.get('requester_confirmed_at', null) != null)))
@@ -475,7 +537,7 @@ service cloud.firestore {
             && resource.data.requester_uid == request.auth.uid
             && resource.data.get('requester_confirmed_at', null) == null
             && request.resource.data.requester_confirmed_at == request.time
-            && onlyChanges(['requester_confirmed_at', 'status', 'fulfilled_at'])
+            && onlyChanges(['requester_confirmed_at', 'status', 'fulfilled_at']) && stamped('fulfilled_at')
             && (request.resource.data.status == 'matched'
                 || (request.resource.data.status == 'fulfilled'
                     && resource.data.get('donor_confirmed_at', null) != null)))
@@ -485,51 +547,54 @@ service cloud.firestore {
           // past due, so it can't be used to kill a live request early
           (resource.data.status == 'open'
             && request.resource.data.status == 'expired'
-            && onlyChanges(['status', 'expired_at'])
+            && onlyChanges(['status', 'expired_at']) && stamped('expired_at')
             && lazyExpiryDue())
           ||
           // the matched donor backs out — request reopens for others with
           // a fresh expiry window from the phone's clock, which
           // onRequestUpdated resets from released_at. See Backend.releaseMatch.
-          (resource.data.status == 'matched'
-            && resource.data.matched_donor_id == request.auth.uid
-            && request.resource.data.status == 'open'
-            && nobodyConfirmed()
-            && onlyChanges(['status', 'matched_donor_id', 'matched_donor_name', 'matched_donor_username',
-                'requester_phone', 'matched_donor_phone', 'matched_at', 'released_at', 'expires_at'])
-            && request.resource.data.matched_donor_id == null
-            && request.resource.data.get('matched_donor_name', null) == null
-            && request.resource.data.released_at == request.time
-            && request.resource.data.expires_at is timestamp)
+          (resource.data.get('matched_donor_id', null) == request.auth.uid
+            && givenBack('donor'))
           ||
-          // either participant closes (blocks) the conversation, once
+          // the requester blocks the donor, in this same write, and the
+          // request goes to others (ChatService.block)
+          (resource.data.requester_uid == request.auth.uid
+            && givenBack('requester')
+            && existsAfter(/databases/$(database)/documents/donors/$(request.auth.uid)/blocked/$(resource.data.matched_donor_id)))
+          ||
+          // once the donation is confirmed the match stays, and a block only
+          // closes the conversation: either participant, once
           ((resource.data.requester_uid == request.auth.uid
               || resource.data.get('matched_donor_id', null) == request.auth.uid)
             && resource.data.get('chat_closed_by', null) == null
             && request.resource.data.chat_closed_by == request.auth.uid
-            && onlyChanges(['chat_closed_by', 'chat_closed_at']))
+            && onlyChanges(['chat_closed_by', 'chat_closed_at']) && stamped('chat_closed_at'))
           ||
           // account deletion scrubs the leaving user's own name/phone
           // (and the inbox preview, which may quote them)
           (resource.data.requester_uid == request.auth.uid
             && onlyChanges(['requester_name', 'requester_username', 'requester_phone', 'requester_deleted', 'last_message'])
             && request.resource.data.requester_name == 'Deleted user'
+            && request.resource.data.get('requester_username', null) == null
+            && request.resource.data.get('last_message', null) == null
             && request.resource.data.requester_deleted == true)
           ||
           (resource.data.get('matched_donor_id', null) == request.auth.uid
             && onlyChanges(['matched_donor_name', 'matched_donor_username', 'matched_donor_phone', 'matched_donor_deleted', 'last_message'])
             && request.resource.data.matched_donor_name == 'Deleted user'
+            && request.resource.data.get('matched_donor_username', null) == null
+            && request.resource.data.get('last_message', null) == null
             && request.resource.data.matched_donor_deleted == true)
           ||
           // chat bookkeeping: each side moves only its own read marker, and
           // only the sender may write the inbox preview (always batched
           // with the message itself — see ChatService._send)
           (resource.data.requester_uid == request.auth.uid
-            && onlyChanges(['last_message', 'requester_read_at'])
+            && onlyChanges(['last_message', 'requester_read_at']) && stamped('requester_read_at')
             && previewUnchangedOrMine())
           ||
           (resource.data.get('matched_donor_id', null) == request.auth.uid
-            && onlyChanges(['last_message', 'donor_read_at'])
+            && onlyChanges(['last_message', 'donor_read_at']) && stamped('donor_read_at')
             && previewUnchangedOrMine())
       ));
 
@@ -540,6 +605,10 @@ service cloud.firestore {
       // In-app chat. Only the two participants; append-only (a sender may
       // delete their own messages — used by account deletion).
       match /messages/{messageId} {
+        function onEarth(degrees, max) {
+          return degrees == null || (degrees is number && degrees >= -max && degrees <= max);
+        }
+
         allow read: if isParticipant() || isAdmin();
         allow create: if isParticipant() && conversationOpen() && isVerifiedUser()
           && request.resource.data.keys().hasOnly(['sender_uid', 'kind', 'text', 'lat', 'lng', 'call_seconds', 'sent_at', 'purge_at'])
@@ -549,8 +618,10 @@ service cloud.firestore {
           && request.resource.data.kind in ['text', 'call', 'location']
           && request.resource.data.text is string
           && request.resource.data.text.size() <= 4000
+          && onEarth(request.resource.data.get('lat', null), 90) && onEarth(request.resource.data.get('lng', null), 180)
           && (request.resource.data.kind != 'location'
-              || (request.resource.data.lat is number && request.resource.data.lng is number));
+              || (request.resource.data.lat is number && request.resource.data.lng is number))
+          && (request.resource.data.get('call_seconds', null) == null || request.resource.data.call_seconds is int);
         allow update: if false;
         allow delete: if isSignedIn() && resource.data.sender_uid == request.auth.uid;
       }
@@ -817,7 +888,7 @@ service cloud.firestore {
         && request.resource.data.quote.size() <= 2400
         && request.resource.data.keys().hasOnly(['author_uid', 'name', 'username', 'quote', 'role', 'consent_to_publish', 'created_at'])
         && request.resource.data.created_at == request.time
-        && short(request.resource.data, 'name', 200) && short(request.resource.data, 'username', 20)
+        && short(request.resource.data, 'name', 200) && ownUsername(request.resource.data.get('username', null))
         && short(request.resource.data, 'role', 240);
       allow read, delete: if isAdmin();
       allow update: if false;

@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gm;
 import 'package:latlong2/latlong.dart' hide Path;
 import '../services/backend.dart';
+import '../services/live_merge.dart';
 import '../services/nearby_donors.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -339,7 +340,8 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                 final myUid = Backend.instance.currentUser?.uid;
                 final donors = (snapshot.data ?? const [])
                     .where((d) => d.id != myUid)
-                    .map(_donorCardData)
+                    .map((d) => orNull(() => _donorCardData(d)))
+                    .nonNulls
                     .where((d) => _bloodGroupFilter == 'All' || d['bloodGroup'] == _bloodGroupFilter)
                     .toList()
                   ..sort(_idCheckedThenNearest);
@@ -541,7 +543,8 @@ class _FindDonorsScreenState extends State<FindDonorsScreen> {
                     final myUid = Backend.instance.currentUser?.uid;
                     final donors = snapshot.data!
                         .where((d) => d.id != myUid)
-                        .map(_donorCardData)
+                        .map((d) => orNull(() => _donorCardData(d)))
+                    .nonNulls
                         .where((d) => _bloodGroupFilter == 'All' || d['bloodGroup'] == _bloodGroupFilter)
                         .toList()
                       ..sort(_idCheckedThenNearest);

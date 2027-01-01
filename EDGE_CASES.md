@@ -132,7 +132,7 @@ Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an
 - [ ] **Empty-state lookup fails** — *Expected:* generic empty state with Request blood / Find donors. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Malformed conversation data (missing names / timestamps)** — *Expected:* row shows fallbacks ("Donor"), no crash. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Stranger tries to read/write a chat** — *Expected:* refused by rules (also covered by `backend/rules-test`). *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Send after chat closed/blocked** — *Expected:* sending disabled. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Send after chat closed/blocked** — *Expected:* sending disabled; a block before anyone confirmed ends the match, and that donor can't accept this person's requests again. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Very long message, also in Tamil or Hindi** — *Expected:* the box stops at 1000 letters; what fits is sent whole. *Actual:* · *Status:* Not tested · *Notes:*
 - [x] **Call action on an open conversation** — *Expected:* call screen starts; mic permission asked; failure handled. *Actual:* Call page opens and rings Priya. First microphone question works; refused shows "Microphone is off" and Open settings. · *Status:* Passed · *Notes:*
 - [x] **Incoming call: app open, in the background, closed, locked** — *Expected:* rings with Answer and Decline every time (section 21). *Actual:* Rings with Answer and Decline in all four states, and both buttons work from each. · *Status:* Passed · *Notes:* Second call on a locked phone was wrong on 25 Dec, fixed the same day. Real alerts still to be seen on two phones.
@@ -160,7 +160,7 @@ Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an
 - [ ] **One short sentence ("Rakta Bandhan helped me find a donor.")** — *Expected:* Send enabled (with consent); accepted by Firestore. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **No minimum-word wording anywhere** — *Expected:* no "10 words" / "minimum" text in the screen or sheet. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Exactly 600 characters** — *Expected:* accepted. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **601 characters** — *Expected:* cannot be typed (limit) / refused by rules. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **601 characters** — *Expected:* cannot be typed (the box stops at 600; the rules allow 2400 signs, since a Tamil or Hindi letter can be several). *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Consent unchecked** — *Expected:* Send disabled; rules also refuse without `consent_to_publish`. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Consent checked** — *Expected:* Send enabled when text valid. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Loading state** — *Expected:* "Sending…", button disabled, no double submit. *Actual:* · *Status:* Not tested · *Notes:*

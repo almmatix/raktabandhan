@@ -8,7 +8,7 @@
 //   - nearby-donor fan-out when a request is raised;
 //   - admin broadcasts to FCM topics;
 //   - expiring requests nobody accepted, and switching donors back on when their rest ends;
-//   - limiting how many requests one person raises, and settling matches that went quiet;
+//   - limiting how many requests and stories one person posts, and settling matches that went quiet;
 //   - carrying a ban or removal through to the sign-in account (accounts.ts);
 //   - passwordless sign-in codes (login.ts).
 //
@@ -24,7 +24,7 @@ import { Message } from 'firebase-admin/messaging';
 import { db, isEmulator, messaging } from './app';
 import { alertOpsOnCritical, expireDueRequests, reactivateDueDonors, settleQuietMatches, StuckNotice } from './jobs';
 import {
-  CALL_WINDOW_MS, callLimitReached, eligibleDonor, isQuietHourIST, nextImpact, REQUEST_HOURS, requestLimit,
+  CALL_WINDOW_MS, callLimitReached, eligibleDonor, isQuietHourIST, nextImpact, overStoryLimit, REQUEST_HOURS, requestLimit,
 } from './lifecycle';
 
 import { alertCells, alertRadiusKm, BLOOD_COMPATIBILITY, bloodGroupTopic, distanceKm } from './geo';
@@ -245,6 +245,19 @@ export const onCallUpdated = onDocumentUpdated('requests/{requestId}/calls/{call
   }
 });
 
+// ──────────────────────────────────────────────────────────── Community
+
+/** The feed shows the newest 50 stories, so one person may not fill it (lifecycle.overStoryLimit). The app says so before posting. */
+export const onStoryCreated = onDocumentCreated('community_stories/{storyId}', async (event) => {
+  const story = event.data;
+  const createdMs = (story?.get('created_at') as Timestamp | undefined)?.toMillis?.();
+  if (!story || !createdMs) return;
+  const mine = await db.collection('community_stories').where('author_uid', '==', story.get('author_uid')).select('created_at').get();
+  if (!overStoryLimit(story.id, createdMs, mine.docs.map((d) => ({ id: d.id, created_at: d.get('created_at') })))) return;
+  await story.ref.delete();
+  logger.info('story over the limit', { storyId: story.id });
+});
+
 // ──────────────────────────────────────────────────────────── Requests
 
 /**
@@ -317,7 +330,8 @@ export const onRequestCreated = onDocumentCreated('requests/{requestId}', async 
   );
 
   const now = Date.now();
-  const seen = new Set<string>();
+  // People the requester blocked couldn't accept (firestore.rules, notBlocked): don't ring them.
+  const seen = new Set((await db.collection(`donors/${req.requester_uid}/blocked`).select().get()).docs.map((d) => d.id));
   const loud: Array<{ uid: string; token: string }> = [];
   const normal: Array<{ uid: string; token: string }> = [];
   for (const cellSnap of snaps) {
@@ -385,10 +399,17 @@ export const onRequestUpdated = onDocumentUpdated('requests/{requestId}', async 
     )));
   }
   if (was === 'matched' && now === 'open' && before.matched_donor_id) {
-    jobs.push(sendToUser(after.requester_uid, push(
-      'Your donor can’t make it',
-      'Your request is open to nearby donors again.',
-    )));
+    // The requester blocked the donor: they know, but the donor may be on the way.
+    jobs.push(after.released_by === 'requester'
+      ? sendToUser(before.matched_donor_id, push(
+        'You’re no longer matched',
+        `${requesterName}’s request is open to other donors again. Thank you for stepping up.`,
+      ))
+      : sendToUser(after.requester_uid, push(
+        'Your donor can’t make it',
+        'Your request is open to nearby donors again.',
+      )));
+    jobs.push(freeDonor(before.matched_donor_id, requestId));
   }
   if (was === 'matched' && now === 'open' && event.data) {
     const releasedAt = after.released_at instanceof Timestamp ? after.released_at : Timestamp.now();
@@ -429,7 +450,7 @@ export const onRequestUpdated = onDocumentUpdated('requests/{requestId}', async 
 });
 
 /**
- * The requester cancelled, and can't write the donor's profile. A donor whose
+ * The requester cancelled or blocked, and can't write the donor's profile. A donor whose
  * lock still points at a finished match would never be alerted again (eligibleDonor).
  */
 async function freeDonor(donorId: string, requestId: string): Promise<void> {
@@ -472,12 +493,21 @@ async function startFreshMatch(ref: DocumentReference): Promise<void> {
  * *current* matched donor read the request's messages, so without this the
  * next donor would read the last donor's conversation. Only items from
  * before the release are removed, so a new match's first messages survive.
+ * If one of the two reported this chat, the team's report keeps a copy of it.
  */
 async function forgetLastMatch(ref: DocumentReference, releasedAt: Timestamp): Promise<void> {
   const [messages, calls] = await Promise.all([
     ref.collection('messages').where('sent_at', '<=', releasedAt).get(),
     ref.collection('calls').where('created_at', '<=', releasedAt).get(),
   ]);
+  const about = messages.empty ? [] : (await db.collection('reports').where('request_id', '==', ref.id).get()).docs;
+  const chat = messages.docs
+    .map((d) => d.data())
+    .sort((a, b) => a.sent_at.toMillis() - b.sent_at.toMillis())
+    .slice(-100)
+    .map((m) => ({ sender_uid: m.sender_uid, kind: m.kind, text: String(m.text ?? '').slice(0, 1000), sent_at: m.sent_at }));
+  // `kind` marks reports about a story or an open request, not about a chat.
+  await Promise.all(about.filter((r) => !r.get('kind') && !r.get('chat')).map((r) => r.ref.update({ chat })));
   // recursiveDelete also removes each call's ICE candidates (network addresses).
   await Promise.all([...messages.docs, ...calls.docs].map((d) => db.recursiveDelete(d.ref)));
   if (messages.size + calls.size > 0) logger.info('cleared last match', { requestId: ref.id, messages: messages.size, calls: calls.size });

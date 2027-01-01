@@ -53,7 +53,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   /// Id of the newest peer message already marked read, so the read
   /// marker is written once per new message, not on every rebuild.
-  String? _markedReadUpTo;
+  DateTime? _markedReadUpTo;
 
   String get _myUid => Backend.instance.currentUser?.uid ?? '';
   late final Stream<Map<String, dynamic>?> _doc = Backend.instance.requestStream(widget.requestId);
@@ -223,7 +223,7 @@ class _ChatScreenState extends State<ChatScreen> {
           children: [
             Text('Report ${peer.firstName}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.ink)),
             const SizedBox(height: 4),
-            const Text('Our admin team reviews every report. They won’t be told who reported them.', style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.4)),
+            const Text('Our admin team reviews every report. The person you report isn’t told.', style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.4)),
             const SizedBox(height: 10),
             for (final r in chatReportReasons)
               InkWell(
@@ -274,16 +274,28 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _block(_Peer peer) async {
+  Future<void> _block(_Peer peer, {required bool confirmedByOne}) async {
+    final amRequester = _amRequester;
     final confirmed = await ConfirmSheet.show(
       context,
       title: 'Block ${peer.firstName} and close this chat?',
-      message: 'Neither of you will be able to message or call inside the app about this request again. This can’t be undone.',
+      message: 'Neither of you can message or call about this request again'
+          '${amRequester ? ', and ${peer.firstName} can’t accept your requests any more' : ''}.'
+          '${confirmedByOne ? '' : amRequester ? ' Your request goes back to other donors.' : ' The request goes back to other donors.'}'
+          ' This can’t be undone.',
       confirmLabel: 'Block and close',
       cancelLabel: 'Not now',
     );
     if (!confirmed || !mounted) return;
-    await sayWhile(context, 'Closing the chat…', () => ChatService.instance.closeChat(widget.requestId), failed: 'Could not close this chat. Please try again.');
+    final done = await sayWhile(
+      context,
+      'Closing the chat…',
+      () => ChatService.instance.block(widget.requestId),
+      done: confirmedByOne ? null : 'Blocked. ${amRequester ? 'Your' : 'The'} request is open to other donors again.',
+      failed: 'Could not close this chat. Please try again.',
+    );
+    // The match ended with it: there is no conversation left to look at.
+    if (done && !confirmedByOne && mounted) Navigator.pop(context);
   }
 
   @override
@@ -315,6 +327,13 @@ class _ChatScreenState extends State<ChatScreen> {
               username: (amRequester ? request['matched_donor_username'] : request['requester_username']) as String?,
             );
             final closure = _closure(request);
+            // The donor is gone, and the messages with them.
+            if (amRequester && peer.uid.isEmpty) {
+              return Column(children: [
+                _BackOnlyHeader(onBack: () => Navigator.pop(context)),
+                Expanded(child: Center(child: _note(null, gone: requestOutcomeNote(request, forRequester: true) ?? 'This conversation is no longer available.'))),
+              ]);
+            }
 
             return Column(
               children: [
@@ -358,7 +377,7 @@ class _ChatScreenState extends State<ChatScreen> {
       'fulfilled' => 'Donation completed — this chat is now a record.',
       'cancelled' => 'The request was cancelled, so this chat is closed.',
       'expired' => 'The request expired, so this chat is closed.',
-      _ => 'This chat is closed.',
+      _ => 'This match has ended, so this chat is closed.',
     };
   }
 
@@ -419,7 +438,7 @@ class _ChatScreenState extends State<ChatScreen> {
             onSelected: (v) => switch (v) {
               'number' => _shareNumber(peer),
               'report' => _report(peer),
-              'block' => _block(peer),
+              'block' => _block(peer, confirmedByOne: Backend.donationConfirmed(request)),
               _ => null,
             },
             itemBuilder: (_) => [
@@ -465,12 +484,17 @@ class _ChatScreenState extends State<ChatScreen> {
           }
         }
         final myReadAt = (request[amRequester ? 'requester_read_at' : 'donor_read_at'] as Timestamp?)?.toDate();
-        if (newestFromPeer != null &&
+        // Or the inbox line is newer than any message here: it counts as
+        // unread, and would stay so for ever.
+        final last = request['last_message'] as Map<String, dynamic>?;
+        final lastAt = last?['sender_uid'] == _myUid ? null : (last?['sent_at'] as Timestamp?)?.toDate();
+        final fromPeerAt = [?newestFromPeer?.sentAt, ?lastAt].fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+        if (fromPeerAt != null &&
             (ModalRoute.of(context)?.isCurrent ?? true) &&
             ![AppLifecycleState.hidden, AppLifecycleState.paused].contains(WidgetsBinding.instance.lifecycleState) &&
-            newestFromPeer.id != _markedReadUpTo &&
-            (myReadAt == null || newestFromPeer.sentAt!.isAfter(myReadAt))) {
-          _markedReadUpTo = newestFromPeer.id;
+            fromPeerAt != _markedReadUpTo &&
+            (myReadAt == null || fromPeerAt.isAfter(myReadAt))) {
+          _markedReadUpTo = fromPeerAt;
           ChatService.instance.markRead(widget.requestId, amRequester: amRequester).catchError((_) {});
         }
 

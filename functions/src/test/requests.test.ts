@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { alertRadiusKm, cellsCovering, distanceKm, encodeGeohash } from '../geo';
-import { callLimitReached, eligibleDonor, expiryDue, isQuietHourIST, requestLimit, stuckMatchAction } from '../lifecycle';
+import { callLimitReached, eligibleDonor, expiryDue, isQuietHourIST, overStoryLimit, requestLimit, stuckMatchAction } from '../lifecycle';
 
 const H = 3600 * 1000;
 const at = (ms: number) => ({ toMillis: () => ms });
@@ -83,6 +83,19 @@ test('refused retries and later requests do not count against a new one', () => 
   // Two raised in the same instant: the lower id counts as first.
   assert.equal(requestLimit('b', NOW, [r('old', H), r('a', 0)]), 'active');
   assert.equal(requestLimit('a', NOW, [r('old', H), r('b', 0)]), null);
+});
+
+test('a person shares at most five stories in 24 hours, and of a flood the first five stay', () => {
+  const now = Date.UTC(2027, 0, 1, 12);
+  const at = (ms: number) => ({ toMillis: () => ms });
+  const day = 24 * 3600 * 1000;
+  const four = [1, 2, 3, 4].map((h) => ({ id: `s${h}`, created_at: at(now - h * 1000) }));
+  assert.equal(overStoryLimit('new', now, [...four, { id: 'new', created_at: at(now) }]), false);
+  assert.equal(overStoryLimit('new', now, [...four, { id: 's5', created_at: at(now - 5000) }]), true);
+  assert.equal(overStoryLimit('new', now, [...four, { id: 'old', created_at: at(now - day) }]), false, 'yesterday does not count');
+  assert.equal(overStoryLimit('new', now, [...four, { id: 'later', created_at: at(now + 1) }]), false, 'nor does a later one');
+  const flood = Array.from({ length: 9 }, (_, i) => ({ id: `f${i}`, created_at: at(now) }));
+  assert.deepEqual(flood.filter((s) => !overStoryLimit(s.id, now, flood)).map((s) => s.id), ['f0', 'f1', 'f2', 'f3', 'f4']);
 });
 
 test('a request expires only once 6 server hours have passed', () => {

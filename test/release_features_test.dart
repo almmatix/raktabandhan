@@ -115,6 +115,21 @@ void main() {
     expect(RegExp(r'\.get\(\)|\.commit\(|(?<!tx|FieldValue)\.(update|set|delete)\(').allMatches(deletion).map((m) => m[0]), isEmpty);
   });
 
+  test('what other people write is read entry by entry: a broken one must not empty a page', () {
+    for (final (file, reader) in const [
+      ('lib/services/chat_service.dart', 'ChatMessage.fromDoc('), ('lib/services/chat_service.dart', 'Conversation.fromRequest('),
+      ('lib/services/notifications_service.dart', '_fromDonorDoc(doc)'), ('lib/screens/find_donors_screen.dart', '_donorCardData(d)'),
+    ]) {
+      final calls = File(file).readAsLinesSync().where((l) => l.contains(reader) && !l.contains('factory') && !l.contains('static'));
+      expect(calls, isNotEmpty, reason: '$reader in $file');
+      for (final line in calls) { expect(line, contains('orNull('), reason: '$file: $line'); }
+    }
+  });
+
+  test('the app and the server allow the same number of stories a day', () {
+    expect(File('functions/src/lifecycle.ts').readAsStringSync(), contains('MAX_STORIES_PER_DAY = $kStoriesPerDay;'));
+  });
+
   test('push topics match the Cloud Functions naming', () {
     // functions/src/geo.ts → bloodGroupTopic
     expect(PushService.bloodGroupTopic('A+'), 'bg_Apos');

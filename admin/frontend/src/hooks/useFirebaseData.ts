@@ -151,6 +151,8 @@ export interface AbuseReport extends DocumentData {
   details?: string;
   status?: InboxStatus;
   admin_note?: string;
+  /** The server's copy of a reported chat whose match has ended (functions: forgetLastMatch). */
+  chat?: DocumentData[];
   created_at?: { toDate: () => Date };
 }
 

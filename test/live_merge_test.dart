@@ -7,6 +7,11 @@ import 'package:rakta_bandhan/services/live_merge.dart';
 /// Regression guard for "Bad state: Stream has already been listened to":
 /// leaving the Near you tab and coming back listens to the same stream again.
 void main() {
+  test('one broken entry is left out, the rest of the list stays', () {
+    const entries = [{'lat': 13.0}, {'lat': 'abc'}, {'lat': 12.9}];
+    expect([for (final e in entries) ?orNull(() => e['lat'] as num)], [13.0, 12.9]);
+  });
+
   late Map<String, StreamController<List<int>>> sources;
   late int opened;
 

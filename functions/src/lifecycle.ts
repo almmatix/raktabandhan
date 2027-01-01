@@ -54,6 +54,17 @@ const HOUR = 3600 * 1000;
 export const REQUEST_HOURS = 6;
 export const MAX_ACTIVE_REQUESTS = 2;
 export const MAX_REQUESTS_PER_DAY = 5;
+/** kStoriesPerDay in the app (a test compares them). */
+export const MAX_STORIES_PER_DAY = 5;
+
+/** Did the author of story [id] share that many others in the 24 hours before it? Equal times are settled by id, so the first five always stay. */
+export function overStoryLimit(id: string, createdMs: number, mine: Array<{ id: string; created_at?: unknown }>): boolean {
+  const earlier = mine.filter((s) => {
+    const at = millis(s.created_at);
+    return at !== null && at > createdMs - 24 * HOUR && (at < createdMs || (at === createdMs && s.id < id));
+  });
+  return earlier.length >= MAX_STORIES_PER_DAY;
+}
 
 /** 22:00–07:00 in India, when a routine request alert should not make a sound. */
 export function isQuietHourIST(ms: number): boolean {

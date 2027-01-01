@@ -164,7 +164,7 @@ class ChatService {
   Stream<List<ChatMessage>> watchMessages(String requestId) => _messages(requestId)
       .orderBy('sent_at')
       .answers()
-      .map((snap) => snap.docs.map(ChatMessage.fromDoc).toList());
+      .map((snap) => [for (final doc in snap.docs) ?orNull(() => ChatMessage.fromDoc(doc))]);
 
   Future<void> _send(String requestId, bool amRequester, Map<String, dynamic> message, String? preview, {String? id}) {
     final batch = _db.batch();
@@ -221,21 +221,33 @@ class ChatService {
   Stream<List<Conversation>> watchConversations() {
     final uid = _uid;
     return Backend.instance.myRequestsInBothRolesStream().map((docs) => [
-          for (final doc in docs) ?Conversation.fromRequest(doc.id, doc.data(), uid),
+          for (final doc in docs) ?orNull(() => Conversation.fromRequest(doc.id, doc.data(), uid)),
         ]..sort((a, b) => b.sortKey.compareTo(a.sortKey)));
   }
 
   Stream<int> watchUnreadCount() =>
       watchConversations().map((list) => list.where((c) => c.unreadFor(_uid)).length);
 
-  /// Block: closes the conversation for both people. Calls and messages
-  /// are refused from then on (rules check `chat_closed_by`).
-  /// Now or not at all: waiting in the phone's outbox it would say "closed"
-  /// while the other person can still write and call.
-  Future<void> closeChat(String requestId) => Backend.instance.act((tx) async => tx.update(_request(requestId), {
-        'chat_closed_by': _uid,
-        'chat_closed_at': FieldValue.serverTimestamp(),
-      }));
+  /// Block: no more messages or calls between the two, and the other person
+  /// can't accept a request of this one again (the rules look at
+  /// `donors/{uid}/blocked`). The match ends with it and the request goes to
+  /// other donors, unless someone has confirmed the donation already: then
+  /// only the conversation closes (`chat_closed_by`).
+  Future<void> block(String requestId) => Backend.instance.act((tx) async {
+        final ref = _request(requestId);
+        final request = (await tx.get(ref)).data();
+        final amRequester = request?['requester_uid'] == _uid;
+        final other = (amRequester ? request!['matched_donor_id'] : request?['requester_uid']) as String?;
+        if (other == null) return; // the match ended meanwhile
+        final me = _db.collection('donors').doc(_uid);
+        tx.set(me.collection('blocked').doc(other), {'created_at': FieldValue.serverTimestamp()});
+        if (request!['status'] == 'matched' && !Backend.donationConfirmed(request)) {
+          tx.update(ref, Backend.backToOthers(by: amRequester ? 'requester' : 'donor'));
+          if (!amRequester) tx.update(me, {'active_request_id': null});
+        } else if (request['chat_closed_by'] == null) {
+          tx.update(ref, {'chat_closed_by': _uid, 'chat_closed_at': FieldValue.serverTimestamp()});
+        }
+      });
 
   Future<void> report({
     required String requestId,

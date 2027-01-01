@@ -204,7 +204,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
       if (data['edited_at'] != null) 'edited',
     ].join(' · ');
 
-    return RbCard(
+    final card = RbCard(
       padding: EdgeInsets.zero,
       clip: true,
       child: Column(
@@ -246,7 +246,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
                   ),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: isMine ? 'Story options' : 'More',
+                  tooltip: isMine ? 'Story options' : 'More, post by $name',
                   icon: const RbIcon(RbGlyph.more, size: 18, color: AppColors.ink2),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   color: Colors.white,
@@ -299,6 +299,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
         ],
       ),
     );
+    // Each story by itself: a screen reader read them all as one text.
+    return Semantics(container: true, child: card);
   }
 
   PopupMenuItem<String> _menuItem(String value, RbGlyph glyph, String label, {bool destructive = false}) => PopupMenuItem(

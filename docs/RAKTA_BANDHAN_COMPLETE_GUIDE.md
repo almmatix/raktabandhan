@@ -418,7 +418,7 @@ Costs are bounded: **at most 60 requests per cell** in the feed and **30 donors 
 ### Chat
 
 - Exists **only between the requester and the matched donor**, under `requests/{id}/messages`. No open DMs.
-- Writable only while the request is `matched` and nobody has blocked.
+- Writable only while the request is `matched` and nobody has blocked. A block before anyone confirmed the donation ends the match: the request goes to other donors, and a donor blocked by the requester can't accept that person's requests again (`donors/{uid}/blocked`).
 - Kinds written to the database: `text`, `location` (opens in a maps app) and `call` (a call-log row).
 - Every send is **one batch**: the message, plus `last_message` and the sender's own read time on the request. That is what powers the **Messages inbox** (one listener for all conversations), unread badges, the dot on the Request tab, "Seen", and the in-app banner.
 - Quick replies are written for the one thing these two need to do: meet at a blood bank.
@@ -733,6 +733,7 @@ It never holds a key that could impersonate a user. It **verifies the caller's F
 | `expireOldRequests` | Every 15 minutes (Asia/Kolkata) | Closes open requests past their expiry |
 | `reactivateDonors` | Daily 06:00 (Asia/Kolkata) | Switches donors back on after rest, sends "You can donate again" |
 | `onBroadcast` | New broadcast | Sends to the `all` or `bg_<group>` topic and records the result |
+| `onStoryCreated` | New community story | Removes a person's sixth story in 24 hours |
 | `onDonorUpdated`, `onDonorDeleted` | Donor changed or removed | A ban disables the sign-in account and revokes sessions; an unban re-enables it; a removal deletes the Auth user, subcollections and username claim |
 | `onReplyCreated` | New support reply | Optional email and push, **off by default** (`ENABLE_SUPPORT_DELIVERY`) |
 

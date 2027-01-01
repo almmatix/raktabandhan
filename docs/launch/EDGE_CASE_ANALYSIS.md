@@ -86,7 +86,7 @@ Picture 100 people in the app at once: requesters in hospital corridors on weak 
 | F3 | App closed when the call comes | Missed call | A data push rings the phone; Answer opens the call straight away, Decline tells the caller; the ringing stops when the caller gives up, or by itself after 45 s with a missed-call note | Built (Android); iPhone needs PushKit + CallKit |
 | F4 | Locked phone | Small banner, easy to miss; or the app open to anyone holding the phone | A full-screen page with Answer and Decline; after Answer only the call shows until the phone is unlocked. Android 14+ lets the person refuse full-screen calls: then it rings as a banner with the same buttons | Built; Play declaration in `store-listing.md` |
 | F5 | Bad hospital signal, need a normal call | No way to talk | "Share my number with {name}", one explicit tap, only that person | Built |
-| F6 | Harassing messages or 3 am calls | Abuse | Block closes chat and calls for both; report goes to admins (24 h target) | Built + runbook |
+| F6 | Harassing messages or 3 am calls | Abuse | Block closes chat and calls for both, gives the request to other donors, and keeps that donor off this person's requests; report goes to admins with a copy of the chat (24 h target) | Built + runbook |
 | F7 | Someone asks for money | Scam | Pinned "blood is never sold" line; report reason "Asked for money"; ban | Built |
 | F8 | Network drops mid-call, or Wi-Fi hands over to mobile data | Call hangs forever or ends too soon | "Reconnecting…" while the phones look for a new path; after 30 s it ends with "Connection lost" on both | Built |
 | F9 | Messages sent while blocked or after completion | Leaks after the match ends | Rules allow chat only while matched and not blocked | Built |

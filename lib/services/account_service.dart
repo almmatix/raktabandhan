@@ -33,6 +33,7 @@ class AccountService {
     final history = await _db.collection('donation_history').where('donor_id', isEqualTo: _uid).fresh();
     final submissions = await _db.collection('support_submissions').where('reporter_uid', isEqualTo: _uid).fresh();
     final replies = await _db.collection('support_replies').where('to_uid', isEqualTo: _uid).fresh();
+    final blocked = await _db.collection('donors').doc(_uid).collection('blocked').fresh();
 
     final export = {
       'exported_at': DateTime.now().toUtc().toIso8601String(),
@@ -43,6 +44,7 @@ class AccountService {
       'donation_history': [for (final d in history.docs) {'id': d.id, ...d.data()}],
       'support_submissions': [for (final d in submissions.docs) {...d.data(), 'id': d.id}],
       'support_replies': [for (final d in replies.docs) {...d.data(), 'id': d.id}],
+      'people_you_blocked': [for (final d in blocked.docs) {'id': d.id, ...d.data()}],
     };
     return JsonEncoder.withIndent('  ', (value) {
       if (value is Timestamp) return value.toDate().toUtc().toIso8601String();

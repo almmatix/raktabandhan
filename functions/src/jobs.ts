@@ -82,7 +82,8 @@ export async function expireDueRequests(nowMs: number): Promise<number> {
  * Backend.releaseMatch does), or is cancelled with [cancelReason], and the
  * donor's one-match lock is freed if it still points here. It reads, so call
  * it before any other write in the transaction. onRequestUpdated then resets
- * the window and the last match's state (startFreshMatch).
+ * the window and the last match's state (startFreshMatch). [by] 'team' when
+ * the donor was suspended or removed: the app then doesn't say that they stayed silent.
  */
 export async function freeMatch(
   tx: Transaction,
@@ -90,6 +91,7 @@ export async function freeMatch(
   donorId: string | undefined,
   nowMs: number,
   cancelReason?: string,
+  by?: 'team',
 ): Promise<void> {
   const donorRef = donorId ? db.collection('donors').doc(donorId) : null;
   const donor = donorRef ? await tx.get(donorRef) : null;
@@ -103,7 +105,7 @@ export async function freeMatch(
         matched_at: null,
         released_at: FieldValue.serverTimestamp(),
         expires_at: Timestamp.fromMillis(nowMs + REQUEST_HOURS * HOUR),
-        auto_released_at: FieldValue.serverTimestamp(),
+        ...(by ? { released_by: by } : { released_by: FieldValue.delete(), auto_released_at: FieldValue.serverTimestamp() }),
       });
   if (donorRef && donor?.get('active_request_id') === ref.id) tx.update(donorRef, { active_request_id: null });
 }

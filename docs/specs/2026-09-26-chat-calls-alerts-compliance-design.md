@@ -18,7 +18,7 @@ Status: approved direction (2026-09-26) — stay on Firebase Spark during develo
 | `requests/{id}/messages/{mid}` | `sender_uid`, `kind` (`text`\|`system`\|`call`), `text`, `sent_at` | read: both participants; create: participant, own uid, while request `matched`; delete: sender |
 | `requests/{id}/calls/{cid}` | `caller_uid`, `callee_uid`, `caller_name`, `status` (`ringing`→`accepted`→`ended`, or `declined`/`missed`), `offer`, `answer`, timestamps | participants; collection-group read by `callee_uid` for incoming-call detection |
 | `requests/{id}/calls/{cid}/{caller,callee}_candidates/{x}` | ICE candidates | participants |
-| `requests/{id}.chat_closed_by` | uid that blocked | either participant may set once |
+| `requests/{id}.chat_closed_by` | uid that blocked after a confirmation (before one, a block ends the match; since January 2027) | either participant may set once |
 | `reports/{rid}` | reporter, reported, request, reason | create: self; read: admin |
 | `donors/{uid}.urgent_alerts` | bool | owner |
 

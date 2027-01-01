@@ -87,6 +87,8 @@ def seed():
     person(OTHER, 'Priya Sharma', 'A+')
     match()
     for c in calls(): delete(f'requests/{REQ}/calls/{c}')
+    for uid in (ME, OTHER):
+        for b in ls(f'donors/{uid}/blocked'): delete(f'donors/{uid}/blocked/{b}')
 
 # ---------------------------------------------------------------- the two apps
 

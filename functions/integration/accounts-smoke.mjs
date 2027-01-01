@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 
 const require = createRequire(import.meta.url);
 const { destinationKey } = require('../lib/otp.js');
@@ -57,6 +57,7 @@ await donor.update({ is_banned: true, is_available: false });
 await waitFor(async () => (await auth.getUser(user.uid)).disabled === true, 'account disabled after a ban');
 await waitFor(async () => (await accepted.get()).get('status') === 'open', 'request the banned donor accepted is reopened');
 assert.equal((await accepted.get()).get('matched_donor_id'), null);
+assert.equal((await accepted.get()).get('released_by'), 'team', 'the requester is not told that the donor stayed silent');
 await waitFor(async () => (await donor.get()).get('active_request_id') === null, 'banned donor lock freed');
 for (const own of [ownOpen, ownMatched]) {
   await waitFor(async () => (await own.get()).get('cancel_reason') === 'banned', `${own.id} cancelled`);
@@ -97,7 +98,14 @@ console.log('✔ removing a donor removes the sign-in account and the subcollect
 
 const oldUser = await auth.createUser({ email: `old-${Date.now()}@example.com` });
 const reused = `reused_${Date.now()}`;
-await db.doc(`donors/${oldUser.uid}`).set({ username: reused, is_banned: false });
+const mine = { requester_uid: oldUser.uid, requester_name: 'Old', blood_group: 'O+' };
+const live = { open: db.doc('requests/gone-open'), helped: db.doc('requests/gone-helped'), given: db.doc('requests/gone-given'), took: db.doc('requests/gone-took') };
+await db.doc('donors/helper2').set({ is_banned: false, active_request_id: live.helped.id });
+await live.open.set({ ...mine, status: 'open', created_at: Timestamp.now(), expires_at: Timestamp.fromMillis(Date.now() + 3600e3) });
+await live.helped.set({ ...mine, status: 'matched', matched_donor_id: 'helper2' });
+await live.given.set({ ...mine, status: 'matched', matched_donor_id: 'helper3', donor_confirmed_at: Timestamp.now() });
+await live.took.set({ requester_uid: 'someone-else', blood_group: 'O+', status: 'matched', matched_donor_id: oldUser.uid, matched_donor_name: 'Old' });
+await db.doc(`donors/${oldUser.uid}`).set({ username: reused, is_banned: false, active_request_id: live.took.id });
 await db.doc(`usernames/${reused}`).set({ uid: 'new-owner' });
 await db.doc(`donors/${oldUser.uid}`).delete();
 await waitFor(async () => {
@@ -105,6 +113,13 @@ await waitFor(async () => {
 }, 'old account removal');
 assert.equal((await db.doc(`usernames/${reused}`).get()).get('uid'), 'new-owner', 'late cleanup must preserve a reused name');
 console.log('✔ username cleanup preserves a new owner of a released name');
+
+for (const ref of [live.open, live.helped]) await waitFor(async () => (await ref.get()).get('status') === 'cancelled', `${ref.id} cancelled`);
+await waitFor(async () => (await db.doc('donors/helper2').get()).get('active_request_id') === null, 'the donor of a removed person is free');
+await waitFor(async () => (await live.took.get()).get('status') === 'open', 'the request a removed donor had taken is open again');
+assert.equal((await live.took.get()).get('released_by'), 'team');
+assert.equal((await live.given.get()).get('status'), 'matched', 'a donation somebody confirmed stays, and is completed by the hourly job');
+console.log('✔ removing a person in the middle of a match ends it for the other one at once');
 
 console.log('\nAccount smoke checks passed.');
 process.exit(0);
