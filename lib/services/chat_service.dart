@@ -256,9 +256,9 @@ class ChatService {
   /// Used by account deletion — removes every message this user sent on
   /// one request's thread.
   Future<void> deleteMyMessages(String requestId) async {
-    final mine = await _messages(requestId).where('sender_uid', isEqualTo: _uid).get();
+    final mine = await _messages(requestId).where('sender_uid', isEqualTo: _uid).fresh();
     for (final doc in mine.docs) {
-      await doc.reference.delete();
+      await Backend.instance.act((tx) async => tx.delete(doc.reference));
     }
   }
 }

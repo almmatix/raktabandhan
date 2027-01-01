@@ -109,6 +109,12 @@ void main() {
     expect(File('functions/src/login.ts').readAsStringSync(), contains("'$kSuspendedNote'"));
   });
 
+  test('deleting the account waits for nothing: no plain read or write', () {
+    final deletion = File('lib/services/account_service.dart').readAsStringSync();
+    // Those wait on a dead line, and a plain write goes out by itself later.
+    expect(RegExp(r'\.get\(\)|\.commit\(|(?<!tx|FieldValue)\.(update|set|delete)\(').allMatches(deletion).map((m) => m[0]), isEmpty);
+  });
+
   test('push topics match the Cloud Functions naming', () {
     // functions/src/geo.ts → bloodGroupTopic
     expect(PushService.bloodGroupTopic('A+'), 'bg_Apos');

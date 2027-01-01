@@ -646,6 +646,40 @@ def delete_without_internet():
     with no_internet(): press('Delete my account'); time.sleep(1); tap('Delete my account'); says('Could not finish deleting your account', 15); shot('delete_offline')
     time.sleep(12); assert get(f'donors/{ME}') and get(f'usernames/{ME}'), 'deleted by itself after all'; find('Delete my account')
 
+@contextlib.contextmanager
+def dead_line():
+    """The bars show a signal, but nothing gets through: a lift, or a hospital's Wi-Fi before its sign-in page."""
+    sh('iptables -I OUTPUT -d 10.0.2.2 -j DROP')
+    try: yield
+    finally: sh('iptables -D OUTPUT -d 10.0.2.2 -j DROP')
+
+@check
+def delete_on_a_dead_line():
+    """Delete my account while nothing gets through: said within seconds, and nothing happens by itself later. Then once more, and it works."""
+    quiet_start(); opened(); open_my_page('Settings, your data &amp; account')
+    with dead_line(): press('Delete my account'); time.sleep(1); tap('Delete my account'); says('Could not finish deleting your account', 16); shot('delete_dead_line')
+    time.sleep(15); assert get(f'donors/{ME}') and get(f'donors_public/{ME}') and get(f'usernames/{ME}'), 'deleted by itself after all'
+    press('Delete my account'); time.sleep(1); tap('Delete my account'); find('Send me a code', 60); shot('delete_second_try'); assert not get(f'donors/{ME}') and not get(f'usernames/{ME}')
+
+@check
+def delete_cut_halfway():
+    """The line dies a moment after the yes, three different moments: told within seconds or signed out, and never an app that stays open without an account."""
+    for wait in (.2, .8, 1.6):
+        seed(); quiet_start(); ask('mine_open', requester=ME); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); time.sleep(1); tap('Delete my account'); time.sleep(wait)
+        with dead_line(): r = until(lambda: [t for t in screen() if 'Could not finish deleting' in t or 'Send me a code' in t], 45, 'a word about the deletion'); shot(f'delete_cut_{wait}')
+        time.sleep(12); there = bool(get(f'donors/{ME}')); print(f'    cut after {wait} s: {r[0][:40]!r}, profile {"still there" if there else "gone"}')
+        assert there == bool(get(f'usernames/{ME}')) == bool(get(f'donors_public/{ME}')), 'half deleted'
+        find('Delete my account' if there else 'Send me a code', 20)
+
+@check
+def story_on_a_dead_line():
+    """Change and delete a story while nothing gets through: said within seconds, and the story stays as it was."""
+    quiet_start(); wipe('community_stories'); story('mine', uid=ME, author_username=ME, body='As it was'); opened(); tap('Community'); says('As it was', 10)
+    with dead_line():
+        icon('Story options', card=0); tap('Delete story'); says('Delete this story?'); tap('Delete'); says('No connection', 18); shot('story_delete_dead'); time.sleep(5)
+        icon('Story options', card=0); tap('Edit story'); says('Your story'); write('Something else', clear=True); press('Save changes'); says('No connection', 18); shot('story_edit_dead')
+    time.sleep(12); assert get('community_stories/mine')['body'] == 'As it was', 'changed by itself later'
+
 @check
 def deleted_and_back():
     """Delete my account, and Back while it works: the sign-in page comes all the same, not an app without an account."""

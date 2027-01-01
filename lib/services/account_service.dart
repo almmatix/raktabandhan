@@ -24,16 +24,15 @@ class AccountService {
   /// ID-proof image is reported as present/absent rather than inlined — it
   /// can be megabytes of base64.
   Future<String> exportMyData() async {
-    const server = GetOptions(source: Source.server); // offline the phone's memory would give half of it as if it were all
-    final donor = (await _db.collection('donors').doc(_uid).get(server)).data() ?? {};
+    final donor = (await _db.collection('donors').doc(_uid).fresh()).data() ?? {};
     if (donor.containsKey('id_proof_base64')) {
       donor['id_proof_base64'] = '[image on file — ask us for a copy]';
     }
-    final asRequester = await _db.collection('requests').where('requester_uid', isEqualTo: _uid).get(server);
-    final asDonor = await _db.collection('requests').where('matched_donor_id', isEqualTo: _uid).get(server);
-    final history = await _db.collection('donation_history').where('donor_id', isEqualTo: _uid).get(server);
-    final submissions = await _db.collection('support_submissions').where('reporter_uid', isEqualTo: _uid).get(server);
-    final replies = await _db.collection('support_replies').where('to_uid', isEqualTo: _uid).get(server);
+    final asRequester = await _db.collection('requests').where('requester_uid', isEqualTo: _uid).fresh();
+    final asDonor = await _db.collection('requests').where('matched_donor_id', isEqualTo: _uid).fresh();
+    final history = await _db.collection('donation_history').where('donor_id', isEqualTo: _uid).fresh();
+    final submissions = await _db.collection('support_submissions').where('reporter_uid', isEqualTo: _uid).fresh();
+    final replies = await _db.collection('support_replies').where('to_uid', isEqualTo: _uid).fresh();
 
     final export = {
       'exported_at': DateTime.now().toUtc().toIso8601String(),
@@ -54,7 +53,9 @@ class AccountService {
 
   /// Permanently deletes the account. Order matters: everything that needs
   /// the user's own auth to pass firestore.rules runs first, the auth user
-  /// itself last.
+  /// itself last. Every step goes to the server now or not at all
+  /// ([Backend.act], [FreshQuery]): on a dead line it stops within seconds,
+  /// nothing goes out by itself later, and every step is safe to repeat.
   ///
   /// What happens to shared records:
   /// - photos and community posts are deleted (the server removes a
@@ -70,31 +71,36 @@ class AccountService {
   /// - donation_history rows stay (they only hold the now-orphaned uid —
   ///   an anonymous count, not personal data).
   Future<void> deleteMyAccount() async {
-    final user = _auth.currentUser;
-    if (user == null) return;
-    // No internet: say so now. What follows would wait, and go out hours later.
-    await _db.collection('donors').doc(_uid).get(const GetOptions(source: Source.server)).timeout(const Duration(seconds: 10));
+    if (_auth.currentUser == null) return;
+    final backend = Backend.instance;
+    final me = _db.collection('donors').doc(_uid);
+    // No internet: say so before anything is taken apart. Only a transaction
+    // asks for certain: a read can be answered by what the app listens to.
+    await backend.act((tx) => tx.get(me));
     await CallService.instance.endForSignOut();
     // The files first: while the photo server can't be reached nothing else
     // has been taken apart, and the person can simply try again.
-    await Backend.instance.deletePhotosAndPosts(_uid);
+    await backend.deletePhotosAndPosts(_uid);
 
-    final asRequester = await _db.collection('requests').where('requester_uid', isEqualTo: _uid).get();
+    Future<void> deleteMessages(String requestId) =>
+        ChatService.instance.deleteMyMessages(requestId).catchError((_) {}, test: (e) => !Backend.noAnswer(e));
+
+    final asRequester = await _db.collection('requests').where('requester_uid', isEqualTo: _uid).fresh();
     for (final doc in asRequester.docs) {
       if (const ['open', 'matched'].contains(doc.data()['status']) && !Backend.donationConfirmed(doc.data())) {
-        await Backend.instance.cancelRequest(doc.id);
+        await backend.cancelRequest(doc.id);
       }
-      await ChatService.instance.deleteMyMessages(doc.id).catchError((_) {});
-      await doc.reference.update({'requester_name': 'Deleted user', 'requester_username': FieldValue.delete(), 'requester_phone': FieldValue.delete(), 'requester_deleted': true, 'last_message': FieldValue.delete()});
+      await deleteMessages(doc.id);
+      await backend.act((tx) async => tx.update(doc.reference, {'requester_name': 'Deleted user', 'requester_username': FieldValue.delete(), 'requester_phone': FieldValue.delete(), 'requester_deleted': true, 'last_message': FieldValue.delete()}));
     }
 
-    final asDonor = await _db.collection('requests').where('matched_donor_id', isEqualTo: _uid).get();
+    final asDonor = await _db.collection('requests').where('matched_donor_id', isEqualTo: _uid).fresh();
     for (final doc in asDonor.docs) {
-      await ChatService.instance.deleteMyMessages(doc.id).catchError((_) {});
+      await deleteMessages(doc.id);
       if (doc.data()['status'] == 'matched' && !Backend.donationConfirmed(doc.data())) {
-        await Backend.instance.releaseMatch(doc.id);
+        await backend.releaseMatch(doc.id);
       } else {
-        await doc.reference.update({'matched_donor_name': 'Deleted user', 'matched_donor_username': FieldValue.delete(), 'matched_donor_phone': FieldValue.delete(), 'matched_donor_deleted': true, 'last_message': FieldValue.delete()});
+        await backend.act((tx) async => tx.update(doc.reference, {'matched_donor_name': 'Deleted user', 'matched_donor_username': FieldValue.delete(), 'matched_donor_phone': FieldValue.delete(), 'matched_donor_deleted': true, 'last_message': FieldValue.delete()}));
       }
     }
 
@@ -102,28 +108,28 @@ class AccountService {
     // Delete in bounded pages while our own authentication still exists.
     for (final entry in {'support_submissions': 'reporter_uid', 'support_replies': 'to_uid'}.entries) {
       while (true) {
-        final page = await _db.collection(entry.key).where(entry.value, isEqualTo: _uid).limit(200).get();
+        final page = await _db.collection(entry.key).where(entry.value, isEqualTo: _uid).limit(200).fresh();
         if (page.docs.isEmpty) break;
-        final batch = _db.batch();
-        for (final doc in page.docs) { batch.delete(doc.reference); }
-        await batch.commit();
+        await backend.act((tx) async { for (final doc in page.docs) { tx.delete(doc.reference); } });
       }
     }
-    final username = (await _db.collection('donors').doc(_uid).get()).data()?['username'] as String?;
-    final removal = _db.batch();
-    if (username != null) removal.delete(_db.collection('usernames').doc(username));
-    removal.delete(_db.collection('donors_public').doc(_uid));
-    removal.delete(_db.collection('donors').doc(_uid));
-    Backend.instance.leaving = true;
+    backend.leaving = true;
     try {
-      await removal.commit();
-      // The sign-in account goes last (deleteMyAuthAccount). If this step
-      // fails the user can simply retry: every step above is safe to repeat.
-      await Backend.instance.deleteMyAuthAccount();
+      await backend.act((tx) async {
+        final username = (await tx.get(me)).data()?['username'] as String?;
+        if (username != null) tx.delete(_db.collection('usernames').doc(username));
+        tx.delete(_db.collection('donors_public').doc(me.id));
+        tx.delete(me);
+      });
     } catch (_) {
-      Backend.instance.leaving = false;
+      backend.leaving = false;
       rethrow;
     }
-    await Backend.instance.signOut();
+    // With the profile gone the server removes the sign-in by itself
+    // (onDonorDeleted); asking is only quicker, so a lost line changes nothing.
+    try {
+      await backend.deleteMyAuthAccount().timeout(kActionTimeout);
+    } catch (_) {}
+    await backend.signOut();
   }
 }

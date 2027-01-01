@@ -103,6 +103,17 @@ const kReportedRequestsKey = 'reported_requests';
 /// How long raising a request, accepting, releasing or confirming may take
 /// before the app says it's offline and gives the button back.
 const kActionTimeout = Duration(seconds: 10);
+
+/// What the server holds, within [kActionTimeout]. A plain get() waits about
+/// a minute on a line that is dead while the phone still shows a signal, and
+/// without internet the phone's memory can give half of it as if it were all.
+extension FreshDocument on DocumentReference<Map<String, dynamic>> {
+  Future<DocumentSnapshot<Map<String, dynamic>>> fresh() => get(const GetOptions(source: Source.server)).timeout(kActionTimeout);
+}
+
+extension FreshQuery on Query<Map<String, dynamic>> {
+  Future<QuerySnapshot<Map<String, dynamic>>> fresh() => get(const GetOptions(source: Source.server)).timeout(kActionTimeout);
+}
 /// Also when only the answer got lost: then it did go through, and the pages,
 /// which follow the server, show it once the phone is online.
 const kNoConnectionMessage = 'No connection. Once you’re online, check if it went through. If not, try again.';
@@ -649,14 +660,14 @@ class Backend {
       bytes: bytes,
       contentType: 'image/jpeg',
     );
-    final batch = _db.batch();
-    batch.delete(_idProofRef(_uid));
-    batch.update(_db.collection('donors').doc(_uid), {
-      'has_id_proof': true,
-      'id_proof_base64': FieldValue.delete(),
-      'id_proof_content_type': FieldValue.delete(),
+    await act((tx) async {
+      tx.delete(_idProofRef(_uid));
+      tx.update(_db.collection('donors').doc(_uid), {
+        'has_id_proof': true,
+        'id_proof_base64': FieldValue.delete(),
+        'id_proof_content_type': FieldValue.delete(),
+      });
     });
-    await batch.commit();
   }
 
   DocumentReference<Map<String, dynamic>> _idProofRef(String uid) =>
@@ -691,11 +702,11 @@ class Backend {
     if (kEdgeUrl.isNotEmpty) await _edge.deleteMedia('id_proofs/$uid/proof.jpg');
     // The owner writes this path: never follow it into someone else's folder.
     if (photo != null && photo.startsWith('avatars/$uid/')) await _edge.deleteMedia(photo);
-    final posts = await _db.collection('community_stories').where('author_uid', isEqualTo: uid).get();
+    final posts = await _db.collection('community_stories').where('author_uid', isEqualTo: uid).fresh();
     for (final post in posts.docs) {
       await deleteMyStory(post.id);
     }
-    await _idProofRef(uid).delete();
+    await act((tx) async => tx.delete(_idProofRef(uid)));
   }
 
   /// Profile photo on R2 under a random name. Its link is stored only on
@@ -711,11 +722,16 @@ class Backend {
     );
     final uploaded = jsonDecode(response.body) as Map<String, dynamic>;
     final url = uploaded['url'] as String;
-    await _db.collection('donors').doc(_uid).update({
-      'photo_url': url,
-      'photo_path': path,
-      'photo_updated_at': FieldValue.serverTimestamp(),
-    });
+    try {
+      await act((tx) async => tx.update(_db.collection('donors').doc(_uid), {
+            'photo_url': url,
+            'photo_path': path,
+            'photo_updated_at': FieldValue.serverTimestamp(),
+          }));
+    } catch (_) {
+      await _edge.deleteMedia(path).catchError((_) {});
+      rethrow;
+    }
     return url;
   }
 
@@ -723,11 +739,11 @@ class Backend {
   Future<void> removeProfilePhoto() async {
     final path = (await myDonorDoc()).data()?['photo_path'] as String?;
     if (path != null) await _edge.deleteMedia(path);
-    await _db.collection('donors').doc(_uid).update({
-      'photo_url': FieldValue.delete(),
-      'photo_path': FieldValue.delete(),
-      'photo_updated_at': FieldValue.delete(),
-    });
+    await act((tx) async => tx.update(_db.collection('donors').doc(_uid), {
+          'photo_url': FieldValue.delete(),
+          'photo_path': FieldValue.delete(),
+          'photo_updated_at': FieldValue.delete(),
+        }));
   }
 
   Future<void> setAvailability(bool available) async {
@@ -942,7 +958,7 @@ class Backend {
 
   /// False too for a document this person may not read, or that never was.
   static Future<bool> _exists(DocumentReference<Map<String, dynamic>> ref) =>
-      ref.get(const GetOptions(source: Source.server)).timeout(kActionTimeout).then((s) => s.exists, onError: (Object _) => false);
+      ref.fresh().then((s) => s.exists, onError: (Object _) => false);
 
   /// One change, all of it or nothing, within [kActionTimeout].
   /// A transaction never waits in the phone's outbox, where it would go
@@ -1762,7 +1778,7 @@ class Backend {
   /// Saves an author's content; existing visibility choices and photo are kept unless the photo is replaced.
   Future<void> updateCommunityStory(String storyId, {required String topic, required String body, XFile? photo}) async {
     final ref = _db.collection('community_stories').doc(storyId);
-    final existing = (await ref.get()).data();
+    final existing = (await ref.fresh()).data();
     final refusal = storyEditRefusal(existing, _uid);
     if (refusal != null) throw FirebaseFunctionsException(code: 'permission-denied', message: refusal);
     final data = <String, dynamic>{'topic': topic, 'body': body.trim(), 'edited_at': FieldValue.serverTimestamp()};
@@ -1790,7 +1806,7 @@ class Backend {
   /// The author removes their own post (the photo goes with it).
   Future<void> deleteMyStory(String storyId) async {
     final ref = _db.collection('community_stories').doc(storyId);
-    final path = (await ref.get()).data()?['image_path'] as String?;
+    final path = (await ref.fresh()).data()?['image_path'] as String?;
     if (path != null && kEdgeUrl.isNotEmpty) await _edge.deleteMedia(path);
     await act((tx) async => tx.delete(ref));
   }

@@ -114,7 +114,7 @@ class _CreateExperienceScreenState extends State<CreateExperienceScreen> {
     try {
       final donor = (await Backend.instance.myDonorDoc()).data();
       // Neighbourhood only ("Adyar, Chennai") — never the registered address.
-      final area = _tagLocation ? await Backend.instance.myPublicArea() : null;
+      final area = _tagLocation ? await Backend.instance.myPublicArea().timeout(kActionTimeout) : null;
       await Backend.instance.submitCommunityStory(topic: _topic, body: body, bloodGroup: _showBloodGroup ? (donor?['blood_group'] as String?) : null, locationLabel: area, photo: _photo);
       if (!mounted) return;
       Navigator.pop(context);
