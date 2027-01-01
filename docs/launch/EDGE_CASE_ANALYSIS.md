@@ -146,7 +146,7 @@ Picture 100 people in the app at once: requesters in hospital corridors on weak 
 
 | # | Situation | What can go wrong | What the app does | Best fix / status |
 |---|---|---|---|---|
-| J1 | Airplane mode, taps any button that writes | Spinner forever, then a surprise success | 10 s timeout and "No connection. Try again."; nothing is queued behind the person's back. Chat is the exception: messages wait as "Sending" and go out in order | Built |
+| J1 | Airplane mode, taps any button that writes | Spinner forever, then a surprise success | 10 s timeout and "No connection. Once you’re online, check if it went through. If not, try again."; nothing is queued behind the person's back. Chat is the exception: messages wait as "Sending" and go out in order | Built |
 | J2 | 2 GB phone, Android 8 | Slow or crashes | Bounded listeners, compressed photos; Crashlytics shows real crashes | Built; test on a cheap phone |
 | J3 | Android 9 saves the certificate | Save fails | Storage permission limited to Android ≤10; Share always works | Built |
 | J4 | 200% font size / TalkBack | Cut-off text, unlabeled buttons | Every button has a spoken name; the on-device tests report unnamed or tiny buttons and fail on cut-off layouts | Built |

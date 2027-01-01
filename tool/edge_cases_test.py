@@ -663,11 +663,13 @@ def delete_on_a_dead_line():
 
 @check
 def delete_cut_halfway():
-    """The line dies a moment after the yes, three different moments: told within seconds or signed out, and never an app that stays open without an account."""
+    """The line dies a moment after the yes, three different moments: over within half a minute, one way or the other, and never an app that stays open without an account."""
+    # The circle on the button is over, or they are signed out. The words about it stay for 4 seconds only (delete_on_a_dead_line reads them).
+    def over(): return [n['name'] for n in nodes() if n['name'].startswith(('Delete my account', 'Send me a code')) and n['clickable'] == 'true']
     for wait in (.2, .8, 1.6):
         seed(); quiet_start(); ask('mine_open', requester=ME); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); time.sleep(1); tap('Delete my account'); time.sleep(wait)
-        with dead_line(): r = until(lambda: [t for t in screen() if 'Could not finish deleting' in t or 'Send me a code' in t], 45, 'a word about the deletion'); shot(f'delete_cut_{wait}')
-        time.sleep(12); there = bool(get(f'donors/{ME}')); print(f'    cut after {wait} s: {r[0][:40]!r}, profile {"still there" if there else "gone"}')
+        with dead_line(): t = time.time(); time.sleep(3); r = until(over, 40, 'the deletion to end'); took = time.time() - t; shot(f'delete_cut_{wait}')
+        time.sleep(12); there = bool(get(f'donors/{ME}')); print(f'    cut after {wait} s: {r[0][:17]!r} after {took:.0f} s, profile {"still there" if there else "gone"}')
         assert there == bool(get(f'usernames/{ME}')) == bool(get(f'donors_public/{ME}')), 'half deleted'
         find('Delete my account' if there else 'Send me a code', 20)
 

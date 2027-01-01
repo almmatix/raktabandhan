@@ -40,6 +40,12 @@ phone_on() {  # <seconds to settle>
   to 60 shell "svc wifi enable; svc data enable; cmd audio set-ringer-mode NORMAL; settings put global auto_time 1; appops set com.raktabandhan.app USE_FULL_SCREEN_INTENT allow; svc power stayon true; input keyevent 224; wm dismiss-keyguard" > /dev/null 2>&1
   sleep "$1"; echo "phone on, Android $(to 20 shell getprop ro.build.version.release)"
 }
+# The phone's screen as a film, when the plan asks for one: in parts, as Android stops each after three minutes, and without sound.
+film() { local n=0; while :; do n=$((n + 1)); adb shell screenrecord --size 544x1184 --bit-rate 1000000 --time-limit 175 "/sdcard/film_${round}_$(printf %02d $n).mp4" || sleep 2; done; }
+film_over() {
+  kill "$filming"; to 10 shell pkill -2 screenrecord; sleep 3; mkdir -p "$out/film"
+  for f in $(to 10 shell ls /sdcard | tr -d '\r' | grep "^film_${round}_"); do to 60 pull "/sdcard/$f" "$out/film/"; done
+}
 # Once: what the simulated phone itself was doing when it froze.
 why_frozen() {
   [ ! -f "$out/frozen.txt" ] || return
@@ -58,8 +64,10 @@ while todo=$(left "$@"); [ -n "$todo" ] && [ $round -lt 14 ] && [ $SECONDS -lt 4
   phone_on 60 || continue  # a new phone is busy with itself at first
   [ $round != 1 ] || echo "the live server from this phone: $(to 10 shell ping -c1 -W2 firestore.googleapis.com 2>&1 | head -1)"
   adb logcat -v time '*:I' > "$out/logcat_$round.txt" 2>&1 & log=$!  # as it goes: a frozen phone can't be asked afterwards
+  [ -z "${FILM:-}" ] || { film > /dev/null 2>&1 & filming=$!; }
   # shellcheck disable=SC2086
   timeout -k 10 $((5400 - SECONDS)) python3 "tool/$script.py" $todo 2>&1 | grep --line-buffered -v "Broken pipe" | tee "$out/round.txt" | tee -a "$out/results.txt"
+  [ -z "${FILM:-}" ] || film_over > /dev/null 2>&1
   counts='ANR in com.raktabandhan.app|Process: com.raktabandhan.app'; [ "$(to 15 shell echo alive 2>/dev/null | tr -d '\r')" = alive ] && ! grep -q "^FROZE" "$out/round.txt" || { counts='Process: com.raktabandhan.app'; frozen=$((frozen + 1)); echo "THE SIMULATED PHONE FROZE"; why_frozen; }
   kill $log 2>/dev/null
   # On a frozen phone every app stops answering, ours too: only a crash counts then, and not one because Android itself died.
