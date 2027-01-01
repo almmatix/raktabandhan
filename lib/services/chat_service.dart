@@ -230,10 +230,12 @@ class ChatService {
 
   /// Block: closes the conversation for both people. Calls and messages
   /// are refused from then on (rules check `chat_closed_by`).
-  Future<void> closeChat(String requestId) => _request(requestId).update({
+  /// Now or not at all: waiting in the phone's outbox it would say "closed"
+  /// while the other person can still write and call.
+  Future<void> closeChat(String requestId) => Backend.instance.act((tx) async => tx.update(_request(requestId), {
         'chat_closed_by': _uid,
         'chat_closed_at': FieldValue.serverTimestamp(),
-      });
+      }));
 
   Future<void> report({
     required String requestId,

@@ -1,5 +1,7 @@
 // What people type by hand, as a tester did on 1 January 2027: a number with
 // its country code, an email with one dot too many, a page with a keyboard.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:rakta_bandhan/services/indian_mobile.dart';
 import 'package:rakta_bandhan/widgets/every_minute.dart';
 import 'package:rakta_bandhan/widgets/pick_photo.dart';
 import 'package:rakta_bandhan/widgets/rb_ui.dart';
+import 'package:rakta_bandhan/widgets/say_while.dart';
 import 'package:rakta_bandhan/widgets/tap_guard.dart';
 
 class _Age extends StatefulWidget {
@@ -99,6 +102,26 @@ void main() {
     expect(find.bySemanticsLabel('Show the posts you hid'), findsOneWidget);
     expect(find.bySemanticsLabel('A story'), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('a report says at once that it is on its way, then how it went', (tester) async {
+    late BuildContext page;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {
+      page = context;
+      return const SizedBox();
+    }))));
+    for (final (error, said) in [(null, 'Sent'), (TimeoutException(null), kNoConnectionMessage), (StateError('x'), 'Not sent')]) {
+      final answer = Completer<void>();
+      final went = sayWhile(page, 'Sending…', () => answer.future, done: 'Sent', failed: 'Not sent');
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 9));
+      expect(find.text('Sending…'), findsOneWidget);
+      error == null ? answer.complete() : answer.completeError(error);
+      expect(await went, error == null);
+      await tester.pumpAndSettle();
+      expect(find.text('Sending…'), findsNothing);
+      expect(find.text(said), findsOneWidget);
+    }
   });
 
   testWidgets('a phone without a camera app says so', (tester) async {

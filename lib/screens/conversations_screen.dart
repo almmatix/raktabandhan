@@ -297,7 +297,7 @@ class _ConversationRow extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    c.amRequester ? 'Your ${c.bloodGroup} request' : 'You’re donating ${c.bloodGroup}',
+                    c.amRequester ? 'Your ${c.bloodGroup} request' : 'Their ${c.bloodGroup} request',
                     style: const TextStyle(fontSize: 11.5, color: AppColors.mutedInk),
                   ),
                 ],

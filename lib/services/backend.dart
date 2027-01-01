@@ -103,7 +103,9 @@ const kReportedRequestsKey = 'reported_requests';
 /// How long raising a request, accepting, releasing or confirming may take
 /// before the app says it's offline and gives the button back.
 const kActionTimeout = Duration(seconds: 10);
-const kNoConnectionMessage = 'No connection. Try again.';
+/// Also when only the answer got lost: then it did go through, and the pages,
+/// which follow the server, show it once the phone is online.
+const kNoConnectionMessage = 'No connection. Once you’re online, check if it went through. If not, try again.';
 
 /// The rules refuse a request or an accept under a name over 100 characters.
 const kMaxNameLength = 60;
@@ -1779,7 +1781,7 @@ class Backend {
     final ref = _db.collection('community_stories').doc(storyId);
     final path = (await ref.get()).data()?['image_path'] as String?;
     if (path != null && kEdgeUrl.isNotEmpty) await _edge.deleteMedia(path);
-    await ref.delete();
+    await act((tx) async => tx.delete(ref));
   }
 
   /// Report a community post for review (Apple guideline 1.2 — user

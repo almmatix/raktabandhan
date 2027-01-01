@@ -26,7 +26,11 @@ abstract final class PushType {
 class PushTarget {
   final String type;
   final String? requestId;
-  const PushTarget(this.type, this.requestId);
+
+  /// A message to everyone: there is no page with it, so a tap shows the text.
+  final String title;
+  final String text;
+  const PushTarget(this.type, this.requestId, {this.title = '', this.text = ''});
 }
 
 /// A push that arrived while the app was on screen, shown as an in-app
@@ -275,5 +279,5 @@ class PushService with WidgetsBindingObserver {
   }
 
   static PushTarget _targetOf(Map<String, dynamic> data) =>
-      PushTarget(data['type'] as String? ?? PushType.broadcast, data['requestId'] as String?);
+      PushTarget(data['type'] as String? ?? PushType.broadcast, data['requestId'] as String?, title: data['title'] as String? ?? '', text: data['body'] as String? ?? '');
 }

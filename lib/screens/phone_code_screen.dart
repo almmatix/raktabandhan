@@ -42,7 +42,7 @@ Future<bool> confirmPhoneOnWhatsApp(BuildContext context, {required String phone
 /// The rules enforce the same thing, so a failed read just lets them decide.
 Future<bool> ensurePhoneConfirmed(BuildContext context) async {
   try {
-    final check = await Backend.instance.phoneCheck().timeout(const Duration(seconds: 5));
+    final check = await Backend.instance.phoneCheck().timeout(const Duration(seconds: 3));
     if (!check.required) return true;
     final donor = (await Backend.instance.myDonorDoc()).data();
     if (Backend.phoneConfirmed(donor)) return true;

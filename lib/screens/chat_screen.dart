@@ -19,6 +19,7 @@ import '../widgets/pressable.dart';
 import 'call_screen.dart';
 import '../widgets/rb_icon.dart';
 import '../widgets/rb_ui.dart';
+import '../widgets/say_while.dart';
 
 /// In-app chat between the requester and the donor on one matched request.
 ///
@@ -241,14 +242,13 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
     if (reason == null || !mounted) return;
-    try {
-      await ChatService.instance.report(requestId: widget.requestId, reportedUid: peer.uid, reason: reason);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report sent. You can also block to end this chat.')));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not send the report. Please try again.')));
-    }
+    await sayWhile(
+      context,
+      'Sending the report…',
+      () => ChatService.instance.report(requestId: widget.requestId, reportedUid: peer.uid, reason: reason),
+      done: 'Report sent. You can also block to end this chat.',
+      failed: 'Could not send the report. Please try again.',
+    );
   }
 
   /// Phone numbers stay private unless the person chooses to share theirs.
@@ -283,12 +283,7 @@ class _ChatScreenState extends State<ChatScreen> {
       cancelLabel: 'Not now',
     );
     if (!confirmed || !mounted) return;
-    try {
-      await ChatService.instance.closeChat(widget.requestId);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not close this chat. Please try again.')));
-    }
+    await sayWhile(context, 'Closing the chat…', () => ChatService.instance.closeChat(widget.requestId), failed: 'Could not close this chat. Please try again.');
   }
 
   @override

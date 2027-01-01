@@ -66,7 +66,7 @@ Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an
 - [ ] **Create request, missing required field** — *Expected:* cannot submit; field highlighted. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Create request with location permission denied** — *Expected:* search or pin-picker works; no demo-city location stored. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Double-tap submit** — *Expected:* one request created. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Network failure on submit** — *Expected:* "No connection. Try again."; the request never goes out later by itself; trying again sends exactly one. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Network failure on submit** — *Expected:* "No connection. …"; the request never goes out later by itself; trying again sends exactly one. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **One open request** — *Expected:* shows in "Yours"; Messages empty state says "Your request is active". *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Multiple open requests** — *Expected:* all listed; Messages says "Your requests are active" → View my requests. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Cancel request** — *Expected:* goes through the confirm sheet; status `cancelled`; matched donor informed **[Functions]**. *Actual:* · *Status:* Not tested · *Notes:*
@@ -93,7 +93,7 @@ Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an
 
 - [x] **Donor confirms once** — *Expected:* `donor_confirmed_at` set and the requester asked to confirm; the 90-day rest and `donation_history` (hospital + group) come only when both have confirmed. *Actual:* "Saved. Waiting for Priya to confirm they received it." Rest and record came only after Priya confirmed. · *Status:* Passed · *Notes:*
 - [x] **Donor confirms twice (double-tap / retry)** — *Expected:* second call is a no-op; one history entry; one cooldown. *Actual:* Three quick taps, and two calls at once: one confirmation, one record, one rest period. · *Status:* Passed · *Notes:*
-- [x] **Donor confirms while offline** — *Expected:* "No connection. Try again."; nothing is saved later behind their back. *Actual:* "No connection. Try again." after 2.5 s; nothing saved, also not 12 s after the internet came back. · *Status:* Passed · *Notes:*
+- [x] **Donor confirms while offline** — *Expected:* "No connection. …"; nothing is saved later behind their back. *Actual:* "No connection. …" after 2.5 s; nothing saved, also not 12 s after the internet came back. · *Status:* Passed · *Notes:*
 - [x] **Donor confirms on a request that is no longer matched to them** — *Expected:* refused. *Actual:* Cancelled: "This request is no longer active." Given to another donor: "This match has ended." Nothing saved. · *Status:* Passed · *Notes:* "Please try again" is gone there since 31 Dec.
 - [x] **Donor confirms first** — *Expected:* request stays `matched`; requester prompted to confirm. *Actual:* Request stayed matched; Priya saw "Arun Kumar says they donated, please confirm" and a red "Confirm donation received". · *Status:* Passed · *Notes:*
 
@@ -203,7 +203,7 @@ Tags: **[Functions]** = needs the deployed Cloud Functions. Sign-in is always an
 ## 15. Network / Firebase failures
 
 - [ ] **Offline read** — *Expected:* saved content shows; what this phone never loaded says "check your internet", never "not found" or an endless spinner. *Actual:* · *Status:* Not tested · *Notes:*
-- [ ] **Offline write** — *Expected:* "No connection. Try again."; nothing queued. Chat messages are the exception: "Sending", then sent in order. *Actual:* · *Status:* Not tested · *Notes:*
+- [ ] **Offline write** — *Expected:* "No connection. …"; nothing queued. Chat messages are the exception: "Sending", then sent in order. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Timeout / slow network** — *Expected:* loading state then error with retry. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **permission-denied** — *Expected:* message suggests signing in again; no raw code shown. *Actual:* · *Status:* Not tested · *Notes:*
 - [ ] **Missing document** — *Expected:* empty/not-found state, no crash. *Actual:* · *Status:* Not tested · *Notes:*

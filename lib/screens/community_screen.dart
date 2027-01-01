@@ -16,6 +16,7 @@ import 'create_experience_screen.dart';
 import 'notifications_screen.dart';
 import 'testimonials_screen.dart';
 import '../widgets/rb_icon.dart';
+import '../widgets/say_while.dart';
 
 /// Community tab root. Stories are real: they live in `community_stories`
 /// and are posted from CreateExperienceScreen. Likes/comments/leaderboard
@@ -348,12 +349,7 @@ class _CommunityScreenState extends State<CommunityScreen> {
         );
       case 'delete':
         if (!await _confirmDeleteStory() || !mounted) return;
-        try {
-          await Backend.instance.deleteMyStory(id);
-          messenger.showSnackBar(const SnackBar(content: Text('Story deleted.')));
-        } catch (_) {
-          messenger.showSnackBar(const SnackBar(content: Text('Could not delete the story. Please try again.')));
-        }
+        await sayWhile(context, 'Deleting the story…', () => Backend.instance.deleteMyStory(id), done: 'Story deleted.', failed: 'Could not delete the story. Please try again.');
       case 'report':
         final reason = await showRbSheet<String>(
           context,
@@ -382,13 +378,14 @@ class _CommunityScreenState extends State<CommunityScreen> {
             ],
           ),
         );
-        if (reason == null) return;
-        try {
-          await Backend.instance.reportStory(id, reason: reason);
-          messenger.showSnackBar(const SnackBar(content: Text('Thanks — our team will review this post.')));
-        } catch (_) {
-          messenger.showSnackBar(const SnackBar(content: Text('Could not send the report. Please try again.')));
-        }
+        if (reason == null || !mounted) return;
+        await sayWhile(
+          context,
+          'Sending the report…',
+          () => Backend.instance.reportStory(id, reason: reason),
+          done: 'Thanks — our team will review this post.',
+          failed: 'Could not send the report. Please try again.',
+        );
       case 'hide':
         final author = data['author_uid'] as String?;
         if (author == null) return;

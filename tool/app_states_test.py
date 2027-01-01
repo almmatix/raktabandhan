@@ -237,6 +237,17 @@ def offline_cancel():
     time.sleep(10); assert get(f'requests/{rid}')['status'] == 'open', 'it was cancelled later, by itself'
 
 @check
+def offline_accept():
+    """Accepting with no internet: it says so, doesn't happen later by itself, and a second try on the same page works."""
+    quiet_start(); opened(); rid = ask('offline_a'); show('detail', rid); tap('Accept &amp; help', 12)
+    def agree():
+        for item in ('I am 18', 'I weigh', 'I feel well', 'No tattoo', 'My last donation', 'I’m not pregnant'): tap(item)
+    agree()
+    with no_internet(): tap('Yes, I will go'); s = says('No connection', 18); shot('offline_accept'); assert not any('expecting you' in t for t in s), list(s)
+    time.sleep(12); assert get(f'requests/{rid}')['status'] == 'open', 'accepted later, by itself'
+    tap('Accept &amp; help', 12); agree(); tap('Yes, I will go'); past_safety('expecting you'); assert get(f'requests/{rid}')['matched_donor_id'] == ME
+
+@check
 def offline_request():
     """A request sent with no internet is refused at once, never goes out later, and trying again with a double tap sends exactly one."""
     quiet_start(); opened(); show('ask'); find('Alert nearby donors')
@@ -257,7 +268,7 @@ def offline_tapped_alert():
 def pin_confirmed_at_once():
     """The map is moved and confirmed at once: the old address never goes with the new place."""
     def address(): s = list(screen()); return next((t for t in s[s.index('Where is the blood needed?') + 1:] if 'GPS' not in t), '')
-    def settled(): a = address(); return a if a and not a.startswith(('Move the map', 'Finding')) else None
+    def settled(): a = address(); return a if a and not a.startswith(('Move the map', 'Finding', 'Search for')) else None
     quiet_start(); opened(); show('ask'); tap('Where'); tap('Pin exact spot on map'); find('Use this location', 12); before = until(settled, 15, 'the first address')
     w, h = map(int, re.findall(r'(\d+)x(\d+)', sh('wm size'))[-1]); x, y = find('Use this location')
     sh(f'input swipe {w // 2} {int(h * .3)} {w // 2} {int(h * .6)} 200; input tap {x} {y}; input tap {x} {y}'); shot('pin_at_once'); find('Use this location', 3)

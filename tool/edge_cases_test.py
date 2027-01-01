@@ -320,7 +320,7 @@ def wrote(text, by=OTHER, rid=REQ): message(text); update(f'requests/{rid}', {'l
 def conversation_row():
     """A conversation: name, what it is about, the last message; a new one is marked until it is opened; after the donation it moves to "Earlier" and is closed."""
     clear_chat(); opened(); wrote('On my way down'); s = until(lambda: any('unread' in t for t in screen()) and screen(), 10, 'the unread mark'); shot('unread_badge')
-    icon('Messages'); s = says('Priya Sharma'); assert any('On my way down' in t for t in s) and any('You’re donating A+' in t for t in s) and any('unread' in t for t in s), list(s); shot('unread_row')
+    icon('Messages'); s = says('Priya Sharma'); assert any('On my way down' in t for t in s) and any('Their A+ request' in t for t in s) and any('unread' in t for t in s), list(s); shot('unread_row')
     tap('Conversation with Priya Sharma'); says('On my way down'); find('(input)'); time.sleep(2); key('BACK'); time.sleep(1.5); never('unread'); shot('read_row')
     update(f'requests/{REQ}', {'status': 'fulfilled', 'fulfilled_at': now(), 'donor_confirmed_at': now(), 'requester_confirmed_at': now()}); says('Earlier', 8); says('Priya Sharma'); shot('earlier_row'); tap('Conversation with Priya Sharma'); says('Donation completed'); never('(input)'); shot('closed_chat')
 
@@ -446,11 +446,14 @@ def other_peoples_stories():
 
 @check
 def story_by_hand():
-    """Write, change and delete a story by hand."""
+    """Write, change and delete a story by hand. Deleting without internet says so, and the story stays."""
     quiet_start(); wipe('community_stories'); opened(); tap('Community'); press('Share your donation story'); says('Share an experience'); shot('story_form'); write('I gave blood for the first time'); press('Gratitude'); shot('story_filled'); press('Share experience'); says('Shared with the community.', 10); (sid, d), = ls('community_stories').items()
     assert (d['author_username'], d['topic'], d['body']) == (ME, 'Gratitude', 'I gave blood for the first time') and 'Arun' not in str(d), d; says('@lab_me'); shot('story_posted'); reach('I gave blood')
     icon('Story options', card=0); tap('Edit story'); says('Your story'); write('It was easy', clear=True); press('Save changes'); says('Story updated.', 10); says('edited'); says('It was easy'); shot('story_edited'); assert get(f'community_stories/{sid}')['body'] == 'It was easy'
-    time.sleep(4); icon('Story options', card=0); tap('Delete story'); says('Delete this story?'); shot('story_delete_asks'); tap('Delete'); until(lambda: not ls('community_stories'), 8, 'the story to go'); says('No stories yet', 8)
+    time.sleep(4)
+    with no_internet(): icon('Story options', card=0); tap('Delete story'); says('Delete this story?'); tap('Delete'); says('No connection', 18); says('It was easy'); shot('story_delete_offline')
+    time.sleep(10); assert ls('community_stories'), 'deleted later by itself'; says('It was easy')
+    icon('Story options', card=0); tap('Delete story'); says('Delete this story?'); shot('story_delete_asks'); tap('Delete'); until(lambda: not ls('community_stories'), 8, 'the story to go'); says('No stories yet', 8)
 
 def testimonial_sheet(): tap('Community'); press('Testimonials'); tap('Add a testimonial', 10); return says('Your testimonial')
 
@@ -648,6 +651,31 @@ def deleted_and_back():
     """Delete my account, and Back while it works: the sign-in page comes all the same, not an app without an account."""
     quiet_start(); opened(); open_my_page('Settings, your data &amp; account'); press('Delete my account'); time.sleep(1); tap('Delete my account'); time.sleep(.5); sh('input keyevent 4')
     find('Send me a code', 60); shot('deleted_and_back'); assert not get(f'donors/{ME}')
+
+@check
+def alerts_are_not_messages():
+    """An alert that arrives with the app open looks like an alert: "View", never "Reply", which is for people. A message to everyone can be read whole, from there and from the phone's list."""
+    quiet_start(); opened()
+    TEXT = 'Rotary hall, 9 am. Bring a friend, drink water before, and eat something light. We end at 2 pm.'
+    def seen(kind, title, rid):
+        for last in (False, True):  # it stays 4 seconds, one look at a busy phone can take 9
+            push(kind, '', rid=rid, **{'gcm.n.e': '1', 'gcm.notification.title': title, 'gcm.notification.body': TEXT, 'title': title, 'body': TEXT, 'gcm.notification.android_channel_id': 'general'})
+            try: return says(title, 6)
+            except AssertionError:
+                if last: raise
+    s = seen('request', 'Please confirm the donation', REQ); never('Reply', where=s); assert any('View' in t for t in s), list(s); shot('alert_view'); time.sleep(5)
+    s = seen('broadcast', 'Blood camp on Sunday', ''); never('Reply', where=s); shot('alert_news'); time.sleep(5)
+    home(); time.sleep(1); push('broadcast', '', rid='', **{'gcm.n.e': '1', 'gcm.notification.title': 'Camp moved', 'gcm.notification.body': TEXT, 'title': 'Camp moved', 'body': TEXT, 'gcm.notification.android_channel_id': 'general'})
+    sh('cmd statusbar expand-notifications'); find('Camp moved', 8); tap('Camp moved'); says('We end at 2 pm', 15); find('Close'); shot('alert_news_read'); tap('Close'); find('My Page', 8)
+
+@check
+def chat_without_internet():
+    """Report, and block, without internet: it says so, nobody is told "closed" before it is, and neither goes out later by itself."""
+    quiet_start(); clear_chat(); wipe('reports'); opened(); show('chat'); find('(input)', 10)
+    with no_internet():
+        icon('More'); tap('Report'); says('Report Priya'); tap('Something else'); says('Sending the report', 8); says('No connection', 15); shot('report_offline'); time.sleep(5)
+        icon('More'); tap('Block and close chat'); time.sleep(.7); tap('Block and close'); s = says('Closing the chat', 8); never('You closed this chat', where=s); s = says('No connection', 15); never('You closed this chat', where=s); find('(input)'); shot('block_offline')
+    time.sleep(12); assert not ls('reports') and not get(f'requests/{REQ}').get('chat_closed_by'), 'it went out later by itself'; never('You closed this chat')
 
 @check
 def ages_move_on():

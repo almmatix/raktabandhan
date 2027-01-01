@@ -81,6 +81,24 @@ void main() {
     expect(callLine(missedLine, seconds: null, mine: false), 'Missed voice call');
   });
 
+  testWidgets('only a person can be replied to', (tester) async {
+    late BuildContext page;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {
+      page = context;
+      return const SizedBox();
+    }))));
+    MessageBanner.show(page, name: 'Asha', text: 'On my way', onOpen: () {});
+    await tester.pumpAndSettle();
+    expect(find.text('Reply'), findsOneWidget);
+    MessageBanner.show(page, name: 'Please confirm the donation', text: 'Did it happen?', notice: true, action: 'View', onOpen: () {});
+    await tester.pumpAndSettle();
+    expect(find.text('Reply'), findsNothing);
+    expect(find.text('PC'), findsNothing, reason: 'the initials of a headline');
+    expect(find.text('View'), findsOneWidget);
+    MessageBanner.clearNotes(page);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('no old note lies over a call page', (tester) async {
     late BuildContext page;
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) {

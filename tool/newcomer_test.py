@@ -143,7 +143,8 @@ def one_location_question():
     def no(): return next((p for t, p in screen().items() if t in ('Don’t allow', "Don't allow", 'Deny')), None)
     x = until(no, 15, 'the question of Android'); sh(f'input tap {x[0]} {x[1]}'); end = time.time() + 6
     while time.time() < end: assert not no(), 'Android asks again'; time.sleep(.5)
-    says('Where do you usually live or work?'); shot('asked_once')
+    says('Where do you usually live or work?'); says('Search for the place above'); shot('asked_once'); assert not can_press('Use this area'), 'a place nobody chose can be confirmed'
+    w, h = size(); sh(f'input swipe {w // 2} {h // 2} {w // 2 - w // 4} {h // 2 - h // 8} 400'); until(lambda: can_press('Use this area'), 15, 'the button, once the map was moved'); shot('moved_by_hand')
 
 @check
 def register_once():

@@ -20,7 +20,10 @@ import '../services/chat_service.dart';
 import '../services/native_call.dart';
 import '../services/push_service.dart';
 import '../services/urgent_alert_service.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_text_styles.dart';
 import 'message_banner.dart';
+import 'rb_ui.dart';
 
 /// Mounted once inside the signed-in tab shell. Listens for what must reach
 /// the user whatever screen is up:
@@ -243,23 +246,50 @@ class _LiveEventsHostState extends State<LiveEventsHost> with WidgetsBindingObse
     }
     // Urgent requests already ring in-app through UrgentAlertService.
     if (notice.target.type == PushType.urgentRequest) return;
+    final target = notice.target;
+    final fromPerson = target.type == PushType.chat || target.type == PushType.call;
+    final opens = (target.requestId ?? '').isNotEmpty || target.type == PushType.supportReply || _isNews(target);
     MessageBanner.show(
       context,
       name: notice.title,
       text: notice.body,
-      onOpen: () => _openTarget(notice.target),
+      notice: !fromPerson,
+      action: fromPerson ? 'Reply' : opens ? 'View' : null,
+      onOpen: () => _openTarget(target),
     );
   }
+
+  static bool _isNews(PushTarget target) => target.type == PushType.broadcast && target.text.isNotEmpty;
 
   /// Opens the screen a notification is about.
   Future<void> _openTarget(PushTarget target) async {
     if (!mounted) return;
+    if (_isNews(target)) {
+      await showRbSheet<void>(
+        context,
+        (sheet) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(target.title, style: AppTextStyles.display(fontSize: 22, color: AppColors.ink)),
+              const SizedBox(height: 10),
+              Text(target.text, style: const TextStyle(fontSize: 14.5, color: AppColors.ink2, height: 1.5)),
+              const SizedBox(height: 20),
+              ElevatedButton(onPressed: () => Navigator.pop(sheet), child: const Text('Close')),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
     if (target.type == PushType.supportReply) {
       Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MyReportsScreen()));
       return;
     }
     final requestId = target.requestId;
-    if (!mounted || requestId == null) return;
+    if (!mounted || requestId == null || requestId.isEmpty) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     if (target.type == PushType.chat || target.type == PushType.call) {

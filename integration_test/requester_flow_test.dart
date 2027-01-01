@@ -50,9 +50,7 @@ void main() {
     if (refuses) {
       // No GPS: the hospital is put on the map by hand.
       await tapWhenReady(t, find.text('Pin exact spot on map'));
-      await waitFor(t, find.text('Use this location'), why: 'the map to pin the hospital on');
-      await pumpFor(t, const Duration(seconds: 3));
-      await tapWhenReady(t, find.text('Use this location'));
+      await pinByHand(t, 'Use this location');
     }
     // Else the location fills in from GPS; the button enables once it has.
     final submit = find.widgetWithText(ElevatedButton, 'Alert nearby donors');

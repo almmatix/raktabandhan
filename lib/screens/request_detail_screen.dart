@@ -16,6 +16,7 @@ import 'match_contact_screen.dart';
 import 'phone_code_screen.dart';
 import '../widgets/rb_icon.dart';
 import '../widgets/rb_ui.dart';
+import '../widgets/say_while.dart';
 
 String _timeAgo(DateTime time) {
   final diff = DateTime.now().difference(time);
@@ -109,16 +110,19 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with EveryMin
       ),
     );
     if (reason == null || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
+    final sent = await sayWhile(
+      context,
+      'Sending the report…',
+      () => Backend.instance.reportRequest(widget.requestId, reason: reason),
+      done: 'Thanks — our team will review this request.',
+      failed: 'Could not send the report. Please try again.',
+    );
+    if (!sent) return;
+    if (mounted) setState(() => _reported = true);
     try {
-      await Backend.instance.reportRequest(widget.requestId, reason: reason);
-      setState(() => _reported = true);
-      messenger.showSnackBar(const SnackBar(content: Text('Thanks — our team will review this request.')));
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(kReportedRequestsKey, [...?prefs.getStringList(kReportedRequestsKey), widget.requestId]);
-    } catch (_) {
-      if (!_reported) messenger.showSnackBar(const SnackBar(content: Text('Could not send the report. Please try again.')));
-    }
+    } catch (_) {}
   }
 
   Future<void> _handleAccept(String place) async {
@@ -337,7 +341,7 @@ class _RequestDetailScreenState extends State<RequestDetailScreen> with EveryMin
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.textSecondary, height: 1.45)),
-              if (button != null) ...[const SizedBox(height: 16), button],
+              if (button != null) ...[const SizedBox(height: 16), SizedBox(width: double.infinity, child: button)],
             ],
           ),
         ),

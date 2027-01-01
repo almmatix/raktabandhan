@@ -19,6 +19,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:rakta_bandhan/screens/location_picker_screen.dart';
 
 const host = '10.0.2.2';
 const project = 'rakta-bandhan-india';
@@ -72,6 +73,21 @@ Future<void> waitFor(WidgetTester t, Finder f, {Duration timeout = const Duratio
   }
   await snap(t, 'zz_timeout');
   throw TestFailure('Timed out waiting for ${why ?? f}');
+}
+
+/// Moves the map, without which a spot nobody chose can't be confirmed, and
+/// presses the button named [confirm].
+Future<void> pinByHand(WidgetTester t, String confirm, {String? shot}) async {
+  final button = find.widgetWithText(ElevatedButton, confirm);
+  await waitFor(t, button, why: 'the map');
+  await pumpFor(t, const Duration(seconds: 3));
+  await t.dragFrom(t.getCenter(find.byType(LocationPickerScreen)), const Offset(-80, -80));
+  final ready = DateTime.now().add(const Duration(seconds: 20));
+  while (DateTime.now().isBefore(ready) && t.widget<ElevatedButton>(button).onPressed == null) {
+    await t.pump(const Duration(milliseconds: 300));
+  }
+  if (shot != null) await snap(t, shot);
+  await tapWhenReady(t, button);
 }
 
 Future<void> tapWhenReady(WidgetTester t, Finder f) async {
@@ -223,10 +239,7 @@ Future<String> signUpAndRegister(
   }
   if (find.textContaining('Location pinned').evaluate().isEmpty) {
     await tapWhenReady(t, find.text('Pin on map'));
-    await waitFor(t, find.text('Use this area'));
-    await snap(t, '03b_location_picker');
-    await pumpFor(t, const Duration(seconds: 3));
-    await tapWhenReady(t, find.text('Use this area'));
+    await pinByHand(t, 'Use this area', shot: '03b_location_picker');
   }
   await snap(t, '03_registration');
   await tapWhenReady(t, find.text(bloodGroup));
