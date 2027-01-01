@@ -593,6 +593,25 @@ def edit_details():
     write('9123456780', box=1, clear=True); press('Save changes'); says('Profile updated.', 10); d, p = get(f'donors/{ME}'), get(f'donors_public/{ME}'); assert (d['name'], d['phone'], p['name']) == ('Arun Prakash', '9123456780', 'Arun') and 'phone' not in p, (d, p); shot('details_saved')
 
 @check
+def diag_camera_message():
+    """DIAG"""
+    from PIL import Image
+    bar = lambda name: (lambda im: im.getpixel((20, int(im.height * .93))) < 110)(Image.open(f'{SHOTS}/{name}.png').convert('L'))
+    cams = set(re.findall(r'packageName=([\w.]+)', sh('cmd package query-activities -a android.media.action.IMAGE_CAPTURE'))); out = []
+    try:
+        for c in cams: sh(f'pm disable-user --user 0 {c}')
+        for i in range(8):
+            closed(); opened(); open_my_page('Personal information'); told = []
+            for j in range(2):
+                press('Upload'); tap('Take a photo'); hit = []
+                for k in range(5): shot(f'diag_{i}_{j}_{k}'); hit.append(bar(f'diag_{i}_{j}_{k}'))
+                told.append(any(hit)); time.sleep(4)
+            out.append(told); print('    DIAG', i, told)
+    finally:
+        for c in cams: sh(f'pm enable {c}')
+    print('\n'.join('    ' + l for l in sh('logcat -d | grep DIAG').splitlines()[-400:])); assert all(all(t) for t in out), out
+
+@check
 def available_switch():
     """Off and on: saved for me and for those who search; during the rest period it stays off and says why."""
     both = lambda want: (get(f'donors/{ME}')['is_available'], get(f'donors_public/{ME}')['is_available']) == (want, want)
@@ -632,7 +651,7 @@ def id_photo():
     if not any(t.startswith('Choose from gallery') for t in s): press('Upload')
     for again in range(3):
         tap('Choose from gallery'); until(lambda: PKG not in top(), 12, 'the gallery'); time.sleep(3); shot('id_gallery'); w, h = size(); all_ = nodes()
-        pic = next((n for n in all_ if n['name'].startswith('Photo ') and n['y'] > h * .3 and n['clickable'] == 'true'), None) or next((n for n in all_ if n['clickable'] == 'true' and n['y'] > h * .3 and n['x'] < w * .4 and not n['name']), None)
+        pic = next((n for n in all_ if n['name'].startswith('Photo taken')), None) or next((n for n in all_ if n['clickable'] == 'true' and n['y'] > h * .3 and n['x'] < w * .4 and not n['name']), None)
         if not pic and 'Show roots' in screen():  # by hand then: the menu, Downloads, the file
             tap('Show roots'); time.sleep(1); shot('id_roots')
             if 'Downloads' in screen(): tap('Downloads'); time.sleep(2); shot('id_downloads'); pic = next((n for n in nodes() if n['name'].startswith('id_card')), None)
@@ -776,7 +795,6 @@ def emergency_contact():
 @check
 def no_camera_app():
     """A phone without a camera: "Take a photo" says so, for the ID and for the profile picture."""
-    for p in re.findall(r'package:(\S*camera\S*)', sh('pm list packages -d')): sh(f'pm enable {p}')  # a phone switched off within seconds of the first try forgets that it was on again
     cams = set(re.findall(r'packageName=([\w.]+)', sh('cmd package query-activities -a android.media.action.IMAGE_CAPTURE'))); print('    cameras:', cams); assert cams
     try:
         for c in cams: sh(f'pm disable-user --user 0 {c}')

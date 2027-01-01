@@ -906,6 +906,7 @@ def main(words):
     sh(f'pm clear {PKG}')  # a saved sign-in is worthless once the Auth emulator has restarted
     for p in ('POST_NOTIFICATIONS', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION'): sh(f'pm grant {PKG} android.permission.{p}')
     sh(f'svc power stayon true; locksettings set-pin {PIN}; settings put global window_animation_scale 0; settings put global transition_animation_scale 0'); adb('emu', 'geo', 'fix', '80.27', '13.08')
+    for p in re.findall(r'package:(\S*camera\S*)', sh('pm list packages -d')): sh(f'pm enable {p}')  # no_camera_app puts it back, but a phone switched off within seconds of that forgets it
     sh('settings put system vibrate_when_ringing 1; settings put system ring_vibration_intensity 2')  # the person's own choice, off at first before Android 12 and on some simulated 12s
     sh('settings put global wifi_scan_always_enabled 1')  # else Google's "turn on device location" covers the app whenever Wi-Fi is off
     seed(); serve()

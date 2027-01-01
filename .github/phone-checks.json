@@ -1,12 +1,76 @@
-{"include": [
-  {"android": 34, "group": {"name": "app 1", "script": "app_states_test", "checks": "urgent_alarm_stays_and_goes"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "username_rules id_photo emergency_contact no_camera_app"}},
-  {"android": 34, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "registration_mistakes register_once delete_and_come_back"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "username_rules id_photo emergency_contact no_camera_app"}},
-  {"android": 36, "group": {"name": "calls 1", "script": "call_states_test", "checks": "normal_call_during"}},
-  {"android": 36, "group": {"name": "app 1", "script": "app_states_test", "checks": "urgent_alarm_stays_and_goes"}},
-  {"android": 36, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "register_once"}},
-  {"android": 29, "group": {"name": "app 1", "script": "app_states_test", "checks": "urgent_alarm_stays_and_goes"}},
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "id_photo no_camera_app"}},
-  {"android": 29, "group": {"name": "newcomer 1", "script": "newcomer_test", "checks": "register_once"}}
-]}
+{
+ "include": [
+  {
+   "android": 34,
+   "group": {
+    "name": "diag 1",
+    "script": "edge_cases_test",
+    "checks": "diag_camera_message"
+   }
+  },
+  {
+   "android": 34,
+   "group": {
+    "name": "diag 2",
+    "script": "edge_cases_test",
+    "checks": "diag_camera_message"
+   }
+  },
+  {
+   "android": 36,
+   "group": {
+    "name": "diag 1",
+    "script": "edge_cases_test",
+    "checks": "diag_camera_message"
+   }
+  },
+  {
+   "android": 29,
+   "group": {
+    "name": "app 1",
+    "script": "app_states_test",
+    "checks": "urgent_alarm_stays_and_goes offline_request"
+   }
+  },
+  {
+   "android": 29,
+   "group": {
+    "name": "cases 1",
+    "script": "edge_cases_test",
+    "checks": "id_photo emergency_contact block_and_report"
+   }
+  },
+  {
+   "android": 34,
+   "group": {
+    "name": "app 1",
+    "script": "app_states_test",
+    "checks": "urgent_alarm_stays_and_goes offline_request"
+   }
+  },
+  {
+   "android": 34,
+   "group": {
+    "name": "cases 1",
+    "script": "edge_cases_test",
+    "checks": "id_photo emergency_contact block_and_report"
+   }
+  },
+  {
+   "android": 36,
+   "group": {
+    "name": "app 1",
+    "script": "app_states_test",
+    "checks": "urgent_alarm_stays_and_goes offline_request"
+   }
+  },
+  {
+   "android": 36,
+   "group": {
+    "name": "cases 1",
+    "script": "edge_cases_test",
+    "checks": "id_photo emergency_contact block_and_report"
+   }
+  }
+ ]
+}

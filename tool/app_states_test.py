@@ -52,9 +52,13 @@ def in_picture(label, name):
     """Where [label] stands in the picture [name], read by Tesseract (only on GitHub's machines), or None.
     Reading Android's own list turns the app's screen-reader mode on and off, and the page is built anew: what appeared a moment ago is then often missing from the list."""
     if not shutil.which('tesseract'): return None
-    plain = lambda w: w.replace('’', "'").strip('.,:;!?“”"|')
-    rows = [r.split('\t') for r in subprocess.run(['tesseract', dark_on_light(name), 'stdout', '--psm', '11', 'tsv'], capture_output=True, timeout=60).stdout.decode('utf-8', 'replace').splitlines()[1:]]
-    words = [(plain(r[11]), int(r[6]) + int(r[8]) // 2, int(r[7]) + int(r[9]) // 2) for r in rows if len(r) > 11 and plain(r[11])]; want = [plain(w) for w in label.split()]
+    plain = lambda w: w.replace('’', "'").strip('.,:;!?“”"|'); want = [plain(w) for w in label.split()]
+    for picture in (lambda: f'{SHOTS}/{name}.png', lambda: dark_on_light(name)):  # as it is, and then again for light words on a dark bar: turned round, the words on a light button are lost
+        if at := in_this_picture(want, plain, picture()): return at
+
+def in_this_picture(want, plain, path):
+    rows = [r.split('\t') for r in subprocess.run(['tesseract', path, 'stdout', '--psm', '11', 'tsv'], capture_output=True, timeout=60, env={**os.environ, 'OMP_THREAD_LIMIT': '1'}).stdout.decode('utf-8', 'replace').splitlines()[1:]]
+    words = [(plain(r[11]), int(r[6]) + int(r[8]) // 2, int(r[7]) + int(r[9]) // 2) for r in rows if len(r) > 11 and plain(r[11])]
     return next(((words[i + len(want) // 2][1], words[i][2]) for i in range(len(words) - len(want) + 1) if [w[0] for w in words[i:i + len(want)]] == want), None)
 
 def says(text, wait=8):
@@ -65,11 +69,6 @@ def says(text, wait=8):
         shot('read')
         if at := in_picture(text, 'read'): print(f'    "{text}" read from the picture'); return {**s, text: at}
         assert time.time() < end, f'the screen should say "{text}", it says: ' + ' | '.join(s).replace('&#10;', ' ')[:400]
-
-def sees(text, seconds):
-    """[says] for a page that never stands still: Android's list waits for that, up to ten seconds a time. Pictures don't."""
-    if not shutil.which('tesseract'): return says(text, seconds)
-    until(lambda: shot('read') or in_picture(text, 'read'), seconds, f'"{text}" on the screen')
 
 def flashes(text, seconds=7):
     """A message that is gone after four seconds: one picture after another first, all of them read afterwards."""
@@ -227,9 +226,13 @@ def resting_donor_is_told_first():
 @check
 def urgent_alarm_stays_and_goes():
     """The full-screen alarm stays, also with animations off (as on these phones), and closes when somebody else accepts."""
-    quiet_start(); update(f'donors/{ME}', {'urgent_alerts': True}); opened(); rid = ask(f'alarm_{int(time.time())}'); sees('View request', 25); time.sleep(12); sees('View request', 8); shot('urgent_alarm')
-    update(f'requests/{rid}', {'status': 'matched', 'matched_donor_id': THIRD, 'matched_donor_name': 'Meena Iyer', 'matched_at': now()})
-    sees('Near you', 10); assert 'View request' not in ' '.join(screen()), 'the alarm is still there'
+    from PIL import Image
+    def dark(name): im = Image.open(f'{SHOTS}/{name}.png').convert('L'); return im.getpixel((6, im.height // 2)) < 110  # the alarm is, the page under it isn't
+    quiet_start(); update(f'donors/{ME}', {'urgent_alerts': True}); opened(); rid = ask(f'alarm_{int(time.time())}'); at = []; end = time.time() + 30
+    while time.time() < end: at.append(time.time()); shot(f'alarm_{len(at) - 1}'); time.sleep(2)  # only looked at afterwards: the page never stands still, and reading it takes longer than it stays
+    update(f'requests/{rid}', {'status': 'matched', 'matched_donor_id': THIRD, 'matched_donor_name': 'Meena Iyer', 'matched_at': now()}); time.sleep(6); shot('alarm_over')
+    seen = [dark(f'alarm_{i}') for i in range(len(at))]; assert True in seen and all(seen[seen.index(True):]) and at[-1] - at[seen.index(True)] > 12, f'the alarm on the screen, every 2 seconds: {seen}'
+    assert not dark('alarm_over'), 'the alarm is still there'; assert not shutil.which('tesseract') or in_picture('View request', f'alarm_{len(at) - 1}'), 'no "View request" on it'
 
 @check
 def double_tap_on_screen():

@@ -2,7 +2,7 @@
 
 Final regression checklist for real-device and Firebase testing. Based on the current implementation (see `CLAUDE.md`), not on planned features.
 
-**Run on 25 December 2026** by six testers, each using the app in a different way, on a simulated Android phone with a second and a third person in a browser, all against the local emulators. *Blocked* means it needs a real phone or the live services. A case not run yet says *Not tested*. Only mark *Passed* after running the case on a device or against the emulators/live project, and record what you saw under *Actual*.
+**Run from 28 December 2026 to 1 January 2027**, against local Firebase emulators with test people only: by six testers, each using the app in a different way, on a simulated Android 14 phone with a second and a third person in a browser; and by the automatic checks in `tool/` on GitHub's simulated phones, calls on Android 10 to 16, the rest on 10, 14 and 16. *Notes* names the check that covers a case. No real phone and no live service (email, push from our server, photos, call relay) was used. *Blocked* means it needs a real phone or the live services. A case not run yet says *Not tested*. Only mark *Passed* after running the case on a device or against the emulators/live project, and record what you saw under *Actual*.
 
 How to read a case:
 
