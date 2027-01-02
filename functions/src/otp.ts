@@ -134,12 +134,12 @@ export function checkCode(state: VerifyState | undefined, submittedHash: string,
   return sameHash(state.code_hash, submittedHash) ? 'ok' : 'wrong_code';
 }
 
+/** No space inside the code: a long press then picks all of it. Mail apps run no scripts, so "Copy code" opens website/src/pages/code.astro. */
 export function emailContent(code: string): { subject: string; text: string; html: string } {
-  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
   return {
     subject: `${code} is your Rakta Bandhan code`,
     text:
-      `Your Rakta Bandhan sign-in code is ${spaced}.\n\n` +
+      `Your Rakta Bandhan sign-in code is ${code}.\n\n` +
       'It works for 10 minutes. If you didn’t ask for it, you can ignore this email — nobody can sign in without the code.\n\n' +
       '— Rakta Bandhan, a service project of Rotary Club of Madras Cosmos',
     html: `<!doctype html><html><body style="margin:0;background:#FCF8F2;font-family:Arial,Helvetica,sans-serif;color:#241413">
@@ -148,7 +148,8 @@ export function emailContent(code: string): { subject: string; text: string; htm
 <tr><td style="height:6px;background:#B81E14;border-radius:16px 16px 0 0"></td></tr>
 <tr><td style="padding:28px 28px 8px;font-size:20px;font-weight:bold">Your sign-in code</td></tr>
 <tr><td style="padding:0 28px;font-size:14px;color:#6B534E;line-height:1.5">Enter this code in the Rakta Bandhan app. It works for 10 minutes.</td></tr>
-<tr><td style="padding:22px 28px"><div style="font-size:34px;letter-spacing:8px;font-weight:bold;color:#B81E14;text-align:center;background:#FBF0D9;border-radius:12px;padding:16px 0">${spaced}</div></td></tr>
+<tr><td style="padding:22px 28px"><div style="font-size:34px;letter-spacing:8px;font-weight:bold;color:#B81E14;text-align:center;background:#FBF0D9;border-radius:12px;padding:16px 0">${code}</div></td></tr>
+<tr><td align="center" style="padding:0 28px 22px"><a href="https://raktabandhan.com/code#${code}" style="display:block;background:#B81E14;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none;border-radius:12px;padding:14px 0">Copy code</a></td></tr>
 <tr><td style="padding:0 28px 26px;font-size:12.5px;color:#6B534E;line-height:1.5">Didn’t ask for this? Ignore this email — nobody can sign in without the code. Never share it, not even with someone claiming to be from Rakta Bandhan.</td></tr>
 </table>
 <p style="font-size:11.5px;color:#A2908A;margin-top:16px">Rakta Bandhan · a service project of Rotary Club of Madras Cosmos</p>

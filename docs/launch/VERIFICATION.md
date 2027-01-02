@@ -1,3 +1,66 @@
+# Verification record, 2027-01-02
+
+Source: the working folder that became the commit after `6fceb23`, tested as the branch `testing`. Everything ran on GitHub's machines with simulated phones and local Firebase emulators, with the live addresses blocked. The Cloudflare Worker went live during the night (see the end); nothing else was deployed before this commit.
+
+## Code checks (CI run 53155996780, all 8 jobs passed)
+
+| Check | Result |
+|---|---|
+| Flutter analyzer and app tests | No issues; 186 pass (190 after the fix below) |
+| Firestore and legacy Storage rules | 137 pass |
+| Functions unit tests | 38 pass |
+| Functions emulator smoke, sign-in smoke | Pass |
+| Edge Worker | 27 pass |
+| Website | 12 pass, build without errors |
+| Admin types, lint, build | Pass, 7 lint warnings |
+| Store build (`flutter build appbundle --release`, native Google Maps) | Built, 92.8 MB, without the owner's signing and map keys; permissions audited |
+
+## The app on simulated phones (run 53155996751)
+
+129 phones, 660 checks: the 42 call checks on Android 10, 11, 12, 13, 14, 15 and 16; everything else on 10, 14 and 16. A failed check gets one more try on a freshly started phone.
+
+| Part | Script |
+|---|---|
+| Calls: open, in the background, closed, locked, offline, during a normal phone call | `tool/call_states_test.py` |
+| Two people in the same second, no internet at the buttons, no location | `tool/app_states_test.py` |
+| The cases of `EDGE_CASES.md` | `tool/edge_cases_test.py` |
+| Somebody new, with the app as people get it | `tool/newcomer_test.py` |
+| Four journeys: account, donor, requester, engagement | `tool/journey_test.py` |
+
+- 653 passed, 34 of them only after a second try; nine simulated phones froze and were started again. The app never crashed.
+- 7 did not pass. One was a real fault: on a phone without a camera app, "Take a photo" sometimes said nothing (3 of 32 tries on one Android 14 phone), because the photo plugin sometimes reports "no camera app" as "cancelled". The app now asks Android itself (`NativeCall.hasCamera`, `widgets/pick_photo.dart`), with an app test and a phone check that presses it nine times. The other six were faults of the checks or of the simulated phone: the check looked too slowly (1), a second try met what the first had left behind (2), Google's photo picker has a new layout (2), and the simulated mobile network lost the call (1). Corrected and repeated: all passed (runs 53169574309, 53173681577 and 53178085280).
+
+## Changed after that run, and tested again
+
+- **A donor who is helping somebody is not shown as available** (`updateListing` in `functions/src/accounts.ts`), and My Page says why. Unit test, emulator smoke test, and `helping_donor_not_in_find` and `available_switch` on the phones.
+- **The emergency contact page has a Call button** that opens the phone's dialler with the number saved there. App test, and `emergency_contact` on the phones. The guard that no screen may dial a person's number has this one exception, allowed by the owner.
+- **"Take a photo" without a camera app**, as above.
+
+Run 53178085280 repeated everything except the full call set on Android 10, 14 and 16 (90 phones, 375 checks): 372 passed. The three that did not were `available_switch` on each version: the check did not know yet that somebody who is helping stays hidden, and My Page did not say so. Both corrected; run 53186466079 (18 phones, 36 checks, with every page at the largest text) passed in full, two of them after a second try: once the phone's own keyboard had changed a word, once the check most likely missed a message that shows for four seconds. CI run 53186466160 on the same code: all 8 jobs passed, with 190 app tests, 137 rules tests and 39 functions tests. The full call set was not repeated, as nothing in calls changed.
+
+Before this, six testers, each using the app in a different way, went through it from 28 December to 1 January on a simulated Android 14 phone with a second and a third person in a browser. What they found is fixed, each with a test.
+
+## Not tested
+
+- Two real phones: sound, Bluetooth, push delivery, the camera, battery savers of phone makers.
+- The live project: no real email, push or photo was used. The call relay was tried on its own with its live key (UDP, TCP and TLS), not in a call between two phones.
+- iPhone: never.
+- "Photo storage and call relay" answer "not set up yet" in test builds.
+
+## Still to do before people get the app
+
+The Cloudflare Worker is live since 2 January 2027 (version `e4d228bb`, then the new relay key). The rules, the functions and the admin console followed the same night, after commit `97d1689`, with the owner's yes:
+
+| Part | Result |
+|---|---|
+| Firestore rules and indexes | Live; the 45 indexes already matched; a caller who is not signed in gets 403 everywhere but on `config/app` |
+| Functions | All 18 live, `onStoryCreated` is new; the five callables answer from our code (no 403) |
+| Admin console | Live, still `noindex`, its `/legal/` addresses lead to raktabandhan.com |
+| raktabandhan.com | Published by the push; privacy, terms and guidelines show version 1.5 |
+
+Nobody signed in to the live app for this.
+ The doctor's and the lawyer's approvals, the Play account and the two-phone test are the owner's.
+
 # Verification record, 2026-10-02
 
 Source: branch `feat/prelaunch`. Upstream `origin/master` at `0e19c5d` is included. New UI layouts/assets were preserved; the owner approved wiring missing actions.

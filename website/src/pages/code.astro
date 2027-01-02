@@ -1,0 +1,37 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHero from '../components/PageHero.astro';
+---
+
+<Base title="Your sign-in code | Rakta Bandhan" description="Copy your Rakta Bandhan sign-in code." noindex>
+  <PageHero compact title="Your sign-in code">
+    <div id="have" hidden>
+      <p id="digits" class="digits"></p>
+      <button class="btn" id="copy" type="button">Copy code</button>
+      <p id="copied" role="status"></p>
+      <p class="small">Never share this code, not even with someone who says they are from Rakta Bandhan.</p>
+    </div>
+    <p id="none">Open the newest email from Rakta Bandhan and type its 6 digits into the app.</p>
+  </PageHero>
+</Base>
+
+<script>
+  import '../scripts/code';
+</script>
+
+<style>
+  .digits {
+    margin-block: 20px;
+    font-size: clamp(2.5rem, 12vw, 3.5rem);
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    line-height: 1.1;
+    user-select: all;
+  }
+
+  #copied {
+    min-height: 1.6em;
+    margin-block: 14px;
+    font-weight: 600;
+  }
+</style>

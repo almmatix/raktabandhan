@@ -279,7 +279,7 @@ describe('raising a request', () => {
     await seed((db) => setDoc(doc(db, 'donors/requester'), donorDoc({ username: 'req_one' })));
     await assertSucceeds(raise({ requester_username: 'req_one' }));
     await assertSucceeds(raise({ requester_username: null }));
-    await assertSucceeds(raise({ urgency: 'normal', units_needed: 10, blood_group: 'AB-' }));
+    await assertSucceeds(raise({ urgency: 'normal', units_needed: 2, blood_group: 'AB-' }));
   });
 
   test('sending the same request again cannot start it over', async () => {
@@ -299,7 +299,7 @@ describe('raising a request', () => {
 
   test('values out of range are refused', async () => {
     for (const bad of [
-      { blood_group: 'C+' }, { units_needed: 0 }, { units_needed: 11 }, { units_needed: 1.5 }, { units_needed: '2' },
+      { blood_group: 'C+' }, { units_needed: 0 }, { units_needed: 3 }, { units_needed: 1.5 }, { units_needed: '2' },
       { urgency: 'high' }, { lat: 51.5 }, { lng: -0.12 }, { lat: '13.06' }, { location_label: 'x'.repeat(201) },
       { requester_name: 'x'.repeat(201) }, { requester_username: 42 }, { geohash: 'x'.repeat(13) },
     ]) {

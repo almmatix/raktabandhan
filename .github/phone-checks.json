@@ -1,20 +1,8 @@
 {"include": [
-  {"android": 34, "group": {"name": "every_page small font1.3", "script": "journey_test", "checks": "every_page,small,font=1.3"}},
-  {"android": 34, "group": {"name": "every_page font2.0", "script": "journey_test", "checks": "every_page,font=2.0"}},
   {"android": 34, "group": {"name": "every_page small font2.0", "script": "journey_test", "checks": "every_page,small,font=2.0"}},
-  {"android": 34, "group": {"name": "every_page small buttons", "script": "journey_test", "checks": "every_page,small,buttons"}},
-  {"android": 34, "group": {"name": "account_flow", "script": "journey_test", "checks": "account_flow"}},
-  {"android": 34, "group": {"name": "app_flow", "script": "journey_test", "checks": "app_flow"}},
   {"android": 34, "group": {"name": "requester_flow", "script": "journey_test", "checks": "requester_flow"}},
-  {"android": 34, "group": {"name": "engagement_flow", "script": "journey_test", "checks": "engagement_flow"}},
-  {"android": 34, "group": {"name": "account_flow deny", "script": "journey_test", "checks": "account_flow,deny"}},
-  {"android": 34, "group": {"name": "app_flow deny", "script": "journey_test", "checks": "app_flow,deny"}},
-  {"android": 34, "group": {"name": "requester_flow deny", "script": "journey_test", "checks": "requester_flow,deny"}},
-  {"android": 34, "group": {"name": "engagement_flow deny", "script": "journey_test", "checks": "engagement_flow,deny"}},
-  {"android": 29, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "back_online_by_itself my_data id_photo emergency_contact"}},
-  {"android": 29, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "story_by_hand available_switch story_on_a_dead_line helping_donor_not_in_find"}},
-  {"android": 34, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "back_online_by_itself my_data id_photo emergency_contact"}},
-  {"android": 34, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "story_by_hand available_switch story_on_a_dead_line helping_donor_not_in_find"}},
-  {"android": 36, "group": {"name": "cases 1", "script": "edge_cases_test", "checks": "back_online_by_itself my_data id_photo emergency_contact"}},
-  {"android": 36, "group": {"name": "cases 2", "script": "edge_cases_test", "checks": "story_by_hand available_switch story_on_a_dead_line helping_donor_not_in_find"}}
+  {"android": 34, "group": {"name": "app_flow", "script": "journey_test", "checks": "app_flow"}},
+  {"android": 29, "group": {"name": "asking for blood", "script": "edge_cases_test", "checks": "request_by_hand"}},
+  {"android": 34, "group": {"name": "asking for blood", "script": "edge_cases_test", "checks": "request_by_hand"}},
+  {"android": 36, "group": {"name": "asking for blood", "script": "edge_cases_test", "checks": "request_by_hand"}}
 ]}

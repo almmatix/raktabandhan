@@ -451,7 +451,7 @@ service cloud.firestore {
           && d.requester_name is string && d.requester_name.size() <= 200
           && ownUsername(username)
           && d.blood_group in ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
-          && d.units_needed is int && d.units_needed >= 1 && d.units_needed <= 10
+          && d.units_needed is int && d.units_needed >= 1 && d.units_needed <= 2 // kMaxUnits in the app
           && d.urgency in ['normal', 'urgent', 'critical']
           && d.location_label is string && d.location_label.size() <= 200
           && d.geohash is string && d.geohash.size() <= 12

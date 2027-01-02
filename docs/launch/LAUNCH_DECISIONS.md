@@ -12,7 +12,7 @@ Legend: **Built** = done in the code in this pass · **You** = owner/club action
 | A3 | Upload keystore. Gradle already reads `android/key.properties`; commands are in the step list. Play App Signing on | You |
 | A4 | Move the trial to a paid account well before 25 Jan 2027 (alarm 10 Jan) | You |
 | A5 | Google Cloud budget Rs 3,000/month, alerts at 50/90/100% to 2 emails; Cloudflare usage notification | You |
-| A6 | Rotate the TURN key just before launch | You |
+| A6 | Rotate the TURN key just before launch. Done on 2 January 2027; the old key is deleted | You |
 | A7 | Stay on the Workers free plan at 5,000 monthly users (≈ 25–30k of 100k requests a day); move to Workers Paid ($5) only if daily requests pass ≈ 70k | You |
 | A8 | `raktabandhan.com` on GoDaddy (owner, buying 2026-10-29). DNS on Cloudflare (free) for the Resend records | You |
 | A9 | support@, privacy@, grievance@ forwarded to 2 club members (Cloudflare Email Routing) | You |

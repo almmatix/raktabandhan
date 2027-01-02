@@ -1,5 +1,7 @@
 // Words that didn't fit how a request ended, and a form whose button hid the
 // places it had found. Found by a tester on 1 January 2027.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rakta_bandhan/screens/create_request_screen.dart';
@@ -31,6 +33,20 @@ void main() {
   test('a completed request no longer offers to message or call', () {
     expect(words({'status': 'fulfilled', 'matched_donor_name': 'Priya'})[2], 'Priya accepted');
     expect(words({'status': 'matched', 'matched_donor_name': 'Priya'})[2], contains('message or call'));
+  });
+
+  testWidgets('one request asks for 2 units at most, also when an old one is raised again', (tester) async {
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.lightTheme, home: const CreateRequestScreen(like: {'blood_group': 'A+', 'urgency': 'urgent', 'units_needed': 10})));
+    expect(find.text('2 units, the most per request'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('One unit less'));
+    await tester.pump();
+    expect(find.text('1 unit'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.bySemanticsLabel('One unit more'));
+      await tester.pump();
+    }
+    expect(find.text('2 units, the most per request'), findsOneWidget);
+    expect(File('backend/firestore.rules').readAsStringSync(), contains('d.units_needed <= $kMaxUnits '));
   });
 
   testWidgets('while they type a place, the button makes room for the places found', (tester) async {

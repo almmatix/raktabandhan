@@ -40,6 +40,8 @@ Checked live from outside, without signing in: `/health` returns `{"ok":true}`; 
 
 Not verified: uploads, private-photo access and relay credentials for a real signed-in user and matched request. They need a real sign-in on a phone.
 
+**2 January 2027:** the Worker was deployed again (at most 50 story photos per person; an admin can remove a profile photo) and has a new TURN key. `/health` answers and every private address refuses callers who are not signed in. The relay was tried with the key the live Worker holds, through a private preview that never showed it: connected over UDP, TCP and TLS.
+
 The Worker was redeployed by the owner on 2026-10-02 (version `69ec0db3-6648-4529-b86e-8ba9b0512d22`) so that accounts with an unproven email can upload (until `config/features.email_verified_required` is set); the TURN secrets survived the redeploy.
 
 ## Owner next steps

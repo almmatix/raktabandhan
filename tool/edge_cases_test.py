@@ -208,7 +208,7 @@ def finished_requests():
 def request_by_hand():
     """Every question answered with a finger: the button works only then, and the request says exactly that."""
     quiet_start(); opened(); tap('Need blood yourself?'); says('Who needs blood?'); says('Answer every question to continue'); assert not can_press('Alert nearby donors'), 'it can be sent without answers'; shot('form_empty')
-    tap('One unit more'); tap('B+'); time.sleep(0.6); assert not can_press('Alert nearby donors'), 'it can be sent without how urgent'; tap('Critical'); says('Your number stays private'); shot('form_critical')
+    tap('One unit more'); tap('One unit more'); tap('B+'); time.sleep(0.6); assert not can_press('Alert nearby donors'), 'it can be sent without how urgent'; tap('Critical'); says('Your number stays private'); shot('form_critical')
     until(lambda: can_press('Alert nearby donors'), 30, 'the place to be found'); shot('form_full'); tap('Alert nearby donors'); until(mine, 15, 'the request'); (rid, r), = mine().items()
     assert (r['blood_group'], r['units_needed'], r['urgency'], r['status']) == ('B+', 2, 'critical', 'open') and abs(r['lat'] - 13.08) < .02 and abs(r['lng'] - 80.27) < .02 and not any('phone' in k for k in r), r
     says('earching', 10); shot('form_sent'); key('BACK'); time.sleep(2); shot('form_back')

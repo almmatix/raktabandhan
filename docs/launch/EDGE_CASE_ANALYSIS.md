@@ -43,7 +43,7 @@ Picture 100 people in the app at once: requesters in hospital corridors on weak 
 |---|---|---|---|---|
 | C1 | Panicking family taps Submit twice, or taps again after "No connection" | Two requests, double pushes, or a request that goes out hours later | Button disabled while pending; one id per form, so a retry can't raise a second one; sent within 10 s or not at all, never queued | Built |
 | C2 | Five relatives raise the same request | Donors flooded with duplicates and turn alerts off | Max 2 active and 5 a day per person (server); "Duplicate" report reason | Built; same-patient dedupe across accounts is v1.1 |
-| C3 | Modified app sends 5,000 units / Mars coordinates / a 10,000-character place | Junk in every donor's feed, requests that never expire | Rules validate every field: group, units 1–10, urgency, India bounds, lengths, server timestamps, no extra fields | Built |
+| C3 | Modified app sends 5,000 units / Mars coordinates / a 10,000-character place | Junk in every donor's feed, requests that never expire | Rules validate every field: group, units 1–2, urgency, India bounds, lengths, server timestamps, no extra fields | Built |
 | C4 | Phone clock is 7 hours wrong | Request dies instantly or lives forever | Server resets `expires_at` to created + 6 h; lazy expiry also checks server time | Built |
 | C5 | Raises a request with no donors nearby | Dead end at the worst moment | "We alerted N donors"; at 0, next steps: blood banks, e-RaktKosh, 108/112, 104 (TN), share on WhatsApp | Built |
 | C6 | Believes the app is an emergency service | Delays calling an ambulance | One line on the request screen: not a blood bank; call 108/112 | Built |
