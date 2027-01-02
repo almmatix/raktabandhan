@@ -75,11 +75,12 @@ test('code check: right, wrong, expired, burned, missing', () => {
   assert.equal(checkCode({ attempts: 0 }, good, now), 'no_code');
 });
 
-test('the email shows the code in the subject and body', () => {
+test('the email shows the code in the subject and body, in one piece, with a button to copy it', () => {
   const m = emailContent('012345');
   assert.match(m.subject, /^012345 /);
-  assert.match(m.text, /012 345/);
-  assert.match(m.html, /012 345/);
+  assert.match(m.text, / 012345\./);
+  assert.match(m.html, />012345</);
+  assert.match(m.html, /<a href="https:\/\/raktabandhan\.com\/code#012345"[^>]*>Copy code<\/a>/);
   assert.doesNotMatch(m.text + m.html, /Chennai Capital/, 'the project is Rotary Club of Madras Cosmos only');
 });
 

@@ -237,7 +237,7 @@ Registration, then the **phone check** (a labelled simulation), then the **conse
 
 A single guided screen asks three things one at a time, each collapsing to a green-check summary that can be reopened:
 
-1. **Blood group** and **units** (1 to 10). It does not default to the requester's own group, because the blood may be for someone else.
+1. **Blood group** and **units** (1 or 2). It does not default to the requester's own group, because the blood may be for someone else.
 2. **Urgency**: *Normal* (within a day or two), *Urgent* (needed within hours) or *Critical* (life-threatening, notify fastest).
 3. **Hospital or place**: current location, search, or a Rapido-style map picker where the pin stays fixed and the map moves under it.
 
@@ -352,7 +352,7 @@ An **admin** can also close a matched request on a hospital's word (`confirmed_b
 | Urgent alert on screen | 45 seconds |
 | Urgent alert freshness | Raised in the last 20 minutes |
 | Matching screen donor count refresh | Every minute |
-| Units per request | 1 to 10 |
+| Units per request | 1 or 2 |
 | Chat message | Up to 1000 characters |
 | Community post | Up to 2000 characters, topic up to 80 |
 | Testimonial | 1 to 600 characters |

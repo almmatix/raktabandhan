@@ -11,7 +11,7 @@ The agent builds the clients and server code locally. The owner creates accounts
 | App Check | Register Play Integrity/release SHA-256, Apple provider and web reCAPTCHA | Web public site key; console debug tokens; enforcement stays off until verified | Owner registration pending |
 | Push | Enable Cloud Functions on Blaze and verify Android/iOS configuration and device permissions | Firebase Messaging configuration and per-user private device tokens | Deployed; needs a check on real phones |
 | Phone ownership | Meta business account, then `scripts/setup-whatsapp.mjs` | `config/features.whatsapp_enabled`, `phone_required` | WhatsApp codes built, switched off; numbers stay unverified |
-| LocationIQ | Create key; restrict it as supported by provider | `--dart-define=LOCATIONIQ_KEY=<key>` (see `geo_config.dart`) | Optional address search; owner key pending |
+| LocationIQ | Create key; restrict it as supported by provider | `--dart-define=LOCATIONIQ_KEY=<key>` (see `geo_config.dart`) | The owner decided on 2 January 2027 to start on the free public service (Nominatim). Its rules don’t allow search-as-you-type in a public app, so it may refuse us: address search then finds nothing, while GPS and the map pin keep working. Adding a key needs a new app version |
 | Google Maps | Restrict Android key by package and release SHA-1; enable native Maps SDK | `MAPS_API_KEY` in ignored `android/local.properties`; `--dart-define=GOOGLE_MAPS=true` | Optional; OSM fallback available |
 | Store publication | Owner Play Console/Apple accounts, signing material, legal approval/contact details | Private signing config; `docs/publishing/` | Owner pending |
 

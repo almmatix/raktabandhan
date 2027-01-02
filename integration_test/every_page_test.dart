@@ -76,7 +76,7 @@ Future<void> _person(String uid, String name, String group, {Map<String, Object?
 
 Future<void> _request(String id, String status, {bool mine = true, bool matched = false, Map<String, Object?> more = const {}}) => fsSet('requests/$id', {
       'requester_uid': mine ? _me : _other, 'requester_name': mine ? _myName : _otherName, 'requester_username': mine ? _me : _other,
-      'blood_group': 'AB+', 'units_needed': 10, 'urgency': 'critical', 'location_label': _place, 'geohash': 'tf346t4ud', 'lat': 13.06, 'lng': 80.26,
+      'blood_group': 'AB+', 'units_needed': 2, 'urgency': 'critical', 'location_label': _place, 'geohash': 'tf346t4ud', 'lat': 13.06, 'lng': 80.26,
       'status': status, 'created_at': _ago(95), 'expires_at': DateTime.now().add(const Duration(hours: 4)),
       'purge_at': DateTime.now().add(const Duration(days: 365)),
       if (matched) ...{
@@ -153,9 +153,9 @@ void main() {
     await popToRoot(t);
 
     const record = DonationRecord(hospital: 'Government Royapettah Hospital, Westcott Road', date: '8 Jun 2026', bloodGroup: 'AB+');
-    const alert = UrgentAlert(requestId: 'pages_theirs', bloodGroup: 'AB+', units: 10, urgency: 'critical', locationLabel: _place, distanceKm: 24.6);
+    const alert = UrgentAlert(requestId: 'pages_theirs', bloodGroup: 'AB+', units: 2, urgency: 'critical', locationLabel: _place, distanceKm: 24.6);
     final pages = <String, Widget>{
-      'b_new_request': const CreateRequestScreen(like: {'blood_group': 'AB+', 'units_needed': 10, 'urgency': 'critical', 'location_label': _place, 'lat': 13.06, 'lng': 80.26}),
+      'b_new_request': const CreateRequestScreen(like: {'blood_group': 'AB+', 'units_needed': 2, 'urgency': 'critical', 'location_label': _place, 'lat': 13.06, 'lng': 80.26}),
       'b_searching': const MatchingScreen(requestId: 'pages_open', bloodGroup: 'AB+', urgency: 'critical'),
       'b_searching_nobody': const MatchingScreen(requestId: 'pages_nobody', bloodGroup: 'AB+', urgency: 'critical'),
       'b_no_donor': const NoDonorFoundScreen(requestId: 'pages_nobody'),

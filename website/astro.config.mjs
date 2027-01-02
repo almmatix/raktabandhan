@@ -19,6 +19,7 @@ export default defineConfig({
   build: { format: 'file' },
   integrations: [
     sitemap({
+      filter: (page) => !page.endsWith('/code'), // only reached from the sign-in email
       serialize(item) {
         const lastmod = lastChanged(new URL(item.url).pathname);
         return lastmod ? { ...item, lastmod } : item;

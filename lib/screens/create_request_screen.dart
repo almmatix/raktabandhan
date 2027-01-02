@@ -51,7 +51,7 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   ];
 
   late String? _bloodGroup = widget.like['blood_group'] as String?;
-  late int _units = (widget.like['units_needed'] as num?)?.toInt() ?? 1;
+  late int _units = ((widget.like['units_needed'] as num?)?.toInt() ?? 1).clamp(1, kMaxUnits);
   late String? _urgency = widget.like['urgency'] as String?;
   bool _locationEditing = false;
   late final _locationController = TextEditingController(text: _selectedLat == null ? null : widget.like['location_label'] as String?);
@@ -308,12 +308,12 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
                         label: 'Blood group',
                         onTap: () => setState(() => _bloodGroup = null),
                         leading: BloodGroupDroplet(label: _bloodGroup!, size: 34, filled: true, color: AppColors.primary, textColor: AppColors.onEmber, fontSize: 13, serif: true),
-                        value: '$_units unit${_units == 1 ? '' : 's'}',
+                        value: '$_units unit${_units == 1 ? '' : 's'}${_units == kMaxUnits ? ', the most per request' : ''}',
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             _stepperButton(RbGlyph.minus, 'One unit less', () => setState(() => _units = _units > 1 ? _units - 1 : 1)),
-                            _stepperButton(RbGlyph.plus, 'One unit more', () => setState(() => _units = _units < 10 ? _units + 1 : 10)),
+                            _stepperButton(RbGlyph.plus, 'One unit more', () => setState(() => _units = _units < kMaxUnits ? _units + 1 : kMaxUnits)),
                           ],
                         ),
                       ),
@@ -474,11 +474,11 @@ class _CreateRequestScreenState extends State<CreateRequestScreen> {
   Widget _unitsStepper() {
     return Row(
       children: [
-        const Text('Units', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+        const Text('Units (up to $kMaxUnits)', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
         const Spacer(),
         _stepperButton(RbGlyph.minus, 'One unit less', () => setState(() => _units = _units > 1 ? _units - 1 : 1)),
         ConstrainedBox(constraints: const BoxConstraints(minWidth: 30), child: Text('$_units', textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textPrimaryWarm))),
-        _stepperButton(RbGlyph.plus, 'One unit more', () => setState(() => _units = _units < 10 ? _units + 1 : 10)),
+        _stepperButton(RbGlyph.plus, 'One unit more', () => setState(() => _units = _units < kMaxUnits ? _units + 1 : kMaxUnits)),
       ],
     );
   }

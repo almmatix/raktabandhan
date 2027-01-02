@@ -2,6 +2,13 @@
 
 Source: the working folder that became the commit after `6fceb23`, tested as the branch `testing`. Everything ran on GitHub's machines with simulated phones and local Firebase emulators, with the live addresses blocked. The Cloudflare Worker went live during the night (see the end); nothing else was deployed before this commit.
 
+## 2 January 2027, afternoon: 2 units, and a button that copies the code
+
+- One request asks for 1 or 2 units (`kMaxUnits`; the rules refuse more). The sign-in email has a "Copy code" button that opens raktabandhan.com/code, because mail apps run no scripts; the code follows a #, which browsers never send to a server.
+- Checked on GitHub before the release: CI 8 of 8 (run 53273582672), phone checks 9 of 9 (run 53273582782: asking for blood by hand on Android 10, 14 and 16; every page on a small phone with the largest text; two journeys). The copy button was pressed in Chrome under the website's own Content-Security-Policy.
+- Live, after the owner's yes: the website, `requestLoginCode` and the Firestore rules. Not seen yet: the email in a real inbox.
+- Earlier the same day the live database was emptied of test data at the owner's request.
+
 ## Code checks (CI run 53155996780, all 8 jobs passed)
 
 | Check | Result |

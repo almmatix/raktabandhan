@@ -67,6 +67,9 @@ const bloodCompatibility = <String, List<String>>{
 
 const donorCooldownDays = 90;
 
+/// The most units one request can ask for. The rules refuse more (firestore.rules, createRequest).
+const kMaxUnits = 2;
+
 /// Whole days until a rest ends, for "90 days to go". Counted in hours, so a
 /// server clock a little ahead of this phone doesn't make it 91.
 int restDaysLeft(DateTime until, {DateTime? now}) {
@@ -916,7 +919,7 @@ class Backend {
   /// Names identify the people on a request. Phone numbers remain private;
   /// matched users communicate through in-app messages and calls.
   ///
-  /// The rules accept exactly these keys, 1–10 units, a label of at most
+  /// The rules accept exactly these keys, 1 to [kMaxUnits] units, a label of at most
   /// 200 characters and a point inside India; the same limits are checked
   /// here first with a readable message. Sent now or not at all (see [act]).
   Future<String> createRequest({
@@ -928,7 +931,7 @@ class Backend {
     required String locationLabel,
     String? requestId,
   }) async {
-    if (unitsNeeded < 1 || unitsNeeded > 10) throw const InvalidRequestException('Ask for between 1 and 10 units.');
+    if (unitsNeeded < 1 || unitsNeeded > kMaxUnits) throw const InvalidRequestException('One request can ask for 1 or $kMaxUnits units.');
     if (lat < 6 || lat > 38 || lng < 68 || lng > 98) throw const InvalidRequestException('Rakta Bandhan works in India only for now.');
     var label = await _named(locationLabel.trim(), lat, lng);
     // Geocoder addresses can run long; the start is the part that matters.
